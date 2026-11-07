@@ -19,7 +19,11 @@ def test_pages_reference_content_hashed_assets():
 
     client = TestClient(app)
     html = client.get("/play").text
-    urls = re.findall(r'/static/[\w./-]+\.(?:js|css)\?v=[0-9a-f]{10}', html)
-    assert {u.split("?")[0] for u in urls} == {"/static/style.css", "/static/common.js", "/static/play.js"}
+    urls = re.findall(r"/static/[\w./-]+\.(?:js|css)\?v=[0-9a-f]{10}", html)
+    assert {u.split("?")[0] for u in urls} == {
+        "/static/style.css",
+        "/static/common.js",
+        "/static/play.js",
+    }
     for url in urls:  # the versioned URL serves the file itself
         assert client.get(url).status_code == 200

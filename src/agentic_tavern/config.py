@@ -45,6 +45,12 @@ class LLMConfig:
     max_tokens: int | None = None
     stop: tuple[str, ...] = ()
     extra: dict = field(default_factory=dict)  # sent as extra_body (backend-specific samplers)
+    timeout: float | None = (
+        None  # seconds without data before a request fails; None = llm.TIMEOUT_S (240)
+    )
+    context: int | None = (
+        None  # the server's context size in tokens; None = ask the server (context.py)
+    )
     # Per-stage overrides, e.g. {"interpreter": {"extra": {"reasoning": {"effort": "low"}}, "temperature": 0.2}}.
     # Keys are LLM stage names (interpreter, director, actor, adjudicator, continuity, ...); "extra" is deep-merged.
     roles: dict = field(default_factory=dict)
@@ -73,7 +79,9 @@ def _from_values(values: dict, role: str, source: str) -> LLMConfig | None:
     base_url, model = values.get("base_url"), values.get("model")
     if not (base_url and model):
         return None
-    api_key = values.get("api_key") or (os.environ.get(values["api_key_env"], "") if values.get("api_key_env") else "")
+    api_key = values.get("api_key") or (
+        os.environ.get(values["api_key_env"], "") if values.get("api_key_env") else ""
+    )
     return LLMConfig(
         base_url=_normalize_url(base_url),
         api_key=api_key or "none",  # local servers usually accept anything
@@ -84,6 +92,8 @@ def _from_values(values: dict, role: str, source: str) -> LLMConfig | None:
         max_tokens=values.get("max_tokens"),
         stop=tuple(values.get("stop") or ()),
         extra=dict(values.get("extra") or {}),
+        timeout=float(values["timeout"]) if values.get("timeout") else None,
+        context=_context(values),
     )
 
 
@@ -114,15 +124,44 @@ def load_models(models_file: Path | None = None, root: Path | None = None) -> di
             "LLM config missing: add [planner] to models.toml, set LLM_BASE_URL / LLM_API_KEY / LLM_MODEL, "
             "or provide llm-access.txt"
         )
-    planner = replace(planner, roles=dict(table.get("planner", {}).get("roles") or {}))
+    planner = replace(
+        planner,
+        roles=dict(table.get("planner", {}).get("roles") or {}),
+        timeout=_timeout(table.get("planner", {})) or planner.timeout,
+        context=_context(table.get("planner", {})) or planner.context,
+    )
     writer = (
         _from_values(table.get("writer", {}), "writer", "models.toml")
         or _from_env("WRITER", "writer")
-        or _from_values(_parse_access_file(root / "llm-access-local.txt"), "writer", "llm-access-local.txt")
+        or _from_values(
+            _parse_access_file(root / "llm-access-local.txt"), "writer", "llm-access-local.txt"
+        )
         or replace(planner, role="writer", source=f"planner fallback ({planner.source})", roles={})
     )
-    writer = replace(writer, roles=dict(table.get("writer", {}).get("roles") or {}))
+    writer = replace(
+        writer,
+        roles=dict(table.get("writer", {}).get("roles") or {}),
+        timeout=_timeout(table.get("writer", {})) or writer.timeout,
+        context=_context(table.get("writer", {})) or writer.context,
+    )  # a planner fallback keeps the planner's
     return {"planner": planner, "writer": writer}
+
+
+def _timeout(section: dict) -> float | None:
+    """A section's timeout applies whichever source supplied the endpoint (like its roles)."""
+    return float(section["timeout"]) if section.get("timeout") else None
+
+
+def _context(section: dict) -> int | None:
+    """``context = N`` overrides what the server reports (or stands in when it reports nothing), like timeout."""
+    value = section.get("context")
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise RuntimeError(
+            f"models.toml: context must be a whole number of tokens > 0, got {value!r}"
+        )
+    return value
 
 
 def load_llm_config() -> LLMConfig:
@@ -134,9 +173,13 @@ def load_llm_config() -> LLMConfig:
 class GameSettings:
     """Engine knobs from ``models.toml [game]`` (see models.example.toml for what they cost in context)."""
 
-    actor_recent_events: int = 30  # an actor sees at most this many of the most recent events it knows ...
-    actor_event_chunk: int = 10  # ... older ones are dropped this many at a time (keeps the prompt prefix cacheable) ...
-    actor_own_events: int = 10  # ... plus this many dropped events it took part in itself
+    actor_recent_events: int = (
+        80  # an actor sees at most this many of the most recent events it knows ...
+    )
+    actor_event_chunk: int = (
+        20  # ... older ones are dropped this many at a time (keeps the prompt prefix cacheable) ...
+    )
+    actor_own_events: int = 20  # ... plus this many dropped events it took part in itself
 
 
 def load_game_settings(models_file: Path | None = None) -> GameSettings:
@@ -144,13 +187,22 @@ def load_game_settings(models_file: Path | None = None) -> GameSettings:
     known = set(GameSettings.__dataclass_fields__)
     unknown = sorted(set(table) - known)
     if unknown:
-        raise RuntimeError(f"models.toml [game]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(known))}")
+        raise RuntimeError(
+            f"models.toml [game]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(known))}"
+        )
     for key, value in table.items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise RuntimeError(f"models.toml [game]: {key} must be a whole number >= 0, got {value!r}")
+            raise RuntimeError(
+                f"models.toml [game]: {key} must be a whole number >= 0, got {value!r}"
+            )
     settings = GameSettings(**table)
-    if settings.actor_recent_events < 1 or not 1 <= settings.actor_event_chunk <= settings.actor_recent_events:
-        raise RuntimeError("models.toml [game]: need actor_recent_events >= 1 and 1 <= actor_event_chunk <= actor_recent_events")
+    if (
+        settings.actor_recent_events < 1
+        or not 1 <= settings.actor_event_chunk <= settings.actor_recent_events
+    ):
+        raise RuntimeError(
+            "models.toml [game]: need actor_recent_events >= 1 and 1 <= actor_event_chunk <= actor_recent_events"
+        )
     return settings
 
 
@@ -159,7 +211,7 @@ _game_settings: GameSettings | None = None
 
 def game_settings() -> GameSettings:
     """The [game] settings, read once per process (like the model config: restart to apply changes)."""
-    global _game_settings
+    global _game_settings  # noqa: PLW0603 - deliberate process-wide lazy cache
     if _game_settings is None:
         _game_settings = load_game_settings()
     return _game_settings

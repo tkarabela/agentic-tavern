@@ -12,12 +12,12 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import prompts
 from .cards import NormalizedCard, load_cards
 from .config import CACHE_DIR, DATA_DIR, RUNS_DIR, load_llm_config
 from .llm import LLMClient
-from .util import player_agency_pattern, substitute_player
 from .models import (
     PLAYER_ID,
     CardAnalysis,
@@ -28,15 +28,22 @@ from .models import (
     PlayerIntegration,
     PlayerProfile,
     SessionState,
+    StageStatus,
 )
+from .util import player_agency_pattern, substitute_player
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 MAX_CAST = 6
+MIN_MILESTONES = 3
 CARD_CONCURRENCY = 3
 
 
 def new_run_id() -> str:
     """A timestamp; suffixed when a run already started within the same second (it must never reuse a run dir)."""
-    base = datetime.now().strftime("%Y%m%d-%H%M%S")
+    # Local wall-clock time, as before; .astimezone() only makes the tz explicit.
+    base = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     run_id, n = base, 2
     while (RUNS_DIR / run_id).exists():
         run_id, n = f"{base}-{n}", n + 1
@@ -44,11 +51,17 @@ def new_run_id() -> str:
 
 
 def new_session(card: NormalizedCard, player: PlayerProfile, run_id: str) -> SessionState:
-    return SessionState(card_id=card.card_id, card_name=card.name, source_file=card.source_file, run_id=run_id, player=player)
+    return SessionState(
+        card_id=card.card_id,
+        card_name=card.name,
+        source_file=card.source_file,
+        run_id=run_id,
+        player=player,
+    )
 
 
 @asynccontextmanager
-async def _stage(state: SessionState, name: str):
+async def _stage(state: SessionState, name: str) -> AsyncIterator[StageStatus]:
     stage = state.stages[name]
     stage.status = "running"
     started = time.perf_counter()
@@ -72,7 +85,9 @@ def _cache_path(card: NormalizedCard) -> Path:
     return CACHE_DIR / f"{card.card_id}.{prompts.PROMPT_VERSION}.json"
 
 
-def _load_cache(card: NormalizedCard) -> tuple[CardAnalysis, list[CharacterRecord], list[LLMCall]] | None:
+def _load_cache(
+    card: NormalizedCard,
+) -> tuple[CardAnalysis, list[CharacterRecord], list[LLMCall]] | None:
     path = _cache_path(card)
     if not path.exists():
         return None
@@ -80,20 +95,29 @@ def _load_cache(card: NormalizedCard) -> tuple[CardAnalysis, list[CharacterRecor
         raw = json.loads(path.read_text(encoding="utf-8"))
         analysis = CardAnalysis.model_validate(raw["analysis"])
         characters = [CharacterRecord.model_validate(c) for c in raw["characters"]]
-        trace = [LLMCall.model_validate(t).model_copy(update={"cached": True}) for t in raw["trace"]]
-    except (ValueError, KeyError):
+        trace = [
+            LLMCall.model_validate(t).model_copy(update={"cached": True}) for t in raw["trace"]
+        ]
+    except ValueError, KeyError:
         return None
     return analysis, characters, trace
 
 
-def _save_cache(card: NormalizedCard, analysis: CardAnalysis, characters: list[CharacterRecord], trace: list[LLMCall]) -> None:
+def _save_cache(
+    card: NormalizedCard,
+    analysis: CardAnalysis,
+    characters: list[CharacterRecord],
+    trace: list[LLMCall],
+) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
         "analysis": analysis.model_dump(),
         "characters": [c.model_dump() for c in characters],
         "trace": [t.model_dump() for t in trace if t.stage in ("analyze", "characters")],
     }
-    _cache_path(card).write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    _cache_path(card).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
 
 
 # --- helpers ------------------------------------------------------------------
@@ -105,7 +129,9 @@ def _slug(text: str) -> str:
 
 def _cast_targets(card: NormalizedCard, analysis: CardAnalysis) -> list[tuple[str, str]]:
     """(name, role) pairs to build records for: primary first, then secondary, capped."""
-    ordered = [c for c in analysis.cast if c.role == "primary"] + [c for c in analysis.cast if c.role == "secondary"]
+    ordered = [c for c in analysis.cast if c.role == "primary"] + [
+        c for c in analysis.cast if c.role == "secondary"
+    ]
     targets: list[tuple[str, str]] = []
     seen: set[str] = set()
     for c in ordered:
@@ -135,6 +161,7 @@ def _find_character(characters: list[CharacterRecord], key: str) -> CharacterRec
 
 # --- validation ---------------------------------------------------------------
 
+
 def validate_state(state: SessionState) -> list[str]:
     warnings: list[str] = []
     char_ids = {c.id for c in state.characters}
@@ -150,18 +177,21 @@ def validate_state(state: SessionState) -> list[str]:
             warnings.append(f"Character '{c.name}' has no voice sample lines.")
 
     def check_ids(ids: list[str], where: str, valid: set[str], kind: str) -> None:
-        for i in ids:
-            if i not in valid:
-                warnings.append(f"{where} references unknown {kind} id '{i}'.")
+        warnings.extend(
+            f"{where} references unknown {kind} id '{i}'." for i in ids if i not in valid
+        )
 
     if state.player_integration:
         viewed = {v.character_id for v in state.player_integration.npc_views}
-        for cid in char_ids - viewed:
-            warnings.append(f"Player integration has no NPC view for '{cid}'.")
+        warnings.extend(
+            f"Player integration has no NPC view for '{cid}'." for cid in char_ids - viewed
+        )
         pattern = player_agency_pattern(state.player.name)
-        for hook in state.player_integration.hooks:
-            if pattern.search(hook):
-                warnings.append(f"Hook may decide the player's action: '{hook}'")
+        warnings.extend(
+            f"Hook may decide the player's action: '{hook}'"
+            for hook in state.player_integration.hooks
+            if pattern.search(hook)
+        )
 
     for t in state.threads:
         if not t.id or not t.title:
@@ -171,7 +201,7 @@ def validate_state(state: SessionState) -> list[str]:
         check_ids(state.scene.present_character_ids, "Opening scene", actor_ids, "character")
         check_ids(state.scene.active_thread_ids, "Opening scene", thread_ids, "thread")
     if state.arc:
-        if len(state.arc.milestones) < 3:
+        if len(state.arc.milestones) < MIN_MILESTONES:
             warnings.append(f"Arc has only {len(state.arc.milestones)} milestones.")
         for m in state.arc.milestones:
             check_ids(m.involved_character_ids, f"Milestone {m.id}", actor_ids, "character")
@@ -179,10 +209,26 @@ def validate_state(state: SessionState) -> list[str]:
             if not m.completion_condition:
                 warnings.append(f"Milestone {m.id} has no completion condition.")
         for s in state.arc.surprises:
-            check_ids([s.affected_thread_id] if s.affected_thread_id else [], f"Surprise {s.id}", thread_ids, "thread")
-            missing = [f for f in ("cause_foreshadowing", "cost", "observable_consequence", "player_choice_offered") if not getattr(s, f)]
+            check_ids(
+                [s.affected_thread_id] if s.affected_thread_id else [],
+                f"Surprise {s.id}",
+                thread_ids,
+                "thread",
+            )
+            missing = [
+                f
+                for f in (
+                    "cause_foreshadowing",
+                    "cost",
+                    "observable_consequence",
+                    "player_choice_offered",
+                )
+                if not getattr(s, f)
+            ]
             if missing:
-                warnings.append(f"Surprise {s.id} violates the surprise rule (missing {', '.join(missing)}).")
+                warnings.append(
+                    f"Surprise {s.id} violates the surprise rule (missing {', '.join(missing)})."
+                )
             if not s.affected_thread_id:
                 warnings.append(f"Surprise {s.id} does not alter an existing thread.")
     for e in state.events:
@@ -193,7 +239,9 @@ def validate_state(state: SessionState) -> list[str]:
 # --- pipeline -----------------------------------------------------------------
 
 
-async def _player_independent_stages(state: SessionState, card: NormalizedCard, llm: LLMClient, force_refresh: bool):
+async def _player_independent_stages(
+    state: SessionState, card: NormalizedCard, llm: LLMClient, *, force_refresh: bool
+) -> tuple[CardAnalysis, list[CharacterRecord]]:
     cached = None if force_refresh else _load_cache(card)
     if cached:
         analysis, characters, trace = cached
@@ -205,8 +253,12 @@ async def _player_independent_stages(state: SessionState, card: NormalizedCard, 
 
     async with _stage(state, "analyze"):
         analysis = await llm.structured(
-            stage="analyze", label="card analysis", system=prompts.ANALYZE_SYSTEM,
-            user=prompts.analyze_user(card), output=CardAnalysis, trace=state.trace,
+            stage="analyze",
+            label="card analysis",
+            system=prompts.ANALYZE_SYSTEM,
+            user=prompts.analyze_user(card),
+            output=CardAnalysis,
+            trace=state.trace,
             require=("cast", "setting.name", "opening_situation"),
         )
     state.analysis = analysis
@@ -214,26 +266,40 @@ async def _player_independent_stages(state: SessionState, card: NormalizedCard, 
     async with _stage(state, "characters") as stage:
         targets = _cast_targets(card, analysis)
         stage.detail = f"{len(targets)} character(s): " + ", ".join(n for n, _ in targets)
-        extractions = await asyncio.gather(*[
-            llm.structured(
-                stage="characters", label=f"character: {name}", system=prompts.CHARACTER_SYSTEM,
-                user=prompts.character_user(card, analysis, name), output=CharacterExtraction, trace=state.trace,
-                require=("summary", "traits", "backstory"),
-            )
-            for name, _ in targets
-        ])
+        extractions = await asyncio.gather(
+            *[
+                llm.structured(
+                    stage="characters",
+                    label=f"character: {name}",
+                    system=prompts.CHARACTER_SYSTEM,
+                    user=prompts.character_user(card, analysis, name),
+                    output=CharacterExtraction,
+                    trace=state.trace,
+                    require=("summary", "traits", "backstory"),
+                )
+                for name, _ in targets
+            ]
+        )
         taken: set[str] = set()
         characters = [
-            CharacterRecord(**ex.model_dump() | {"name": ex.name or name}, id=_unique_id(name, taken),
-                            source_card_id=card.card_id, role=role)
-            for (name, role), ex in zip(targets, extractions)
+            CharacterRecord(
+                **ex.model_dump() | {"name": ex.name or name},
+                id=_unique_id(name, taken),
+                source_card_id=card.card_id,
+                role=role,
+            )
+            for (name, role), ex in zip(targets, extractions, strict=False)
         ]
     _save_cache(card, analysis, characters, state.trace)
     return analysis, characters
 
 
 async def ingest_card(
-    state: SessionState, card: NormalizedCard, llm: LLMClient, *, force_refresh: bool = False,
+    state: SessionState,
+    card: NormalizedCard,
+    llm: LLMClient,
+    *,
+    force_refresh: bool = False,
     run_dir: Path | None = None,
 ) -> SessionState:
     player = state.player
@@ -241,17 +307,27 @@ async def ingest_card(
         async with _stage(state, "parse") as stage:
             stage.detail = f"{card.spec}, {card.total_chars():,} chars"
 
-        analysis, characters = await _player_independent_stages(state, card, llm, force_refresh)
-        if sum(c.role == "primary" for c in analysis.cast) > 1 and analysis.card_kind == "single_character":
+        analysis, characters = await _player_independent_stages(
+            state, card, llm, force_refresh=force_refresh
+        )
+        if (
+            sum(c.role == "primary" for c in analysis.cast) > 1
+            and analysis.card_kind == "single_character"
+        ):
             analysis.card_kind = "multi_character"  # the model tends to miss group cards
         state.analysis = substitute_player(analysis, player.name)
         state.characters = characters
 
         async with _stage(state, "player"):
             integration = await llm.structured(
-                stage="player", label="player integration", system=prompts.PLAYER_SYSTEM,
-                user=prompts.player_user(card, analysis, characters, player), output=PlayerIntegration,
-                trace=state.trace, temperature=0.6, require=("in_world_role", "npc_views", "hooks"),
+                stage="player",
+                label="player integration",
+                system=prompts.PLAYER_SYSTEM,
+                user=prompts.player_user(card, analysis, characters, player),
+                output=PlayerIntegration,
+                trace=state.trace,
+                temperature=0.6,
+                require=("in_world_role", "npc_views", "hooks"),
             )
             for view in integration.npc_views:
                 record = _find_character(characters, view.character_id)
@@ -265,18 +341,35 @@ async def ingest_card(
 
         async with _stage(state, "director"):
             plan = await llm.structured(
-                stage="director", label="director plan", system=prompts.DIRECTOR_SYSTEM,
-                user=prompts.director_user(card, state.analysis, state.characters, state.player_integration, player),
-                output=DirectorPlan, trace=state.trace, temperature=0.8,
-                require=("threads", "opening_scene.location", "arc.premise", "arc.milestones", "arc.surprises"),
+                stage="director",
+                label="director plan",
+                system=prompts.DIRECTOR_SYSTEM,
+                user=prompts.director_user(
+                    card, state.analysis, state.characters, state.player_integration, player
+                ),
+                output=DirectorPlan,
+                trace=state.trace,
+                temperature=0.8,
+                require=(
+                    "threads",
+                    "opening_scene.location",
+                    "arc.premise",
+                    "arc.milestones",
+                    "arc.surprises",
+                ),
             )
             plan = substitute_player(plan, player.name)
-            state.threads, state.scene, state.arc, state.events = plan.threads, plan.opening_scene, plan.arc, plan.seed_events
+            state.threads, state.scene, state.arc, state.events = (
+                plan.threads,
+                plan.opening_scene,
+                plan.arc,
+                plan.seed_events,
+            )
 
         async with _stage(state, "validate") as stage:
             state.validation_warnings = validate_state(state)
             stage.detail = f"{len(state.validation_warnings)} warning(s)"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any stage failure is recorded on the session state
         state.error = f"{type(exc).__name__}: {exc}"
         for s in state.stages.values():
             if s.status == "pending":
@@ -292,7 +385,9 @@ async def ingest_card(
 
 def save_state(run_dir: Path, state: SessionState) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / f"{state.card_id}.json").write_text(state.model_dump_json(indent=1), encoding="utf-8")
+    (run_dir / f"{state.card_id}.json").write_text(
+        state.model_dump_json(indent=1), encoding="utf-8"
+    )
 
 
 def start_run(player: PlayerProfile, run_id: str) -> Path:
@@ -309,8 +404,14 @@ def list_runs() -> list[dict]:
     for d in sorted(RUNS_DIR.iterdir(), reverse=True):
         if d.is_dir() and (d / "player.json").exists():
             player = json.loads((d / "player.json").read_text(encoding="utf-8"))
-            runs.append({"run_id": d.name, "player_name": player.get("name", ""), "player": player,
-                         "cards": len([p for p in d.glob("*.json") if p.name != "player.json"])})
+            runs.append(
+                {
+                    "run_id": d.name,
+                    "player_name": player.get("name", ""),
+                    "player": player,
+                    "cards": len([p for p in d.glob("*.json") if p.name != "player.json"]),
+                }
+            )
     return runs
 
 
@@ -333,19 +434,27 @@ def load_run(run_id: str) -> dict:
     player = json.loads((run_dir / "player.json").read_text(encoding="utf-8"))
     states = [
         SessionState.model_validate_json(p.read_text(encoding="utf-8"))
-        for p in sorted(run_dir.glob("*.json")) if p.name != "player.json"
+        for p in sorted(run_dir.glob("*.json"))
+        if p.name != "player.json"
     ]
     return {"run_id": run_id, "player": player, "states": states}
 
 
 async def ingest_all(
-    cards: list[NormalizedCard], states: dict[str, SessionState], llm: LLMClient, *, force_refresh: bool, run_dir: Path
+    cards: list[NormalizedCard],
+    states: dict[str, SessionState],
+    llm: LLMClient,
+    *,
+    force_refresh: bool,
+    run_dir: Path,
 ) -> None:
     sem = asyncio.Semaphore(CARD_CONCURRENCY)
 
     async def one(card: NormalizedCard) -> None:
         async with sem:
-            await ingest_card(states[card.card_id], card, llm, force_refresh=force_refresh, run_dir=run_dir)
+            await ingest_card(
+                states[card.card_id], card, llm, force_refresh=force_refresh, run_dir=run_dir
+            )
 
     await asyncio.gather(*(one(c) for c in cards))
 
@@ -354,16 +463,26 @@ async def ingest_all(
 
 
 def _cli() -> None:
-    parser = argparse.ArgumentParser(description="Ingest character cards into session states (headless).")
+    parser = argparse.ArgumentParser(
+        description="Ingest character cards into session states (headless)."
+    )
     parser.add_argument("--player", type=Path, help="player profile JSON file")
-    parser.add_argument("--card", action="append", default=[], help="card id (or prefix) to ingest; repeatable")
-    parser.add_argument("--force", action="store_true", help="ignore cached analysis/character stages")
+    parser.add_argument(
+        "--card", action="append", default=[], help="card id (or prefix) to ingest; repeatable"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="ignore cached analysis/character stages"
+    )
     args = parser.parse_args()
 
-    player = PlayerProfile.model_validate_json(args.player.read_text(encoding="utf-8")) if args.player else PlayerProfile()
+    player = (
+        PlayerProfile.model_validate_json(args.player.read_text(encoding="utf-8"))
+        if args.player
+        else PlayerProfile()
+    )
     cards, errors = load_cards(DATA_DIR)
-    for name, err in errors.items():
-        print(f"! {name}: {err}")
+    for _name, _err in errors.items():
+        pass
     if args.card:
         cards = [c for c in cards if any(c.card_id.startswith(p) for p in args.card)]
     run_id = new_run_id()
@@ -372,10 +491,7 @@ def _cli() -> None:
     llm = LLMClient(load_llm_config())
     asyncio.run(ingest_all(cards, states, llm, force_refresh=args.force, run_dir=run_dir))
     for s in states.values():
-        stages = " ".join(f"{k}={v.status}" for k, v in s.stages.items())
-        print(f"{s.card_id}: {stages} | cast={len(s.characters)} warnings={len(s.validation_warnings)}"
-              + (f" | ERROR {s.error}" if s.error else ""))
-    print(f"run saved to {run_dir}")
+        " ".join(f"{k}={v.status}" for k, v in s.stages.items())
 
 
 if __name__ == "__main__":

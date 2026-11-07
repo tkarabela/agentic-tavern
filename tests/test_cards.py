@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from agentic_tavern.cards import CardParseError, load_cards, normalize_card, render_macros
+from agentic_tavern.cards import (
+    CardParseError,
+    load_cards,
+    normalize_card,
+    render_macros,
+)
 from agentic_tavern.models import CardAnalysis, PlayerIntegration
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -31,11 +36,16 @@ def test_normalize_rejects_nameless_card():
 
 
 def test_render_macros():
-    assert render_macros("{{char}} greets {{ USER }} and <USER>", "Gwen", "Kael") == "Gwen greets Kael and Kael"
+    assert (
+        render_macros("{{char}} greets {{ USER }} and <USER>", "Gwen", "Kael")
+        == "Gwen greets Kael and Kael"
+    )
 
 
 def test_lenient_models_coerce_llm_shape_slips():
-    integ = PlayerIntegration.model_validate({"in_world_role": ["a", "b"], "undecided_player_intent": "one thing"})
+    integ = PlayerIntegration.model_validate(
+        {"in_world_role": ["a", "b"], "undecided_player_intent": "one thing"}
+    )
     assert integ.in_world_role == "a\nb"
     assert integ.undecided_player_intent == ["one thing"]
     analysis = CardAnalysis.model_validate({"canon_facts": None, "style_directives": [1, "x"]})

@@ -40,10 +40,11 @@ function storageSet(key, value) {
 // One LLM call, rendered like a Trace row. `key` keeps <details> open-state stable across re-renders.
 function renderCall(t, key) {
   return `<details class="trace-row box ${t.ok ? "" : "fail"} ${t.cached ? "cached" : ""}" data-key="${esc(key)}">
-    <summary><b>${esc(t.stage)}</b> · ${esc(t.label)} · attempt ${t.attempt} · ${t.ok ? "ok" : "FAILED"} · ${t.latency_s}s ·
+    <summary><b>${esc(t.stage)}</b> · ${esc(t.label)} · attempt ${t.attempt} · ${t.ok ? "ok" : "FAILED"}${t.context_warning ? " · ⚠ prompt cut" : ""} · ${t.latency_s}s ·
       ${t.prompt_tokens ?? "?"}/${t.completion_tokens ?? "?"} tok${t.cached_tokens ? ` (${t.cached_tokens} cached)` : ""}${t.reasoning_tokens ? ` · ${t.reasoning_tokens} reasoning` : ""}${t.cached ? " · cached" : ""}
       ${t.model ? `<span class="chip role-${esc(t.role)}">${t.role ? esc(t.role) + ": " : ""}${esc(t.model)}${t.mode ? " · " + esc(t.mode) : ""}</span>` : ""}</summary>
     ${t.error ? `<div class="error-box">${esc(t.error)}</div>` : ""}
+    ${t.context_warning ? `<div class="warn">⚠ ${esc(t.context_warning)}</div>` : ""}
     ${t.params && Object.keys(t.params).length ? `<div class="muted">params: <code>${esc(JSON.stringify(t.params))}</code></div>` : ""}
     ${t.messages.map((m, j) => `<details data-key="${esc(key)}-m${j}"><summary>${esc(m.role)} message (${m.content.length.toLocaleString()} chars)</summary><pre>${esc(m.content)}</pre></details>`).join("")}
     <details data-key="${esc(key)}-resp" open><summary>raw response</summary><pre>${esc(t.raw_response)}</pre></details>

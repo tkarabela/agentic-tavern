@@ -10,9 +10,12 @@ import json
 import re
 import struct
 import zlib
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 CARD_SUFFIXES = (".png", ".json")
@@ -51,8 +54,15 @@ class NormalizedCard(BaseModel):
 
     def char_counts(self) -> dict[str, int]:
         fields = (
-            "description", "personality", "scenario", "first_mes", "mes_example",
-            "system_prompt", "post_history_instructions", "creator_notes", "depth_prompt",
+            "description",
+            "personality",
+            "scenario",
+            "first_mes",
+            "mes_example",
+            "system_prompt",
+            "post_history_instructions",
+            "creator_notes",
+            "depth_prompt",
         )
         counts = {f: len(getattr(self, f)) for f in fields}
         counts["alternate_greetings"] = sum(len(g) for g in self.alternate_greetings)
@@ -113,11 +123,11 @@ def _slug(text: str) -> str:
     return slug[:32] or "card"
 
 
-def _str(value) -> str:
+def _str(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _lore_entries(book) -> list[LoreEntry]:
+def _lore_entries(book: object) -> list[LoreEntry]:
     if not isinstance(book, dict):
         return []
     entries = book.get("entries") or []
@@ -182,10 +192,7 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
 
 def load_card(path: Path) -> NormalizedCard:
     data = path.read_bytes()
-    if path.suffix.lower() == ".png":
-        card_json = _card_json_from_png(data)
-    else:
-        card_json = _decode_text(data)
+    card_json = _card_json_from_png(data) if path.suffix.lower() == ".png" else _decode_text(data)
     return normalize_card(card_json, path.name)
 
 

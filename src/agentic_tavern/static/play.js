@@ -87,11 +87,14 @@ function beatSheet(b) {
     kv([["May state", list(b.may_state)], ["Ends on", nl(b.closing_hook)], ["Length", `<span class="chip">${esc(b.length)}</span>`]]);
 }
 
+// a carried item: a string before 0.3.1, {name, concealed} since
+const itemLabel = (i) => (typeof i === "string" ? i : `${i.name}${i.concealed ? " (hidden)" : ""}`);
+
 function sceneUpdate(su) {
   const objects = (su.objects || []).length ? [`things here → ${su.objects.join("; ")}`] : [];
   return [su.location && `location → ${su.location}`, su.time && `time → ${su.time}`, su.atmosphere && `atmosphere → ${su.atmosphere}`,
     ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`), ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`), ...objects,
-    ...(su.player_gains || []).map((o) => `+ carried: ${o}`), ...(su.player_loses || []).map((o) => `− carried: ${o}`),
+    ...(su.player_gains || []).map((o) => `+ carried: ${itemLabel(o)}`), ...(su.player_loses || []).map((o) => `− carried: ${o}`),
     ...(su.add_objects || []).map((o) => `+ ${o}`), ...(su.remove_objects || []).map((o) => `− ${o}`)].filter(Boolean);  // 0.2.0 saves
 }
 
@@ -131,7 +134,7 @@ const STEP_RENDERERS = {
   interpreter(d) {
     return kv([
       ["Summary", nl(d.summary)], ["Speech", nl(d.speech)], ["Actions", list(d.physical_actions)],
-      ["NPCs perceive", nl(d.observable_by_npcs)], ["Addressed", names(d.addressed_character_ids)], ["Targets", names(d.target_ids)],
+      ["NPCs perceive", nl(d.observable_by_npcs)], ...(d.private_speech ? [[`Privately, to ${(d.private_to_ids || []).map(nameOf).join(", ")}`, nl(d.private_speech)]] : []), ["Addressed", names(d.addressed_character_ids)], ["Targets", names(d.target_ids)],
       ["Materiality", `<span class="chip">${esc(d.materiality)}</span>${d.leaves_scene ? ` <span class="chip">leaves scene</span>` : ""}`],
       ["OOC", d.ooc_request && d.ooc_request !== "none" ? `<span class="chip">${esc(d.ooc_request)}</span> ${nl(d.ooc_note)}` : nl(d.ooc_note)],
     ]) + `<h4>Attempted world changes</h4>` + (d.proposed_events.length ? `<table>${d.proposed_events.map((p) =>
@@ -196,7 +199,7 @@ const STEP_RENDERERS = {
   },
   commit(d) {
     return kv([["Ledger", list(d.events)], ["Reveals", list(d.reveals)], ["Scene", list(d.scene)], ["Threads", list(d.threads)],
-               ["Milestones", list(d.milestones)], ["Beat", d.beat ? esc(d.beat) : undefined], ["Scene closed", nl(d.scene_closed)],
+               ["Milestones", list(d.milestones)], ["Planned exits", d.planned_exits ? list(d.planned_exits) : undefined], ["Beat", d.beat ? esc(d.beat) : undefined], ["Scene closed", nl(d.scene_closed)],
                ["Arc", d.arc ? `<b>${esc(d.arc)}</b>` : undefined]]);
   },
   validate(d) {
@@ -253,7 +256,7 @@ const PANEL_RENDERERS = {
     const beat = w.current_beat;
     return `<div class="box">${kv([["Location", nl(sc.location)], ["Time", nl(sc.time)], ["Atmosphere", nl(sc.atmosphere)],
       ["Present", names(sc.present_character_ids)], ["Here", chips(sc.notable_objects)],
-      [`${esc(w.player.name)} carries`, chips(w.inventory || [])],
+      [`${esc(w.player.name)} carries`, chips((w.inventory || []).map(itemLabel))],
       ["Scene goal", `<span class="secret">${nl(sc.scene_goal)}</span>`],
       ["Current beat", beat ? `<span class="chip">${esc(beat.kind)}</span>${beat.pressure ? ` <span class="chip pressure-${esc(beat.pressure)}">${esc(beat.pressure)}</span>` : ""} ${statusChip(w.beat_status || "in_progress")} ${nl(beat.description)}` : ""],
       ["OOC wishes", (w.ooc_notes || []).length ? list(w.ooc_notes) : undefined]])}</div>
@@ -316,6 +319,19 @@ function renderPanel() {
   renderPreservingOpen($("#state-view"), PANEL_RENDERERS[game.panel](game.world));
 }
 
+// A model chip; ⚠ when the server's context is below what the engine's prompts need (it would cut them silently).
+function modelChip(m, cls, role, icon = "") {
+  const ctx = m.context
+    ? `context ${m.context.toLocaleString()} tokens (${m.context_source})`
+    : "context size unknown (the server does not report it; set context = N in models.toml)";
+  const low = m.context_low
+    ? `
+⚠ below the recommended ${m.recommended_context.toLocaleString()}: prompts get cut or rejected`
+    : "";
+  return `<span class="chip ${cls}${m.context_low ? " ctx-low" : ""}" title="${esc(role)} (${esc(m.source)})
+${esc(ctx)}${esc(low)}">${icon}${esc(m.model)}${m.context_low ? ` ⚠ ${Math.round(m.context / 1024)}k ctx` : ""}</span>`;
+}
+
 function renderHeader() {
   const w = game.world;
   if (!w) return;
@@ -325,9 +341,8 @@ function renderHeader() {
   if (game.models) {
     const m = game.models;
     $("#models").innerHTML = m.single_model
-      ? `<span class="chip" title="planner and writer are the same model">${esc(m.planner.model)}</span>`
-      : `<span class="chip role-planner" title="planner (${esc(m.planner.source)})">🧭 ${esc(m.planner.model)}</span>
-         <span class="chip role-writer" title="writer (${esc(m.writer.source)})">✒ ${esc(m.writer.model)}</span>`;
+      ? modelChip(m.planner, "", "planner and writer are the same model")
+      : modelChip(m.planner, "role-planner", "planner", "🧭 ") + modelChip(m.writer, "role-writer", "writer", "✒ ");
   }
   const img = $("#game-avatar");
   if (img.hidden) { img.src = `/api/cards/${encodeURIComponent(w.card_id)}/avatar`; img.hidden = false; }

@@ -10,16 +10,20 @@ import re
 import shutil
 import uuid
 from datetime import datetime
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .. import config
+from agentic_tavern import config
+
 from .models import GameState
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _ID = re.compile(r"[\w-]+")
 
 
 def new_game_id() -> str:
-    return f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}"
+    return f"{datetime.now().astimezone():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}"
 
 
 def _dir(game_id: str) -> Path:
@@ -63,7 +67,9 @@ def pop_snapshot(game: GameState) -> GameState | None:
 def load_snapshot(game: GameState, turn: int | None = None) -> GameState | None:
     """The state before ``turn`` (default: the latest turn), without deleting the snapshot."""
     path = _dir(game.game_id) / f"turn-{game.turn if turn is None else turn}.json"
-    return GameState.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
+    return (
+        GameState.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
+    )
 
 
 # --- swipes: alternative outcomes of the latest turn -------------------------------------
@@ -81,12 +87,16 @@ def variant_count(game: GameState) -> int:
 def save_variant(game: GameState, index: int | None = None) -> None:
     d = _swipe_dir(game)
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"v{game.swipe_index if index is None else index}.json").write_text(game.model_dump_json(), encoding="utf-8")
+    (d / f"v{game.swipe_index if index is None else index}.json").write_text(
+        game.model_dump_json(), encoding="utf-8"
+    )
 
 
 def load_variant(game: GameState, index: int) -> GameState | None:
     path = _swipe_dir(game) / f"v{index}.json"
-    return GameState.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
+    return (
+        GameState.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
+    )
 
 
 def clear_swipes(game: GameState) -> None:
@@ -118,14 +128,18 @@ def fork(game: GameState, turn: int) -> GameState:
         return state
 
     forked = adopt(source)
-    forked.created_at = datetime.now().isoformat(timespec="seconds")
+    forked.created_at = (
+        datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+    )  # local, no offset
     forked.epoch = 0
     save(forked)
     for n in range(1, turn + 1):  # undo history, rewritten so an undo in the fork stays in the fork
         snap = load_snapshot(game, n)
         if snap is not None:
             snapshot_state = adopt(snap)
-            (_dir(new_id) / f"turn-{n}.json").write_text(snapshot_state.model_dump_json(), encoding="utf-8")
+            (_dir(new_id) / f"turn-{n}.json").write_text(
+                snapshot_state.model_dump_json(), encoding="utf-8"
+            )
     return forked
 
 
@@ -141,6 +155,15 @@ def list_games() -> list[dict]:
             g = GameState.model_validate_json(path.read_text(encoding="utf-8"))
         except ValueError:
             continue
-        games.append({"game_id": g.game_id, "title": g.title, "card_id": g.card_id, "player_name": g.player.name,
-                      "turn": g.turn, "created_at": g.created_at, "updated": path.stat().st_mtime})
+        games.append(
+            {
+                "game_id": g.game_id,
+                "title": g.title,
+                "card_id": g.card_id,
+                "player_name": g.player.name,
+                "turn": g.turn,
+                "created_at": g.created_at,
+                "updated": path.stat().st_mtime,
+            }
+        )
     return sorted(games, key=lambda g: g["updated"], reverse=True)

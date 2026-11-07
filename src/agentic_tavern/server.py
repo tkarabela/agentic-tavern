@@ -6,8 +6,9 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -16,9 +17,23 @@ from . import players
 from .cards import NormalizedCard, load_cards
 from .config import DATA_DIR, load_llm_config
 from .game.routes import router as game_router
-from .ingest import ingest_all, list_runs, load_run, new_run_id, new_session, run_dir_of, run_player, start_run
+from .ingest import (
+    ingest_all,
+    list_runs,
+    load_run,
+    new_run_id,
+    new_session,
+    run_dir_of,
+    run_player,
+    start_run,
+)
 from .llm import LLMClient
 from .models import PlayerProfile, SessionState
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+type JSONDict = dict[str, object]
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -27,7 +42,9 @@ app.include_router(game_router)
 
 
 @app.middleware("http")
-async def revalidate_gui(request, call_next):
+async def revalidate_gui(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     """Make browsers revalidate the GUI on every load.
 
     Without Cache-Control, browsers cache static files heuristically (often for hours), so after an upgrade an
@@ -67,12 +84,19 @@ def _card_or_404(card_id: str) -> NormalizedCard:
 
 
 @app.get("/api/cards")
-def list_cards():
+def list_cards() -> JSONDict:
     cards, errors = load_cards(DATA_DIR)
     return {
         "cards": [
-            {"card_id": c.card_id, "name": c.name, "source_file": c.source_file, "spec": c.spec,
-             "tags": c.tags, "total_chars": c.total_chars(), "avatar": c.source_file.lower().endswith(".png")}
+            {
+                "card_id": c.card_id,
+                "name": c.name,
+                "source_file": c.source_file,
+                "spec": c.spec,
+                "tags": c.tags,
+                "total_chars": c.total_chars(),
+                "avatar": c.source_file.lower().endswith(".png"),
+            }
             for c in cards
         ],
         "errors": errors,
@@ -80,13 +104,13 @@ def list_cards():
 
 
 @app.get("/api/cards/{card_id}")
-def get_card(card_id: str):
+def get_card(card_id: str) -> JSONDict:
     card = _card_or_404(card_id)
     return card.model_dump() | {"char_counts": card.char_counts()}
 
 
 @app.get("/api/cards/{card_id}/avatar")
-def card_avatar(card_id: str):
+def card_avatar(card_id: str) -> FileResponse:
     card = _card_or_404(card_id)
     path = DATA_DIR / card.source_file
     if path.suffix.lower() != ".png":
@@ -98,31 +122,42 @@ class IngestRequest(BaseModel):
     player: PlayerProfile
     card_ids: list[str] | None = None
     force_refresh: bool = False
-    run_id: str | None = None  # add to this run if it was ingested for the same player; else a new run starts
+    run_id: str | None = (
+        None  # add to this run if it was ingested for the same player; else a new run starts
+    )
 
 
 @app.post("/api/ingest")
-async def start_ingest(req: IngestRequest):
+async def start_ingest(req: IngestRequest) -> JSONDict:
     try:
         llm = LLMClient(load_llm_config())
     except RuntimeError as exc:
-        raise HTTPException(500, str(exc))
+        raise HTTPException(500, str(exc)) from exc
     cards = list(_cards().values())
     if req.card_ids:
         cards = [c for c in cards if c.card_id in req.card_ids]
     if not cards:
         raise HTTPException(400, "no cards to ingest")
 
-    existing = bool(req.run_id) and run_player(req.run_id) == req.player
-    run_id = req.run_id if existing else new_run_id()
-    run_dir = run_dir_of(run_id) if existing else start_run(req.player, run_id)
-    job = Job(job_id=uuid.uuid4().hex[:12], run_id=run_id,
-              states={c.card_id: new_session(c, req.player, run_id) for c in cards})
+    existing = req.run_id is not None and run_player(req.run_id) == req.player
+    if req.run_id is not None and existing:
+        run_id = req.run_id
+        run_dir = run_dir_of(run_id)
+    else:
+        run_id = new_run_id()
+        run_dir = start_run(req.player, run_id)
+    job = Job(
+        job_id=uuid.uuid4().hex[:12],
+        run_id=run_id,
+        states={c.card_id: new_session(c, req.player, run_id) for c in cards},
+    )
 
     async def run() -> None:
         try:
-            await ingest_all(cards, job.states, llm, force_refresh=req.force_refresh, run_dir=run_dir)
-        except Exception as exc:  # per-card errors are captured in state; this is a safety net
+            await ingest_all(
+                cards, job.states, llm, force_refresh=req.force_refresh, run_dir=run_dir
+            )
+        except Exception as exc:  # noqa: BLE001 - per-card errors are captured in state; this is a safety net
             job.error = f"{type(exc).__name__}: {exc}"
         finally:
             job.done = True
@@ -133,16 +168,21 @@ async def start_ingest(req: IngestRequest):
 
 
 @app.get("/api/jobs/{job_id}")
-def job_status(job_id: str):
+def job_status(job_id: str) -> JSONDict:
     job = _jobs.get(job_id)
     if not job:
         raise HTTPException(404, "unknown job")
-    return {"job_id": job.job_id, "run_id": job.run_id, "done": job.done, "error": job.error,
-            "states": list(job.states.values())}
+    return {
+        "job_id": job.job_id,
+        "run_id": job.run_id,
+        "done": job.done,
+        "error": job.error,
+        "states": list(job.states.values()),
+    }
 
 
 @app.get("/api/runs")
-def runs():
+def runs() -> list[dict]:
     return list_runs()
 
 
@@ -150,34 +190,34 @@ def runs():
 
 
 @app.get("/api/players")
-def get_players():
+def get_players() -> list[dict]:
     return players.list_players()
 
 
 @app.put("/api/players/{slug}")
-def put_player(slug: str, profile: PlayerProfile):
+def put_player(slug: str, profile: PlayerProfile) -> dict[str, str]:
     try:
         players.save_player(slug, profile)
-    except FileNotFoundError:
-        raise HTTPException(400, "invalid player id")
+    except FileNotFoundError as err:
+        raise HTTPException(400, "invalid player id") from err
     return {"slug": slug}
 
 
 @app.delete("/api/players/{slug}")
-def delete_player(slug: str):
+def delete_player(slug: str) -> dict[str, str]:
     try:
         players.delete_player(slug)
-    except FileNotFoundError:
-        raise HTTPException(404, "unknown player")
+    except FileNotFoundError as err:
+        raise HTTPException(404, "unknown player") from err
     return {"deleted": slug}
 
 
 @app.get("/api/runs/{run_id}")
-def run_detail(run_id: str):
+def run_detail(run_id: str) -> dict:
     try:
         return load_run(run_id)
-    except FileNotFoundError:
-        raise HTTPException(404, "unknown run")
+    except FileNotFoundError as err:
+        raise HTTPException(404, "unknown run") from err
 
 
 _ASSET = re.compile(r'(/static/[\w./-]+\.(?:js|css))"')
@@ -200,12 +240,12 @@ def _page(name: str) -> HTMLResponse:
 
 
 @app.get("/")
-def index():
+def index() -> HTMLResponse:
     return _page("index.html")
 
 
 @app.get("/play")
-def play():
+def play() -> HTMLResponse:
     return _page("play.html")
 
 

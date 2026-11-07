@@ -13,19 +13,28 @@ Prompt layout is cache-friendly (design doc §12), so a local planner server can
 """
 
 import json
+from typing import TYPE_CHECKING
 
-from ..config import GameSettings, game_settings
-from ..models import PLAYER_ID, CharacterRecord
-from ..prompts import player_profile_text
-from .models import ActorProposal, GameState, PlayerAction
+from agentic_tavern.config import GameSettings, game_settings
+from agentic_tavern.models import PLAYER_ID, CharacterRecord
+from agentic_tavern.prompts import player_profile_text
 
-TRANSCRIPT_VERBATIM = 3  # turns of the current scene shown verbatim; older turns appear as one-line summaries
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from .models import ActorProposal, BeatSheet, Entry, GameState, PlayerAction
+
+TRANSCRIPT_VERBATIM = (
+    3  # turns of the current scene shown verbatim; older turns appear as one-line summaries
+)
 LEGACY_TRANSCRIPT_TURNS = 10  # older saves have no turn summaries
 SCENE_SOFT_TURNS = 8  # after this many turns a scene should look for its exit
 STORY_KINDS = ("player", "prose", "narration", "dialogue")
+WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
+FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
 
 
-def _json(data) -> str:
+def _json(data: object) -> str:
     return json.dumps(data, ensure_ascii=False, indent=1)
 
 
@@ -42,8 +51,10 @@ def name_of(game: GameState, cid: str) -> str:
 
 def cast_list(game: GameState) -> str:
     """Static cast list (who is present lives in the scene block, so this never changes during a game)."""
-    return "\n".join(f"- id={c.id} | {c.name} ({c.role})" for c in game.base.characters) + \
-        f"\n- id={PLAYER_ID} | {game.player.name} (the player)"
+    return (
+        "\n".join(f"- id={c.id} | {c.name} ({c.role})" for c in game.base.characters)
+        + f"\n- id={PLAYER_ID} | {game.player.name} (the player)"
+    )
 
 
 def world_brief(game: GameState) -> str:
@@ -70,34 +81,67 @@ def system(game: GameState, role: str) -> str:
     return f"{shared_context(game)}\n\n# YOUR ROLE\n\n{role}"
 
 
-def public_scene(game: GameState) -> str:
+def carried(game: GameState, viewer: str | None = None) -> str:
+    """What the player carries. An NPC viewer sees only what is not concealed; everyone else sees it all, marked."""
+    if viewer and viewer != PLAYER_ID:
+        return "; ".join(i.name for i in game.inventory if not i.concealed) or "(nothing noted)"
+    return (
+        "; ".join(f"{i.name} (hidden)" if i.concealed else i.name for i in game.inventory)
+        or "(nothing noted)"
+    )
+
+
+def public_scene(game: GameState, viewer: str | None = None) -> str:
+    """The scene. ``viewer``: an NPC id (sees only the visible part of the inventory) or 'player' (the writer)."""
     sc = game.scene
     present = ", ".join(f"{name_of(game, i)} ({i})" for i in sc.present_character_ids) or "(nobody)"
     objects = "; ".join(sc.notable_objects) or "(none noted)"
-    carried = "; ".join(game.inventory) or "(nothing noted)"
-    return (f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
-            f"Notable things here: {objects}\n{game.player.name} carries: {carried}")
+    if viewer == PLAYER_ID:
+        holder = "You carry"
+    elif viewer:
+        holder = f"{game.player.name} visibly carries"
+    else:
+        holder = f"{game.player.name} carries"
+    return (
+        f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
+        f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}"
+    )
 
 
-def _entry_line(game: GameState, e) -> str:
-    who = {"player": game.player.name, "narration": "Narrator", "prose": "Narrator"}.get(e.kind) or name_of(game, e.speaker_id)
-    return f"[turn {e.turn}] {who}: {e.text}"
+def _entry_line(game: GameState, e: Entry, text: str = "") -> str:
+    who = {"player": game.player.name, "narration": "Narrator", "prose": "Narrator"}.get(
+        e.kind
+    ) or name_of(game, e.speaker_id)
+    return f"[turn {e.turn}] {who}: {text or e.text}"
 
 
-def transcript(game: GameState, viewer: str | None = None, verbatim: int = TRANSCRIPT_VERBATIM) -> str:
+def _seen_by(e: Entry, viewer: str | None) -> str:
+    """The entry's text as ``viewer`` perceived it (player entries record what each NPC perceived since 0.3.1)."""
+    if viewer and e.kind == "player" and e.perceived:
+        return e.perceived.get(viewer, "")
+    return e.text
+
+
+def transcript(
+    game: GameState, viewer: str | None = None, verbatim: int = TRANSCRIPT_VERBATIM
+) -> str:
     """The current scene: older turns as summaries, the last ``verbatim`` turns in full.
 
     With a ``viewer`` only entries that character perceived are shown, and summaries are left out (they may
     mention things the viewer did not witness; the viewer's known events cover the older part instead).
     """
-    entries = [e for e in game.transcript if e.kind in STORY_KINDS and e.scene == game.scene_index and e.text]
+    entries = [
+        e
+        for e in game.transcript
+        if e.kind in STORY_KINDS and e.scene == game.scene_index and e.text
+    ]
     if viewer:
-        entries = [e for e in entries if viewer in e.audience]
+        entries = [e for e in entries if viewer in e.audience and _seen_by(e, viewer)]
     cutoff = game.turn - verbatim
     lines, summarized = [], set()
     for e in entries:
         if e.turn > cutoff:
-            lines.append(_entry_line(game, e))
+            lines.append(_entry_line(game, e, _seen_by(e, viewer)))
         elif viewer is None and e.turn in game.turn_summaries:
             if e.turn not in summarized:
                 summarized.add(e.turn)
@@ -133,17 +177,40 @@ def known_events(game: GameState, cid: str, settings: GameSettings | None = None
     older, recent = rest[:dropped], rest[dropped:]
     keep = always | {e.id for e in recent}
     own = [e for e in older if cid in e.actor_ids]
-    keep |= {e.id for e in (own[-s.actor_own_events:] if s.actor_own_events else [])}
+    keep |= {e.id for e in (own[-s.actor_own_events :] if s.actor_own_events else [])}
     lines = [f"- [{e.id}] {e.description}" for e in events if e.id in keep]
     omitted = len(events) - len(lines)
     if omitted:
-        lines.insert(0, f"(…{omitted} older events you witnessed are not listed; you remember them only vaguely)")
+        lines.insert(
+            0,
+            f"(…{omitted} older events you witnessed are not listed; you remember them only vaguely)",
+        )
     return "\n".join(lines) or "(nothing recorded)"
 
 
+def who_knows(game: GameState) -> str:
+    """The most recent private events and who knows them (for the omniscient roles, so they respect it)."""
+    private = [e for e in game.ledger if not e.public and e.source != "seed"][-WHO_KNOWS_EVENTS:]
+    return (
+        "\n".join(
+            f"- [{e.id}] {e.description} — known only by: "
+            + ", ".join(name_of(game, c) for c in sorted({*e.witness_ids, *e.actor_ids}))
+            for e in private
+        )
+        or "(nothing private yet)"
+    )
+
+
 def thread_list(game: GameState) -> list[dict]:
-    return [{"id": t.id, "title": t.title, "stakes": t.stakes, "status": game.thread_status.get(t.id, "open")}
-            for t in game.threads]
+    return [
+        {
+            "id": t.id,
+            "title": t.title,
+            "stakes": t.stakes,
+            "status": game.thread_status.get(t.id, "open"),
+        }
+        for t in game.threads
+    ]
 
 
 STALL_TURNS = 3  # turns in which nothing consequential happened
@@ -152,9 +219,12 @@ ARC_DRIFT_TURNS = 6  # turns the story has moved without touching the arc
 
 def recent_beats(game: GameState, n: int = 4) -> str:
     kinds = game.beat_history[-n:]
-    pressures = game.pressure_history[-len(kinds):] if game.pressure_history else []
+    pressures = game.pressure_history[-len(kinds) :] if game.pressure_history else []
     pressures = [""] * (len(kinds) - len(pressures)) + pressures
-    return ", ".join(f"{k}/{p}" if p else k for k, p in zip(kinds, pressures)) or "(none)"
+    return (
+        ", ".join(f"{k}/{p}" if p else k for k, p in zip(kinds, pressures, strict=False))
+        or "(none)"
+    )
 
 
 def pacing(game: GameState) -> str:
@@ -167,24 +237,44 @@ def pacing(game: GameState) -> str:
         f"Recent beats, kind/pressure (oldest first): {recent_beats(game)}",
         f"Previous beat status: {game.beat_status}",
     ]
+    chapter = game.pressure_history[game.chapter_first_beat :]
+    if chapter:
+        lines.append(
+            "Pressure of the beats this chapter: "
+            + ", ".join(f"{chapter.count(k)} {k}" for k in ("low", "medium", "high"))
+        )
+    flat = next((i for i, p in enumerate(reversed(chapter)) if p != "medium"), len(chapter))
     if game.pressure_history[-1:] == ["high"]:
         lines.append("THE LAST BEAT WAS HIGH PRESSURE: let this one breathe (low or medium).")
+    elif flat >= FLAT_PRESSURE_BEATS:
+        lines.append(
+            f"THE PRESSURE HAS BEEN FLAT ({flat} medium beats in a row): vary it — a quiet low beat (texture, "
+            "character, room to breathe), or a high one if the story has earned it."
+        )
     if game.scene_turns >= SCENE_SOFT_TURNS:
-        lines.append("THE SCENE HAS RUN LONG: look for a natural exit (a cut, a departure, an interruption, a time skip).")
+        lines.append(
+            "THE SCENE HAS RUN LONG: look for a natural exit (a cut, a departure, an interruption, a time skip)."
+        )
     if stalled >= STALL_TURNS:
-        lines.append("THE STORY IS IDLING: something should change — news, an arrival, a shift in someone's mood or plan. "
-                     "It need not be a confrontation or a dilemma.")
+        lines.append(
+            "THE STORY IS IDLING: something should change — news, an arrival, a shift in someone's mood or plan. "
+            "It need not be a confrontation or a dilemma."
+        )
     elif drift >= ARC_DRIFT_TURNS:
-        lines.append("THE PLAYER IS FOLLOWING THEIR OWN PATH: build on it. Adapt the arc to it (new threads or a "
-                     "revision) rather than pulling them back.")
+        lines.append(
+            "THE PLAYER IS FOLLOWING THEIR OWN PATH: build on it. Adapt the arc to it (new threads or a "
+            "revision) rather than pulling them back."
+        )
     return "\n".join(lines)
 
 
 def ooc_wishes(game: GameState) -> str:
     if not game.ooc_notes:
         return ""
-    return ("\n\nPLAYER'S OUT-OF-CHARACTER WISHES (honour them unless they would break the story's consistency):\n"
-            + "\n".join(f"- {n}" for n in game.ooc_notes))
+    return (
+        "\n\nPLAYER'S OUT-OF-CHARACTER WISHES (honour them unless they would break the story's consistency):\n"
+        + "\n".join(f"- {n}" for n in game.ooc_notes)
+    )
 
 
 def _chapter_arc(game: GameState) -> str:
@@ -203,7 +293,12 @@ structured action. You never add anything the player did not state, and you neve
 remarks (in (( )) or [ ]).
 - Judge each attempted world change against the scene and world rules: 'impossible' only if it contradicts \
 established facts (an absent object, an absent person, broken physics); 'questionable' if it is risky or uncertain.
-- observable_by_npcs must exclude anything hidden (secret actions, thoughts).
+- observable_by_npcs is what EVERY present character perceives: exclude anything hidden (secret actions, thoughts) \
+and the content of whispers.
+- Whispered words, a note passed to one person, something shown only to one person: put the words or content \
+verbatim in private_speech and the recipients in private_to_ids; observable_by_npcs may say that the player \
+whispers to them, but not what.
+- Hiding something on oneself (in a boot, under a coat) is a hidden action: leave it out of observable_by_npcs.
 - Classify any out-of-character remark in ooc_request: "((Finish this chapter.))" or "((let's end the arc here))" -> \
 end_chapter; "((wrap up this scene))" -> end_scene; "((skip to the next morning))" -> skip_time; any other wish about \
 the story ("((make her less clingy))", "((more action please))") -> steer. Copy the remark into ooc_note.
@@ -240,6 +335,14 @@ scene has run long, choose a beat that brings it to a natural end or cuts away.
 observable consequence and open new possibilities. Prefer the planned surprises when their setup exists.
 - Respect milestone preconditions; do not force them to happen.
 - Give private directions to NPCs as wants/attempts, never as scripted lines.
+- An NPC knows only what they witnessed or were told: WHO KNOWS WHAT lists the private events and who knows them, \
+and the player's private_speech is known only to private_to_ids. Never direct an NPC to use, mention or hint at \
+something they do not know.
+- Never script recall: do not direct an NPC to recite what the player told them, name what they were given or \
+repeat a promise. Direct them to respond; they recall what they actually know.
+- Never invent facts about the player's past, possessions, relationships or earlier words; only the player \
+establishes those.
+- exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
 - The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
 of it only through what they can perceive later (consequences, traces, news).
 - When the player has started something of their own worth following, add it as a new thread (new_threads, new ids).
@@ -260,16 +363,40 @@ decide how it resolves."""
 def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
     arc = game.arc
     milestones = [
-        {"id": m.id, "title": m.title, "summary": m.summary, "preconditions": m.preconditions,
-         "completion_condition": m.completion_condition, "status": game.milestone_status.get(m.id, "pending")}
+        {
+            "id": m.id,
+            "title": m.title,
+            "summary": m.summary,
+            "preconditions": m.preconditions,
+            "completion_condition": m.completion_condition,
+            "status": game.milestone_status.get(m.id, "pending"),
+        }
         for m in arc.milestones
     ]
-    surprises = [s.model_dump(include={"id", "title", "description", "cause_foreshadowing", "affected_thread_id"}) for s in arc.surprises]
+    surprises = [
+        s.model_dump(
+            include={"id", "title", "description", "cause_foreshadowing", "affected_thread_id"}
+        )
+        for s in arc.surprises
+    ]
     endings = [e.model_dump() for e in arc.possible_endings]
-    profiles = [c.model_dump(include={"id", "name", "goals", "secrets", "fears"}) for c in game.base.characters]
-    npc_now = {c.id: {"mood": game.npc_state[c.id].mood, "current_intent": game.npc_state[c.id].current_intent}
-               for c in game.base.characters if c.id in game.npc_state}
-    beat = f"[{game.current_beat.kind}/{game.current_beat.pressure}] {game.current_beat.description}" if game.current_beat else "(none yet)"
+    profiles = [
+        c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
+        for c in game.base.characters
+    ]
+    npc_now = {
+        c.id: {
+            "mood": game.npc_state[c.id].mood,
+            "current_intent": game.npc_state[c.id].current_intent,
+        }
+        for c in game.base.characters
+        if c.id in game.npc_state
+    }
+    beat = (
+        f"[{game.current_beat.kind}/{game.current_beat.pressure}] {game.current_beat.description}"
+        if game.current_beat
+        else "(none yet)"
+    )
     finale = f"\n\n{FINALE_NOTE}" if game.arc_state == "finale" else ""
     if game.finale_ending:
         finale += f"\nThe finale is steering toward: {game.finale_ending}"
@@ -279,10 +406,12 @@ def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
     return (
         # chapter-static
         f"{_chapter_arc(game)}\n\nPOSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
-        f"REPLAN TRIGGERS:\n" + "\n".join(f"- {r}" for r in arc.replan_triggers) +
-        f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n"
+        f"REPLAN TRIGGERS:\n"
+        + "\n".join(f"- {r}" for r in arc.replan_triggers)
+        + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n"
         # slowly changing
         f"MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(thread_list(game))}\n\nEARLIER:\n{scene_history(game)}\n\n"
+        f"WHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
         # volatile
         f"NPC STATE NOW (private):\n{_json(npc_now)}\n\nCURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
         f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\nTHIS SCENE SO FAR:\n{transcript(game)}\n\n"
@@ -296,7 +425,10 @@ ACTOR_SYSTEM = """You are {name}, a character in this interactive story. Another
 and the player; you only decide what {name} does and wants to say in this beat. A writer will turn your choice into \
 prose in your voice, so give the gist of your speech (speech_intent), not polished lines.
 
-- You know ONLY what is in your record, your known events and what you perceived. Do not use knowledge you lack.
+- You know ONLY what is in your record, your known events and what you perceived. Do not use knowledge you lack. \
+Your instinct is a nudge about what you want, not knowledge: ignore any part of it you have no way of knowing.
+- When someone asks about something you cannot find in your known events or what you perceived, you do not \
+remember it clearly: say so, deflect or ask — never invent names, details or terms.
 - Keep it to one short beat: one thing you say and/or one action. Silence or a small gesture is fine when that is \
 what {name} would do.
 - You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
@@ -313,7 +445,23 @@ YOUR PRIVATE RECORD:
 def actor_system(game: GameState, cid: str) -> str:
     c = characters(game)[cid]
     record = c.model_dump(exclude={"source_card_id", "id"})
-    return system(game, ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record)))
+    return system(
+        game, ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record))
+    )
+
+
+def perceived_by(action: PlayerAction, cid: str) -> str:
+    """What NPC ``cid`` perceives of the player's turn (empty: nothing). Never the raw input: it may hold whispers,
+    hidden actions, thoughts and OOC remarks."""
+    seen = action.observable_by_npcs.strip()
+    private = action.private_speech.strip()
+    if private and cid in action.private_to_ids:
+        return f"{seen} (privately, to you) {private}".strip()
+    if not seen and not private:
+        return (
+            action.summary
+        )  # the interpreter left it empty; the summary may hold a whisper, so only without one
+    return seen
 
 
 MOMENT = {
@@ -326,15 +474,20 @@ MOMENT = {
 def actor_user(game: GameState, cid: str, action: PlayerAction) -> str:
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
-    state = f"Mood: {rt.mood}\nCurrent intent: {rt.current_intent}\nStance toward {game.player.name}: {rt.stance_toward_player}" if rt else ""
+    perceived = perceived_by(action, cid) or "(nothing you could make out)"
+    state = (
+        f"Mood: {rt.mood}\nCurrent intent: {rt.current_intent}\nStance toward {game.player.name}: {rt.stance_toward_player}"
+        if rt
+        else ""
+    )
     pressure = game.current_beat.pressure if game.current_beat else "medium"
     if action.ooc_request == "end_chapter":
         pressure = "low"
     return (
         f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid)}\n\n"  # append-only: grows at the end
-        f"WHERE YOU ARE:\n{public_scene(game)}\n\nWHAT YOU HAVE WITNESSED RECENTLY:\n{transcript(game, viewer=cid)}\n\n"
+        f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\nWHAT YOU HAVE WITNESSED RECENTLY:\n{transcript(game, viewer=cid)}\n\n"
         f"YOUR CURRENT STATE:\n{state}\n\n"
-        f"JUST NOW, {game.player.name} (the player): {action.observable_by_npcs or action.summary}\n\n"
+        f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
         + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
         + f"THE MOMENT: {MOMENT.get(pressure, MOMENT['medium'])}\n\n"
         + "What do you do in this beat?"
@@ -351,19 +504,33 @@ ADJUDICATION
 Impossible attempts do not succeed — record them in rejected with a reason.
 - Accept, modify or reject each NPC proposal; reject what contradicts established state. NPC proposals conflict? \
 Resolve once, fairly.
+- An NPC can only use what they know: modify or reject a proposal or moment in which an NPC uses a private event \
+they did not witness (WHO KNOWS WHAT) or the player's private_speech without being in private_to_ids.
 - accepted_events: what actually happened, with witness_ids = everyone present who could perceive it (include \
 '{PLAYER_ID}' when the player did). Whispered/hidden things have narrow witness lists and public=false.
+- Record what the player establishes: a fact they state (about themselves, their past, a person, a place), \
+something they give, a promise or deal they make. Each is an accepted event with actor_ids ['{PLAYER_ID}'] that \
+keeps their names, titles and key terms verbatim (e.g. "the player says her mentor is Ottoline Vask of \
+Harrowmere"). Only the player establishes facts about the player's past: never commit ones they did not state.
 - scene_update only for real changes. Close the scene (scene_closed + scene_summary) on a location/time jump, when \
 the scene goal is resolved, or — once the scene has run long — at the first natural pause.
 - Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
 When that changes (or the location changes), give the complete new list in scene_update.objects. What the player takes, is given or buys goes to player_gains; \
-what they give away, drop or use up goes to player_loses. A thing held for a moment is neither.
+what they give away, drop or use up goes to player_loses. A thing held for a moment is neither. When a carried item \
+changes (its state, or whether it is concealed on the player), put its old name in player_loses and the new version \
+in player_gains. Mark items hidden on the player as concealed.
+- A character the director plans to exit (PLANNED EXITS) leaves only if the beat has them leave: then list them in \
+scene_update.remove_present_ids.
 - story_moved: did anything consequential change this turn (a relationship, a plan, information, a location, a \
-possession), on the planned arc or not? A quiet turn that deepens a relationship counts; idling does not.
+possession), on the planned arc or not? A quiet turn that deepens a relationship counts. It is false when the turn \
+only restates positions, repeats demands, terms or threats already made, or re-describes the same standoff — \
+however much is said.
 - thread/milestone/npc updates only when something actually changed. Mark a milestone reached only when its \
 completion condition is clearly and observably met, not when it merely comes into view.
 - beat_status: has the director's current beat played out (landed), been made impossible/irrelevant (blocked), or is \
-it still unfolding (in_progress)?
+it still unfolding (in_progress)? A beat usually spans two to four turns. It has landed only when the situation it \
+set up has played out and something new can start — not merely because the NPCs did what was directed this turn. \
+While the player is still engaging with it, it is in_progress.
 
 BEAT SHEET (for the writer)
 - The beat sheet is the player's point of view: only what they can see, hear or otherwise perceive from where they \
@@ -371,9 +538,12 @@ are. Anything happening out of their sight or earshot (an NPC in another room, a
 accepted_events with its own witnesses, never into the beat sheet.
 - outcome: what the player perceives as the result of their attempts. Facts only: never the player's feelings, \
 decisions, words or any action they did not state.
+- The prose is in the second person: refer to the player as "you" in outcome, moments and may_state.
 - moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
 'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one. Never give lines \
-to an NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat.
+to an NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat. \
+Someone outside the cast (a clerk, a guard) gets 'who' = a short label ("the archivist"): never give their lines \
+or actions to a cast member.
 - may_state: facts the player now perceives or learns that the prose may state outright.
 - closing_hook: one short concrete image the beat comes to rest on (under 20 words). Match the beat's pressure: for \
 low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer however they \
@@ -385,38 +555,74 @@ menus, no questions to the player.
 
 
 OOC_ADJUDICATOR = {
-    "end_chapter": ("\nTHE PLAYER ASKED (out of character) TO END THE CHAPTER HERE. Let this beat settle into a resting "
-                    "point consistent with what they did: no new complications, nobody pursues or interrupts the "
-                    "player, low pressure. Set scene_closed with a scene_summary.\n"),
-    "end_scene": ("\nTHE PLAYER ASKED (out of character) TO WRAP UP THIS SCENE. Let this beat bring it to a natural end "
-                  "and set scene_closed with a scene_summary.\n"),
-    "skip_time": ("\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
-                  "(scene_closed + scene_summary) and set scene_update.time (and location, if it changes) to where the "
-                  "skip lands. Nothing dramatic happens to the player during the skip unless already established.\n"),
+    "end_chapter": (
+        "\nTHE PLAYER ASKED (out of character) TO END THE CHAPTER HERE. Let this beat settle into a resting "
+        "point consistent with what they did: no new complications, nobody pursues or interrupts the "
+        "player, low pressure. Set scene_closed with a scene_summary.\n"
+    ),
+    "end_scene": (
+        "\nTHE PLAYER ASKED (out of character) TO WRAP UP THIS SCENE. Let this beat bring it to a natural end "
+        "and set scene_closed with a scene_summary.\n"
+    ),
+    "skip_time": (
+        "\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
+        "(scene_closed + scene_summary) and set scene_update.time (and location, if it changes) to where the "
+        "skip lands. Nothing dramatic happens to the player during the skip unless already established.\n"
+    ),
 }
 
 
-def adjudicator_user(game: GameState, action: PlayerAction, proposals: dict[str, ActorProposal]) -> str:
+def adjudicator_user(
+    game: GameState,
+    action: PlayerAction,
+    proposals: dict[str, ActorProposal],
+    exits: Sequence[str] = (),
+) -> str:
     props = {
-        cid: p.model_dump(include={"intent", "speech_intent", "key_phrase", "action", "proposed_events", "reveals"})
+        cid: p.model_dump(
+            include={
+                "intent",
+                "speech_intent",
+                "key_phrase",
+                "action",
+                "proposed_events",
+                "reveals",
+            }
+        )
         for cid, p in proposals.items()
     }
     milestones = [
-        {"id": m.id, "title": m.title, "completion_condition": m.completion_condition, "status": game.milestone_status.get(m.id, "pending")}
-        for m in game.arc.milestones if game.milestone_status.get(m.id, "pending") in ("pending", "active")
+        {
+            "id": m.id,
+            "title": m.title,
+            "completion_condition": m.completion_condition,
+            "status": game.milestone_status.get(m.id, "pending"),
+        }
+        for m in game.arc.milestones
+        if game.milestone_status.get(m.id, "pending") in ("pending", "active")
     ]
-    beat = game.current_beat.model_dump(include={"description", "kind", "pressure", "thread_id"}) if game.current_beat else None
+    beat = (
+        game.current_beat.model_dump(include={"description", "kind", "pressure", "thread_id"})
+        if game.current_beat
+        else None
+    )
     finale = ""
     if game.arc_state == "finale":
-        finale = (f"\nTHIS IS THE CHAPTER FINALE (steering toward: {game.finale_ending or 'an ending that fits'}). "
-                  "Close the scene once the central question is resolved one way or another.\n")
+        finale = (
+            f"\nTHIS IS THE CHAPTER FINALE (steering toward: {game.finale_ending or 'an ending that fits'}). "
+            "Close the scene once the central question is resolved one way or another.\n"
+        )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
     if game.ooc_notes:
         finale += f"{ooc_wishes(game)}\n"
+    if exits:
+        finale += (
+            f"PLANNED EXITS (director): {', '.join(f'{name_of(game, c)} ({c})' for c in exits)}\n"
+        )
     threads = [{k: t[k] for k in ("id", "title", "status")} for t in thread_list(game)]
     return (
         f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
-        f"EARLIER:\n{scene_history(game)}\n\n"
+        f"EARLIER:\n{scene_history(game)}\n\nWHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
         f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
         f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\nTHIS SCENE SO FAR:\n{transcript(game)}\n\n"
         f"PLAYER ({PLAYER_ID}) THIS TURN:\n{action.model_dump_json(indent=1, exclude={'materiality'})}\n\n"
@@ -434,12 +640,14 @@ Flag only real problems:
 event, or piece of information that is not in the beat sheet, the accepted events or the scene. Atmosphere, sensory \
 detail, gestures, expressions and paraphrased dialogue are NOT problems.
 - contradiction: conflicts with the scene, the accepted events or the earlier prose (who is present, where things \
-are, what already happened).
+are, what already happened, a person's pronouns or gender as the player profile, the events or the earlier prose \
+give them).
 - player_agency: the prose makes the player say, do, decide, think or feel anything beyond their own input. \
 Describing the immediate result of what they wrote, or what they perceive, is fine.
 - secret_leak: the prose states or clearly hints at a listed secret that the beat sheet does not allow it to state.
 - missing_moment: the outcome, a key phrase, or a moment that matters for the story is missing or reversed.
-- wrong_speaker: a line is attributed to the wrong character, or to a character who is not present.
+- wrong_speaker: a line is attributed to the wrong character, or to a character who is not present — including the \
+lines of someone outside the cast (a clerk, an archivist) given to a cast member.
 - pov_leak: the prose narrates something the player cannot perceive from where they are (an NPC alone in another \
 room, a whisper out of earshot) — the story is told from the player's point of view.
 
@@ -452,20 +660,33 @@ def continuity_system(game: GameState) -> str:
     return system(game, CONTINUITY_SYSTEM)
 
 
-def continuity_user(game: GameState, prose: str, sheet, player_text: str, facts: list[str], previous: str,
-                    suspects: list[str] = ()) -> str:
-    secrets = {c.name: c.secrets for c in game.base.characters if c.secrets}  # all of them: static, cache-friendly
+def continuity_user(
+    game: GameState,
+    prose: str,
+    sheet: BeatSheet,
+    player_text: str,
+    facts: list[str],
+    previous: str,
+    suspects: Sequence[str] = (),
+) -> str:
+    secrets = {
+        c.name: c.secrets for c in game.base.characters if c.secrets
+    }  # all of them: static, cache-friendly
     flagged = ""
     if suspects:
-        flagged = ("\n\nA KEYWORD CHECK FLAGGED THESE FRAGMENTS AS POSSIBLY ACTING FOR THE PLAYER — judge each: flag "
-                   "player_agency only if the prose really makes the player say, do, decide or feel something they did "
-                   "not write (\"she waits until you answer\" does not):\n" + "\n".join(f"- …{s}…" for s in suspects))
+        flagged = (
+            "\n\nA KEYWORD CHECK FLAGGED THESE FRAGMENTS AS POSSIBLY ACTING FOR THE PLAYER — judge each: flag "
+            "player_agency only if the prose really makes the player say, do, decide or feel something they did "
+            'not write ("she waits until you answer" does not):\n'
+            + "\n".join(f"- …{s}…" for s in suspects)
+        )
     return (
         f"CHARACTER SECRETS (must not leak unless the beat sheet's may_state allows it):\n{_json(secrets)}\n\n"
         f"SCENE (after this beat):\n{public_scene(game)}\n\nPREVIOUS PROSE:\n{previous or '(none)'}\n\n"
         f"PLAYER ({game.player.name}) WROTE:\n{player_text or '(nothing — this is a narration-only beat)'}\n\n"
-        f"ACCEPTED EVENTS THIS BEAT:\n" + ("\n".join(f"- {f}" for f in facts) or "(none)") +
-        f"\n\nBEAT SHEET:\n{sheet.model_dump_json(indent=1)}\n\nPROSE TO CHECK:\n{prose}{flagged}"
+        f"ACCEPTED EVENTS THIS BEAT:\n"
+        + ("\n".join(f"- {f}" for f in facts) or "(none)")
+        + f"\n\nBEAT SHEET:\n{sheet.model_dump_json(indent=1)}\n\nPROSE TO CHECK:\n{prose}{flagged}"
     )
 
 
@@ -481,17 +702,31 @@ separate writer, who turns your beat sheet into prose. You do not write prose yo
 - closing_hook: the situation the beat ends on{{hook_rule}}
 - npc_updates: each present NPC's mood (and stance toward the player if it is clear).
 - For an opening: scene_objects = the notable things in this place now (with their state), and player_carries = what \
-the player has on them. Something the player carries is never a scene object.
+the player has on them (concealed if hidden on them). Something the player carries is never a scene object.
 - Use ids exactly as listed; '{PLAYER_ID}' is the player."""
 
 PURPOSES = {
-    "opening": ("Plan the opening beat of the story: establish the opening scene, adapted to the player integration, "
-                "following the card's first message for situation and the primary character's entrance.",
-                ", inviting the player to act. No option menus, no questions to the player."),
-    "chapter": ("Plan the opening beat of a new chapter: bridge the time skip, establish the new scene and make the "
-                "new tension felt.", ", inviting the player to act. No option menus, no questions to the player."),
-    "epilogue": ("Plan the epilogue that closes the story: show the consequences of how it ended for the world and for "
-                 "each important character, in a few moments. Length long.", " — a final image. The story is over."),
+    "opening": (
+        (
+            "Plan the opening beat of the story: establish the opening scene, adapted to the player integration, "
+            "following the card's first message for situation and the primary character's entrance."
+        ),
+        ", inviting the player to act. No option menus, no questions to the player.",
+    ),
+    "chapter": (
+        (
+            "Plan the opening beat of a new chapter: bridge the time skip, establish the new scene and make the "
+            "new tension felt."
+        ),
+        ", inviting the player to act. No option menus, no questions to the player.",
+    ),
+    "epilogue": (
+        (
+            "Plan the epilogue that closes the story: show the consequences of how it ended for the world and for "
+            "each important character, in a few moments. Length long."
+        ),
+        " — a final image. The story is over.",
+    ),
 }
 
 
@@ -502,7 +737,11 @@ def narration_plan_system(game: GameState, purpose: str) -> str:
 
 def opening_user(game: GameState) -> str:
     base = game.base
-    integration = base.player_integration.model_dump(include={"in_world_role", "reason_present", "hooks"}) if base.player_integration else {}
+    integration = (
+        base.player_integration.model_dump(include={"in_world_role", "reason_present", "hooks"})
+        if base.player_integration
+        else {}
+    )
     situation = base.analysis.opening_situation if base.analysis else ""
     return (
         f"PLAYER INTEGRATION:\n{_json(integration)}\n\nOPENING SITUATION FROM THE CARD:\n{situation}\n\n"
@@ -518,8 +757,11 @@ def chapter_opening_user(game: GameState, time_skip: str) -> str:
 
 
 def epilogue_user(game: GameState) -> str:
-    npcs = {c.name: game.npc_state[c.id].model_dump(include={"mood", "stance_toward_player"})
-            for c in game.base.characters if c.id in game.npc_state}
+    npcs = {
+        c.name: game.npc_state[c.id].model_dump(include={"mood", "stance_toward_player"})
+        for c in game.base.characters
+        if c.id in game.npc_state
+    }
     return (
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
         f"HOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\nCHARACTERS NOW:\n{_json(npcs)}\n\n"
@@ -551,12 +793,18 @@ def chapter_user(game: GameState) -> str:
     used = set(game.used_surprise_ids)
     npcs = [
         c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
-        | game.npc_state[c.id].model_dump(include={"mood", "stance_toward_player", "current_intent"})
-        for c in game.base.characters if c.id in game.npc_state
+        | game.npc_state[c.id].model_dump(
+            include={"mood", "stance_toward_player", "current_intent"}
+        )
+        for c in game.base.characters
+        if c.id in game.npc_state
     ]
-    unfinished = [m.model_dump(include={"id", "title", "summary", "completion_condition"})
-                  | {"status": game.milestone_status.get(m.id, "pending")}
-                  for m in game.arc.milestones if game.milestone_status.get(m.id, "pending") in ("pending", "active")]
+    unfinished = [
+        m.model_dump(include={"id", "title", "summary", "completion_condition"})
+        | {"status": game.milestone_status.get(m.id, "pending")}
+        for m in game.arc.milestones
+        if game.milestone_status.get(m.id, "pending") in ("pending", "active")
+    ]
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"

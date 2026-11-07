@@ -5,12 +5,14 @@ for the player character. Stages 4-5 receive the concrete player profile.
 """
 
 import json
-
-from pydantic import BaseModel
+from typing import TYPE_CHECKING
 
 from .cards import NormalizedCard, render_macros
 from .models import PLAYER_ID, CardAnalysis, CharacterRecord, PlayerIntegration, PlayerProfile
 from .util import USER_PLACEHOLDER
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
 
 PROMPT_VERSION = "v1"  # bump to invalidate cached player-independent stages
 
@@ -38,9 +40,11 @@ def card_text(card: NormalizedCard) -> str:
             parts.append(f"--- {title} ---\n{r(value)}")
     for i, greeting in enumerate(card.alternate_greetings, 1):
         parts.append(f"--- ALTERNATE GREETING {i} ---\n{r(greeting)}")
-    for entry in card.character_book:
-        if entry.enabled:
-            parts.append(f"--- LORE: {entry.name or ', '.join(entry.keys)} ---\n{r(entry.content)}")
+    parts.extend(
+        f"--- LORE: {entry.name or ', '.join(entry.keys)} ---\n{r(entry.content)}"
+        for entry in card.character_book
+        if entry.enabled
+    )
     return "\n\n".join(parts)
 
 
@@ -116,7 +120,12 @@ def player_profile_text(player: PlayerProfile) -> str:
     return "\n".join(f"{k}: {v}" for k, v in fields.items() if v)
 
 
-def player_user(card: NormalizedCard, analysis: CardAnalysis, characters: list[CharacterRecord], player: PlayerProfile) -> str:
+def player_user(
+    card: NormalizedCard,
+    analysis: CardAnalysis,
+    characters: list[CharacterRecord],
+    player: PlayerProfile,
+) -> str:
     chars = "\n".join(
         f"- id={c.id} | {c.name} ({c.role}): {c.summary} Goals now: {'; '.join(c.goals.immediate)}"
         for c in characters
@@ -156,15 +165,30 @@ def director_user(
     player: PlayerProfile,
 ) -> str:
     char_view = [
-        c.model_dump(include={"id", "name", "role", "summary", "traits", "backstory", "goals", "fears", "secrets",
-                              "relationships", "stance_toward_player", "history_with_player"})
+        c.model_dump(
+            include={
+                "id",
+                "name",
+                "role",
+                "summary",
+                "traits",
+                "backstory",
+                "goals",
+                "fears",
+                "secrets",
+                "relationships",
+                "stance_toward_player",
+                "history_with_player",
+            }
+        )
         for c in characters
     ]
     return (
         f"PLAYER (id='{PLAYER_ID}'):\n{player_profile_text(player)}\n\n"
         f"PLAYER INTEGRATION:\n{_dump(integration)}\n\n"
-        f"WORLD:\n{_dump(analysis.setting)}\n\nCANON FACTS:\n" + "\n".join(f"- {f}" for f in analysis.canon_facts) +
-        f"\n\nCONTENT NOTES: {'; '.join(analysis.content_notes) or '(none)'}\n\n"
+        f"WORLD:\n{_dump(analysis.setting)}\n\nCANON FACTS:\n"
+        + "\n".join(f"- {f}" for f in analysis.canon_facts)
+        + f"\n\nCONTENT NOTES: {'; '.join(analysis.content_notes) or '(none)'}\n\n"
         f"CHARACTERS:\n{json.dumps(char_view, ensure_ascii=False, indent=1)}\n\n"
         f"CARD OPENING (first message):\n{render_macros(card.first_mes, card.name, player.name)}"
     )

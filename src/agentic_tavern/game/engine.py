@@ -10,12 +10,15 @@ respect to persistence: callers save the state.
 
 import asyncio
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import TYPE_CHECKING, TypedDict
 
-from ..llm import LLMError, Models
-from ..models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState
+from agentic_tavern.llm import LLMError, Models
+from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState, Thread
+
 from . import prompts as P
 from . import store
 from . import writer as W
@@ -24,37 +27,92 @@ from .models import (
     Adjudication,
     ArcRevision,
     BeatSheet,
+    CarriedItem,
     Chapter,
     ChapterPlan,
     ContinuityCheck,
     ContinuityIssue,
     DirectorTurn,
     Entry,
+    EntryKind,
     EventRecord,
+    EventSource,
     GameState,
+    MilestoneUpdate,
     NarrationPlan,
     NPCRuntime,
+    NPCUpdate,
     PlayerAction,
     StepInfo,
 )
-from .writer import agency_violations  # noqa: F401  (re-exported for tests / callers)
+from .writer import agency_violations
 
-VERSION = "0.3.0"
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterable
+
+VERSION = "0.3.1"
 MAX_ACTORS = 2
 SCHEDULE_THRESHOLD = 2.0
 DIRECTOR_PERIOD = 6
+MIN_BEAT_TURNS = 2  # a landed beat brings in the director only after it has had this many turns
+ITEM_OVERLAP = 0.75  # carried items sharing this share of their content words are the same item
+_ITEM_FILLER = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "of",
+        "for",
+        "with",
+        "from",
+        "to",
+        "in",
+        "on",
+        "at",
+        "and",
+        "some",
+        "her",
+        "his",
+        "their",
+        "my",
+        "your",
+        "its",
+        "our",
+    ]
+)
+STALL_DIRECTOR_GAP = 2  # min turns since the director last ran before a stall re-triggers it
+DRIFT_DIRECTOR_GAP = 3  # same, for arc drift
 STALL_TURNS = P.STALL_TURNS
 ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 OOC_NOTES_LIMIT = 5
 STREAM_TOUCH_S = 0.3
 # OOC requests that the adjudicator carries out by closing the scene (no new beat from the director this turn)
-CLOSING_REQUESTS = {"end_chapter": "end the chapter", "end_scene": "wrap up the scene", "skip_time": "skip ahead in time"}
-CONTINUITY_CHECK = os.environ.get("TAVERN_CONTINUITY_CHECK", "1").lower() not in ("0", "false", "no", "off")
+CLOSING_REQUESTS = {
+    "end_chapter": "end the chapter",
+    "end_scene": "wrap up the scene",
+    "skip_time": "skip ahead in time",
+}
+CONTINUITY_CHECK = os.environ.get("TAVERN_CONTINUITY_CHECK", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
 
 STEP_TITLES = {
-    "seed": "Seed ledger", "opening": "Opening plan", "interpreter": "Interpreter", "director": "Director",
-    "scheduler": "Scheduler", "adjudicator": "Adjudicator", "commit": "Commit", "writer": "Writer",
-    "validate": "Validate", "continuity": "Continuity", "arc_planner": "Arc Planner", "epilogue": "Epilogue plan", "chapter_opening": "Chapter opening plan",
+    "seed": "Seed ledger",
+    "opening": "Opening plan",
+    "interpreter": "Interpreter",
+    "director": "Director",
+    "scheduler": "Scheduler",
+    "adjudicator": "Adjudicator",
+    "commit": "Commit",
+    "writer": "Writer",
+    "validate": "Validate",
+    "continuity": "Continuity",
+    "arc_planner": "Arc Planner",
+    "epilogue": "Epilogue plan",
+    "chapter_opening": "Chapter opening plan",
 }
 
 
@@ -63,14 +121,52 @@ STEP_TITLES = {
 
 def _audience(game: GameState) -> list[str]:
     present = list(game.scene.present_character_ids)
-    return present if PLAYER_ID in present else present + [PLAYER_ID]
+    return present if PLAYER_ID in present else [*present, PLAYER_ID]
 
 
-def _add(game: GameState, kind: str, **fields) -> Entry:
+def _add(game: GameState, kind: EntryKind, **fields: object) -> Entry:
     game.seq += 1
-    entry = Entry(id=len(game.transcript), seq=game.seq, turn=game.turn, scene=game.scene_index, kind=kind, **fields)
+    entry = Entry.model_validate(
+        {
+            "id": len(game.transcript),
+            "seq": game.seq,
+            "turn": game.turn,
+            "scene": game.scene_index,
+            "kind": kind,
+            **fields,
+        }
+    )
     game.transcript.append(entry)
     return entry
+
+
+def _npcs_present(game: GameState) -> list[str]:
+    chars = P.characters(game)
+    return [c for c in game.scene.present_character_ids if c in chars]
+
+
+def _record_perceptions(game: GameState, entry: Entry, action: PlayerAction) -> None:
+    """What each present NPC perceived of the player's input; the raw text stays for the player and omniscient roles."""
+    entry.perceived = {
+        cid: seen for cid in _npcs_present(game) if (seen := P.perceived_by(action, cid))
+    }
+    entry.audience = [*entry.perceived, PLAYER_ID]
+    _touch(game, entry)
+
+
+def _prose_audience(game: GameState, action: PlayerAction, res: Adjudication) -> list[str]:
+    """Who may read this turn's prose later (actors' transcripts). It narrates everything the player perceived, so
+    with a whisper or a private event in it, only those who shared all of it; the rest know the public part from
+    their ledger events."""
+    audience = _audience(game)
+    shared = set(audience)
+    if action.private_speech.strip():
+        shared &= {*action.private_to_ids, PLAYER_ID}
+    for ev in res.accepted_events:
+        knowers = {*_resolve(game, ev.witness_ids), *_resolve(game, ev.actor_ids)}
+        if not ev.public and PLAYER_ID in knowers:  # private, and narrated in the prose
+            shared &= knowers
+    return [c for c in audience if c in shared or c == PLAYER_ID]
 
 
 def add_system(game: GameState, text: str) -> Entry:
@@ -83,7 +179,7 @@ def _touch(game: GameState, entry: Entry) -> None:
 
 
 @asynccontextmanager
-async def _step(game: GameState, name: str, title: str = ""):
+async def _step(game: GameState, name: str, title: str = "") -> AsyncIterator[StepInfo]:
     info = StepInfo(name=name, title=title or STEP_TITLES.get(name, name))
     entry = _add(game, "step", step=info)
     game.current_step = info.title
@@ -105,7 +201,7 @@ async def _step(game: GameState, name: str, title: str = ""):
 # --- id resolution ----------------------------------------------------------------------
 
 
-def _resolve_one(game: GameState, raw: str, allow_player: bool = True) -> str | None:
+def _resolve_one(game: GameState, raw: str, *, allow_player: bool = True) -> str | None:
     key = (raw or "").strip().lower()
     if not key:
         return None
@@ -118,10 +214,10 @@ def _resolve_one(game: GameState, raw: str, allow_player: bool = True) -> str | 
     return None
 
 
-def _resolve(game: GameState, ids: list[str], allow_player: bool = True) -> list[str]:
+def _resolve(game: GameState, ids: list[str], *, allow_player: bool = True) -> list[str]:
     out = []
     for raw in ids:
-        cid = _resolve_one(game, raw, allow_player)
+        cid = _resolve_one(game, raw, allow_player=allow_player)
         if cid and cid not in out:
             out.append(cid)
     return out
@@ -134,8 +230,16 @@ def new_game(base: SessionState, card_first_mes: str = "") -> GameState:
     """Build the initial game state from an ingested session (deterministic, no LLM)."""
     game_id = store.new_game_id()
     game = GameState(
-        game_id=game_id, title=f"{base.card_name} · {base.player.name}", created_at=datetime.now().isoformat(timespec="seconds"),
-        card_id=base.card_id, run_id=base.run_id, player=base.player, base=base, card_first_mes=card_first_mes,
+        game_id=game_id,
+        title=f"{base.card_name} · {base.player.name}",
+        created_at=datetime.now()
+        .astimezone()
+        .strftime("%Y-%m-%dT%H:%M:%S"),  # local time, no offset
+        card_id=base.card_id,
+        run_id=base.run_id,
+        player=base.player,
+        base=base,
+        card_first_mes=card_first_mes,
         version=VERSION,
         scene=base.scene.model_copy(deep=True) if base.scene else SceneSnapshot(),
         arc=base.arc.model_copy(deep=True) if base.arc else DirectorArc(),
@@ -154,8 +258,15 @@ def new_game(base: SessionState, card_first_mes: str = "") -> GameState:
     game.knowledge = {cid: [] for cid in [*(c.id for c in base.characters), PLAYER_ID]}
     for i, e in enumerate(base.events, 1):
         rec = EventRecord(
-            id=e.id or f"e{i}", turn=0, scene=0, location=e.where, actor_ids=_resolve(game, e.actor_ids),
-            description=e.description, witness_ids=_resolve(game, e.witness_ids), public=False, source="seed",
+            id=e.id or f"e{i}",
+            turn=0,
+            scene=0,
+            location=e.where,
+            actor_ids=_resolve(game, e.actor_ids),
+            description=e.description,
+            witness_ids=_resolve(game, e.witness_ids),
+            public=False,
+            source="seed",
         )
         game.ledger.append(rec)
         for cid in {*rec.witness_ids, *rec.actor_ids}:
@@ -163,31 +274,50 @@ def new_game(base: SessionState, card_first_mes: str = "") -> GameState:
     return game
 
 
-async def _plan_narration(game: GameState, models: Models, purpose: str, user: str, step: str) -> NarrationPlan:
+async def _plan_narration(
+    game: GameState, models: Models, purpose: str, user: str, step: str
+) -> NarrationPlan:
     async with _step(game, step) as st:
         plan = await models.planner.structured(
-            stage=step, label=f"{purpose} plan", system=P.narration_plan_system(game, purpose), user=user,
-            output=NarrationPlan, trace=st.calls, temperature=0.8, require=("beat_sheet.moments",),
+            stage=step,
+            label=f"{purpose} plan",
+            system=P.narration_plan_system(game, purpose),
+            user=user,
+            output=NarrationPlan,
+            trace=st.calls,
+            temperature=0.8,
+            require=("beat_sheet.moments",),
         )
         _apply_npc_updates(game, plan.npc_updates)
-        if purpose in ("opening", "chapter"):  # sort the opening scene's objects into "here" and "carried"
+        if purpose in (
+            "opening",
+            "chapter",
+        ):  # sort the opening scene's objects into "here" and "carried"
             if plan.scene_objects:
-                game.scene.notable_objects = list(dict.fromkeys(o.strip() for o in plan.scene_objects if o.strip()))
+                game.scene.notable_objects = list(
+                    dict.fromkeys(o.strip() for o in plan.scene_objects if o.strip())
+                )
             for item in plan.player_carries:
-                if item.strip() and not _match(game.inventory, item):
-                    game.inventory.append(item.strip())
-        st.summary = f"{len(plan.beat_sheet.moments)} moments · ends on: {plan.beat_sheet.closing_hook}"
+                _carry(game, item)
+        st.summary = (
+            f"{len(plan.beat_sheet.moments)} moments · ends on: {plan.beat_sheet.closing_hook}"
+        )
         st.data = plan.model_dump()
     return plan
 
 
 async def start_game(game: GameState, models: Models) -> None:
     async with _step(game, "seed") as st:
-        st.summary = (f"{len(game.ledger)} seed events; "
-                      + ", ".join(f"{P.name_of(game, cid)} knows {len(ev)}" for cid, ev in game.knowledge.items()))
-        st.data = {"events": [e.model_dump() for e in game.ledger], "knowledge": game.knowledge,
-                   "scene": game.scene.model_dump(), "npc_state": {k: v.model_dump() for k, v in game.npc_state.items()},
-                   "models": models.describe()}
+        st.summary = f"{len(game.ledger)} seed events; " + ", ".join(
+            f"{P.name_of(game, cid)} knows {len(ev)}" for cid, ev in game.knowledge.items()
+        )
+        st.data = {
+            "events": [e.model_dump() for e in game.ledger],
+            "knowledge": game.knowledge,
+            "scene": game.scene.model_dump(),
+            "npc_state": {k: v.model_dump() for k, v in game.npc_state.items()},
+            "models": models.describe(),
+        }
     plan = await _plan_narration(game, models, "opening", P.opening_user(game), "opening")
     await write_prose(game, models, plan.beat_sheet, purpose="opening")
     game.current_step = ""
@@ -196,22 +326,42 @@ async def start_game(game: GameState, models: Models) -> None:
 # --- writer -----------------------------------------------------------------------------------
 
 
-async def write_prose(game: GameState, models: Models, sheet: BeatSheet, player_text: str = "",
-                      purpose: str = "turn", facts: list[str] | None = None) -> list[str]:
+async def write_prose(
+    game: GameState,
+    models: Models,
+    sheet: BeatSheet,
+    player_text: str = "",
+    purpose: str = "turn",
+    facts: list[str] | None = None,
+    audience: list[str] | None = None,
+) -> list[str]:
     """Write the prose for ``sheet`` into a new ``prose`` entry; returns warnings for Validate.
 
     draft (writer) -> continuity review (planner + deterministic checks) -> [rewrite (writer) -> re-check]
+    -> [a second rewrite only if the planner editor still asks for one -> final check]
+    ``audience``: who perceives the prose (default: everyone present).
     """
     warnings: list[str] = []
     facts = facts or []
-    previous = next((e.text for e in reversed(game.transcript) if e.kind in ("prose", "narration") and e.text), "")
+    previous = next(
+        (e.text for e in reversed(game.transcript) if e.kind in ("prose", "narration") and e.text),
+        "",
+    )
     holder: dict[str, Entry] = {}
+    review_warnings: list[str] = []
     try:
-        text = await _draft(game, models, holder, sheet, player_text, purpose, warnings)
-        notes, review_warnings = await _review(game, models, text, sheet, player_text, purpose, facts, previous, final=False)
-        if notes:
-            text = await _draft(game, models, holder, sheet, player_text, purpose, warnings, correction=notes)
-            _, review_warnings = await _review(game, models, text, sheet, player_text, purpose, facts, previous, final=True)
+        text = await _draft(
+            game, models, holder, sheet, player_text, purpose, warnings, audience=audience
+        )
+        for rewrite_on in REVIEW_MODES:
+            notes, review_warnings = await _review(
+                game, models, text, sheet, player_text, purpose, facts, previous, rewrite_on
+            )
+            if not notes:
+                break
+            text = await _draft(
+                game, models, holder, sheet, player_text, purpose, warnings, correction=notes
+            )
         warnings += review_warnings
     except Exception as exc:
         entry = holder.get("entry") or _add(game, "system")
@@ -225,27 +375,47 @@ async def write_prose(game: GameState, models: Models, sheet: BeatSheet, player_
     _touch(game, entry)
 
     if purpose == "turn":
-        warnings += [f"Prose may act for the player: “…{h}…”" for h in agency_violations(text, game.player.name, player_text)
-                     if not agency_violations(h, game.player.name, player_text, strong_only=True)]
+        warnings += [
+            f"Prose may act for the player: “…{h}…”"
+            for h in agency_violations(text, game.player.name, player_text)
+            if not agency_violations(h, game.player.name, player_text, strong_only=True)
+        ]
     missing = W.missing_speakers(game, text, sheet)
     if missing:
         warnings.append(f"Planned characters missing from the prose: {', '.join(missing)}")
-    earlier = [e.text for e in game.transcript if e.kind in ("prose", "narration") and e is not entry][-5:]
+    earlier = [
+        e.text for e in game.transcript if e.kind in ("prose", "narration") and e is not entry
+    ][-5:]
     repeats = W.repeated_phrases(text, earlier)
     if repeats:
         warnings.append("Repeated phrasing: " + " | ".join(f"“{r}”" for r in repeats))
-        game.avoid_phrases = list(dict.fromkeys([*game.avoid_phrases, *repeats]))[-W.AVOID_LIMIT:]
+        game.avoid_phrases = list(dict.fromkeys([*game.avoid_phrases, *repeats]))[-W.AVOID_LIMIT :]
     return warnings
 
 
-async def _draft(game: GameState, models: Models, holder: dict, sheet: BeatSheet, player_text: str, purpose: str,
-                 warnings: list[str], correction: str = "") -> str:
+async def _draft(
+    game: GameState,
+    models: Models,
+    holder: dict,
+    sheet: BeatSheet,
+    player_text: str,
+    purpose: str,
+    warnings: list[str],
+    correction: str = "",
+    audience: list[str] | None = None,
+) -> str:
     """One writer generation, streamed into the prose entry (created by the first draft, right after its step row)."""
     title = f"Writer · {models.writer.config.model}" + (" · rewrite" if correction else "")
     async with _step(game, "writer", title=title) as st:
         if "entry" not in holder:
-            holder["entry"] = _add(game, "prose", text="", streaming=True, audience=_audience(game),
-                                   speaker_ids=W.sheet_speakers(game, sheet))
+            holder["entry"] = _add(
+                game,
+                "prose",
+                text="",
+                streaming=True,
+                audience=_audience(game) if audience is None else audience,
+                speaker_ids=W.sheet_speakers(game, sheet),
+            )
         entry = holder["entry"]
         entry.text, entry.streaming = "", True
         _touch(game, entry)
@@ -259,73 +429,162 @@ async def _draft(game: GameState, models: Models, holder: dict, sheet: BeatSheet
                 last_touch = now
                 _touch(game, entry)
 
-        messages = W.writer_messages(game, player_text, sheet, correction=correction, purpose=purpose)
-        kwargs = dict(stage="writer", label=f"writer ({purpose})" + (" — rewrite" if correction else ""),
-                      messages=messages, trace=st.calls, on_delta=on_delta,
-                      max_tokens=W.MAX_TOKENS.get(sheet.length, 600), stop=W.writer_stops(game))
+        messages = W.writer_messages(
+            game, player_text, sheet, correction=correction, purpose=purpose
+        )
+        kwargs = {
+            "stage": "writer",
+            "label": f"writer ({purpose})" + (" — rewrite" if correction else ""),
+            "messages": messages,
+            "trace": st.calls,
+            "on_delta": on_delta,
+            "max_tokens": W.MAX_TOKENS.get(sheet.length, 600),
+            "stop": W.writer_stops(game),
+        }
         fallback = False
         try:
             text = await models.writer.prose(**kwargs)
-        except LLMError:
+        except LLMError as exc:
             if models.single_model:
                 raise
             fallback = True
-            warnings.append("Writer model failed; the planner model wrote this passage instead.")
+            warnings.append(
+                f"Writer model failed; the planner model wrote this passage instead. ({exc})"[:500]
+            )
             text = await models.planner.prose(**kwargs)
         entry.text = text
-        entry.prompt = messages[-1]["content"]  # replayed verbatim later, so the next prompt extends this one
+        entry.prompt = messages[-1][
+            "content"
+        ]  # replayed verbatim later, so the next prompt extends this one
         _touch(game, entry)
         calls = [c for c in st.calls if c.ok]
         last = calls[-1] if calls else None
-        speed = (f" · {last.completion_tokens / last.latency_s:.0f} tok/s"
-                 if last and last.completion_tokens and last.latency_s else "")
-        st.summary = f"{len(text.split())} words{speed}" + (" · planner fallback" if fallback else "")
-        st.data = {"beat_sheet": sheet.model_dump(), "model": (models.planner if fallback else models.writer).config.model,
-                   "purpose": purpose, "correction": correction}
+        speed = (
+            f" · {last.completion_tokens / last.latency_s:.0f} tok/s"
+            if last and last.completion_tokens and last.latency_s
+            else ""
+        )
+        cut = next((c.context_warning for c in st.calls if c.context_warning), "")
+        if cut and not any(w.startswith(WRITER_CUT) for w in warnings):
+            warnings.append(f"{WRITER_CUT}: {cut}. {CUT_ADVICE}")
+        st.summary = (
+            f"{len(text.split())} words{speed}"
+            + (" · planner fallback" if fallback else "")
+            + (" · ⚠ prompt cut by the server" if cut else "")  # details in the call's trace
+        )
+        st.data = {
+            "beat_sheet": sheet.model_dump(),
+            "model": (models.planner if fallback else models.writer).config.model,
+            "purpose": purpose,
+            "correction": correction,
+        }
     return text
 
 
-async def _review(game: GameState, models: Models, text: str, sheet: BeatSheet, player_text: str, purpose: str,
-                  facts: list[str], previous: str, final: bool) -> tuple[str, list[str]]:
+# How each continuity review may ask for a rewrite: the first check on any problem, the re-check only when the
+# planner editor itself still says "rewrite" (deterministic slips then just warn), the final check never.
+REVIEW_MODES = ("any", "editor", "none")
+WRITER_CUT = "Writer prompt cut by the server"
+CUT_ADVICE = (
+    "The model did not see the start of its prompt (its instructions come first); "
+    "raise the server's context size (README: Models)."
+)
+
+
+def _planner_cuts(game: GameState, first: int) -> list[str]:
+    """Planner calls since transcript index ``first`` whose prompt the server cut (writer cuts are reported apart)."""
+    return [
+        f"Planner prompt cut by the server ({c.label}): {c.context_warning}. {CUT_ADVICE}"
+        for e in game.transcript[first:]
+        if e.kind == "step" and e.step and e.step.name != "writer"
+        for c in e.step.calls
+        if c.context_warning
+    ]
+
+
+async def _review(
+    game: GameState,
+    models: Models,
+    text: str,
+    sheet: BeatSheet,
+    player_text: str,
+    purpose: str,
+    facts: list[str],
+    previous: str,
+    rewrite_on: str = "any",
+) -> tuple[str, list[str]]:
     """Continuity review of a draft: deterministic checks plus (optionally) the planner as editor.
 
-    Returns (correction notes for a rewrite - empty if none is needed or this is the final check, warnings).
+    ``rewrite_on`` (see REVIEW_MODES): "any" problem asks for a rewrite (first check), only the planner "editor"'s
+    own rewrite verdict does (re-check), or "none" (final check).
+    Returns (correction notes for a rewrite - empty if none is requested, warnings).
     """
-    # Mechanical problems (quotes) always count. Keyword hits on the player's actions are only *suspects*: the
-    # regex cannot tell "you nod" from "she waits until you answer", so when the planner editor runs it judges them;
-    # without the editor (disabled or failed) they count as problems, as before.
-    problems = W.quote_issues(text, sheet)
+    # Mechanical problems (quotes, third person, pasted input) always count. Keyword hits on the player's actions
+    # are only *suspects*: the regex cannot tell "you nod" from "she waits until you answer", so when the planner
+    # editor runs it judges them; without the editor (disabled or failed) they count as problems, as before.
+    problems = W.quote_issues(text, sheet) + W.pov_issues(text, game.player.name)
+    if purpose == "turn":
+        problems += W.echoes_player(text, player_text)
     suspects = _agency_suspects(game, text, player_text) if purpose == "turn" else []
     issues: list[ContinuityIssue] = []
     judged = False
-    title = "Continuity" + (" · re-check" if final else "")
+    check: ContinuityCheck | None = None
+    first = rewrite_on == REVIEW_MODES[0]
+    title = "Continuity" + ("" if first else " · re-check")
     async with _step(game, "continuity", title=title) as st:
         if CONTINUITY_CHECK:
             try:
                 check = await models.planner.structured(
-                    stage="continuity", label="continuity check" + (" (re-check)" if final else ""),
+                    stage="continuity",
+                    label="continuity check" + ("" if first else " (re-check)"),
                     system=P.continuity_system(game),
-                    user=P.continuity_user(game, text, sheet, player_text, facts, previous, suspects),
-                    output=ContinuityCheck, trace=st.calls, temperature=0.2,
+                    user=P.continuity_user(
+                        game, text, sheet, player_text, facts, previous, suspects
+                    ),
+                    output=ContinuityCheck,
+                    trace=st.calls,
+                    temperature=0.2,
                 )
                 issues, judged = check.issues, True
-            except Exception as exc:  # the editor is advisory: never fail the turn over it
+            except Exception as exc:  # noqa: BLE001 - the editor is advisory: never fail the turn over it
                 problems.append(f"continuity check failed ({type(exc).__name__}: {exc})"[:300])
         if suspects and not judged:
             problems.append("writes for the player: “…" + suspects[0] + "…”")
-        verdict = "rewrite" if [p for p in problems if not p.startswith("continuity check failed")] else "ok"
-        if judged and (check.verdict == "rewrite" or (check.verdict == "minor" and verdict == "ok")):
+        verdict = (
+            "rewrite"
+            if [p for p in problems if not p.startswith("continuity check failed")]
+            else "ok"
+        )
+        if check is not None and (
+            check.verdict == "rewrite" or (check.verdict == "minor" and verdict == "ok")
+        ):
             verdict = check.verdict
-        rewrite = verdict == "rewrite" and not final
+        editor_rewrite = check is not None and check.verdict == "rewrite"
+        rewrite = verdict == "rewrite" and (
+            rewrite_on == "any" or (rewrite_on == "editor" and editor_rewrite)
+        )
         notes = _correction(game, problems, issues) if rewrite else ""
+        final = not first and not rewrite  # a re-check whose text ships
         found = [f"{i.kind}: {i.problem}" for i in issues] + problems
-        st.summary = (verdict + (f" · {len(found)} issue(s): " + "; ".join(found) if found else "")
-                      + (" → rewrite" if rewrite else ""))[:400]
-        st.data = {"verdict": verdict, "issues": [i.model_dump() for i in issues], "checks": problems,
-                   "suspects": suspects, "rewrite": rewrite, "notes": notes, "final": final, "llm": CONTINUITY_CHECK}
+        st.summary = (
+            verdict
+            + (f" · {len(found)} issue(s): " + "; ".join(found) if found else "")
+            + (" → rewrite" if rewrite else "")
+        )[:400]
+        st.data = {
+            "verdict": verdict,
+            "issues": [i.model_dump() for i in issues],
+            "checks": problems,
+            "suspects": suspects,
+            "rewrite": rewrite,
+            "notes": notes,
+            "final": final,
+            "rewrite_on": rewrite_on,
+            "llm": CONTINUITY_CHECK,
+        }
     warnings = []
     if not rewrite:
-        prefix = "Continuity (after rewrite)" if final else "Continuity"
+        prefix = "Continuity" if first else "Continuity (after rewrite)"
         warnings = [f"{prefix}: {i.kind} — {i.problem} (“{i.quote[:80]}”)" for i in issues]
         warnings += [f"{prefix}: {pr}" for pr in problems]
     return notes, warnings
@@ -336,15 +595,27 @@ def _agency_suspects(game: GameState, text: str, player_text: str) -> list[str]:
     return agency_violations(text, game.player.name, player_text, strong_only=True)
 
 
-def _correction(game: GameState, problems: list[str], issues=()) -> str:
+def _correction(
+    game: GameState, problems: list[str], issues: Iterable[ContinuityIssue] = ()
+) -> str:
     notes = []
     for p in problems:
         if p.startswith("writes for the player"):
-            notes.append(f"do NOT write anything {game.player.name} says, does, decides or feels — only the world and the other characters")
+            notes.append(
+                f"do NOT write anything {game.player.name} says, does, decides or feels — only the world and the other characters"
+            )
         elif "no quoted speech" in p or "unbalanced" in p:
             notes.append('put every spoken line in "double quotes"')
-    for i in issues:
-        notes.append(i.fix or f"fix this: {i.problem}")
+        elif p.startswith(W.THIRD_PERSON):
+            notes.append(
+                f'write in the second person: outside dialogue {game.player.name} is always "you", '
+                f'never "{game.player.name}"'
+            )
+        elif p.startswith(W.ECHO):
+            notes.append(
+                f"do not restate {game.player.name}'s own words or actions; continue from them"
+            )
+    notes.extend(i.fix or f"fix this: {i.problem}" for i in issues)
     return "; ".join(dict.fromkeys(n.strip().rstrip(".") for n in notes if n.strip()))
 
 
@@ -354,23 +625,35 @@ def _correction(game: GameState, problems: list[str], issues=()) -> str:
 async def run_turn(game: GameState, text: str, models: Models) -> None:
     game.turn += 1
     game.version = VERSION
-    _add(game, "player", text=text, audience=_audience(game))
+    first = len(game.transcript)
+    player_entry = _add(game, "player", text=text, audience=_audience(game))
 
     # 1. interpret
     async with _step(game, "interpreter") as st:
         action = await models.planner.structured(
-            stage="interpreter", label="interpret player input", system=P.system(game, P.INTERPRETER_SYSTEM),
-            user=P.interpreter_user(game, text), output=PlayerAction, trace=st.calls, temperature=0.3,
+            stage="interpreter",
+            label="interpret player input",
+            system=P.system(game, P.INTERPRETER_SYSTEM),
+            user=P.interpreter_user(game, text),
+            output=PlayerAction,
+            trace=st.calls,
+            temperature=0.3,
             require=("summary",),
         )
-        action.addressed_character_ids = _resolve(game, action.addressed_character_ids, allow_player=False)
+        action.addressed_character_ids = _resolve(
+            game, action.addressed_character_ids, allow_player=False
+        )
         action.target_ids = _resolve(game, action.target_ids, allow_player=False)
+        action.private_to_ids = _resolve(game, action.private_to_ids, allow_player=False)
+        _record_perceptions(game, player_entry, action)
         if action.ooc_request != "none" and not action.ooc_note:
             action.ooc_note = " ".join(m.group(0) for m in W.OOC_PATTERN.finditer(text)) or text
         if action.ooc_request == "steer" and action.ooc_note:
             game.ooc_notes = [*game.ooc_notes, action.ooc_note.strip()][-OOC_NOTES_LIMIT:]
         flagged = [e for e in action.proposed_events if e.feasibility != "ok"]
-        st.summary = f"{action.materiality} · {action.summary}" + (f" · {len(flagged)} questionable/impossible" if flagged else "")
+        st.summary = f"{action.materiality} · {action.summary}" + (
+            f" · {len(flagged)} questionable/impossible" if flagged else ""
+        )
         if action.ooc_request != "none":
             st.summary += f" · OOC {action.ooc_request}: {action.ooc_note}"
         st.data = action.model_dump()
@@ -391,14 +674,24 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
             st.data = {"pacing": P.pacing(game)}
         else:
             direction = await models.planner.structured(
-                stage="director", label="director turn", system=P.system(game, P.DIRECTOR_SYSTEM),
-                user=P.director_user(game, action, reason), output=DirectorTurn, trace=st.calls, temperature=0.8,
+                stage="director",
+                label="director turn",
+                system=P.system(game, P.DIRECTOR_SYSTEM),
+                user=P.director_user(game, action, reason),
+                output=DirectorTurn,
+                trace=st.calls,
+                temperature=0.8,
                 require=("candidates",),
             )
             urgent, exits, revision, threads = _apply_director(game, direction)
             beat = game.current_beat
-            st.summary = (f"{reason} → {beat.kind}/{beat.pressure}: {beat.description}" + (" · ARC REVISED" if revision else "")
-                          + (f" · new threads: {', '.join(threads)}" if threads else ""))
+            if beat is None:  # _apply_director always sets it
+                raise RuntimeError("director produced no current beat")
+            st.summary = (
+                f"{reason} → {beat.kind}/{beat.pressure}: {beat.description}"
+                + (" · ARC REVISED" if revision else "")
+                + (f" · new threads: {', '.join(threads)}" if threads else "")
+            )
             st.data = direction.model_dump() | {"reason": reason, "pacing": P.pacing(game)}
 
     # 3. schedule
@@ -406,7 +699,12 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
         scores, picked = schedule(game, action, urgent)
         st.summary = ", ".join(f"{s['name']} {s['score']:g}" for s in scores) or "no NPCs present"
         st.summary += f" · picked: {', '.join(P.name_of(game, c) for c in picked) or 'nobody'}"
-        st.data = {"scores": scores, "picked": picked, "threshold": SCHEDULE_THRESHOLD, "max_actors": MAX_ACTORS}
+        st.data = {
+            "scores": scores,
+            "picked": picked,
+            "threshold": SCHEDULE_THRESHOLD,
+            "max_actors": MAX_ACTORS,
+        }
 
     # 4. actors (parallel, each with only its own view of the world)
     proposals: dict[str, ActorProposal] = {}
@@ -414,13 +712,27 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
     async def act(cid: str) -> None:
         async with _step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
             proposal = await models.planner.structured(
-                stage="actor", label=f"actor: {P.name_of(game, cid)}", system=P.actor_system(game, cid),
-                user=P.actor_user(game, cid, action), output=ActorProposal, trace=st.calls, temperature=0.8,
+                stage="actor",
+                label=f"actor: {P.name_of(game, cid)}",
+                system=P.actor_system(game, cid),
+                user=P.actor_user(game, cid, action),
+                output=ActorProposal,
+                trace=st.calls,
+                temperature=0.8,
                 require=("intent",),
             )
             proposals[cid] = proposal
             said = f"says: {proposal.speech_intent}" if proposal.speech_intent else ""
-            st.summary = " ".join(x for x in (f"[{proposal.mood}]", proposal.intent, said, proposal.action and f"*{proposal.action}*") if x)
+            st.summary = " ".join(
+                x
+                for x in (
+                    f"[{proposal.mood}]",
+                    proposal.intent,
+                    said,
+                    proposal.action and f"*{proposal.action}*",
+                )
+                if x
+            )
             st.data = proposal.model_dump()
 
     await asyncio.gather(*(act(cid) for cid in picked), return_exceptions=True)
@@ -429,29 +741,57 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
     # 5. adjudicate
     async with _step(game, "adjudicator") as st:
         res = await models.planner.structured(
-            stage="adjudicator", label="adjudicate beat", system=P.system(game, P.ADJUDICATOR_SYSTEM),
-            user=P.adjudicator_user(game, action, proposals), output=Adjudication, trace=st.calls, temperature=0.6,
+            stage="adjudicator",
+            label="adjudicate beat",
+            system=P.system(game, P.ADJUDICATOR_SYSTEM),
+            user=P.adjudicator_user(game, action, proposals, exits),
+            output=Adjudication,
+            trace=st.calls,
+            temperature=0.6,
             require=("beat_sheet.closing_hook",),
         )
-        st.summary = (f"beat {res.beat_status} · {len(res.accepted_events)} events, {len(res.rejected)} rejected"
-                      + (" · scene closed" if res.scene_closed else "") + f" · {res.turn_summary}")
+        st.summary = (
+            f"beat {res.beat_status} · {len(res.accepted_events)} events, {len(res.rejected)} rejected"
+            + (" · scene closed" if res.scene_closed else "")
+            + f" · {res.turn_summary}"
+        )
         st.data = res.model_dump()
 
     # 6. commit (before writing, so a writer failure never loses the turn's state)
     async with _step(game, "commit") as st:
-        changes = commit(game, proposals, res, exits, ooc=action.ooc_request)
-        st.summary = "; ".join(f"{k}: {len(v) if isinstance(v, list) else v}" for k, v in changes.items() if v) or "no changes"
+        changes = commit(game, proposals, res, action)
+        if exits:
+            changes["planned_exits"] = [P.name_of(game, c) for c in exits]
+        st.summary = (
+            "; ".join(
+                f"{k}: {len(v) if isinstance(v, list) else v}" for k, v in changes.items() if v
+            )
+            or "no changes"
+        )
         st.data = changes
 
     # 7. write
-    writer_warnings = await write_prose(game, models, res.beat_sheet, player_text=W.strip_ooc(text),
-                                        facts=[e.description for e in res.accepted_events])
+    writer_warnings = await write_prose(
+        game,
+        models,
+        res.beat_sheet,
+        player_text=W.strip_ooc(text),
+        facts=[e.description for e in res.accepted_events],
+        audience=_prose_audience(game, action, res),
+    )
     if game.arc_state == "awaiting_choice":
-        _add(game, "chapter", text=f"Chapter {game.chapter} complete" + (f" — {game.finale_ending}" if game.finale_ending else ""))
+        _add(
+            game,
+            "chapter",
+            text=f"Chapter {game.chapter} complete"
+            + (f" — {game.finale_ending}" if game.finale_ending else ""),
+        )
 
     # 8. validate
     async with _step(game, "validate") as st:
-        warnings = writer_warnings + validate_turn(game, proposals, res)
+        warnings = (
+            writer_warnings + validate_turn(game, proposals, res) + _planner_cuts(game, first)
+        )
         st.summary = f"{len(warnings)} warning(s)" if warnings else "ok"
         st.data = {"warnings": warnings}
     game.current_step = ""
@@ -464,41 +804,63 @@ def director_reason(game: GameState, action: PlayerAction) -> str:
     if game.arc_state == "finale" and not game.finale_ending:
         return "arc complete — stage the finale"
     if game.force_director:
-        return "scene start" + (f" (after the player asked to {game.pending_ooc})" if game.pending_ooc else "")
+        return "scene start" + (
+            f" (after the player asked to {game.pending_ooc})" if game.pending_ooc else ""
+        )
     if action.ooc_request == "steer":
         return "player's out-of-character request"
     if action.leaves_scene or action.materiality == "scene_change":
         return "player changes the scene"
-    if game.beat_status in ("landed", "blocked"):
+    if game.beat_status == "blocked" or (
+        game.beat_status == "landed" and game.turn - game.beat_turn >= MIN_BEAT_TURNS
+    ):  # beats span turns: a beat that "landed" on its first turn still gets a turn to unfold
         return f"previous beat {game.beat_status}"
     if game.turn - game.last_director_turn >= DIRECTOR_PERIOD:
         return "periodic check"
-    if game.turn - game.last_advance_turn >= STALL_TURNS and game.turn - game.last_director_turn >= 2:
+    if (
+        game.turn - game.last_advance_turn >= STALL_TURNS
+        and game.turn - game.last_director_turn >= STALL_DIRECTOR_GAP
+    ):
         return f"story idling ({game.turn - game.last_advance_turn} turns without a consequential change)"
-    if game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS and game.turn - game.last_director_turn >= 3:
+    if (
+        game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
+        and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
+    ):
         return f"the player is following their own path ({game.turn - game.last_arc_turn} turns away from the arc) — adapt the arc"
     return ""
 
 
-def _apply_director(game: GameState, d: DirectorTurn) -> tuple[set[str], list[str], ArcRevision | None, list[str]]:
+def _apply_director(
+    game: GameState, d: DirectorTurn
+) -> tuple[set[str], list[str], ArcRevision | None, list[str]]:
     if d.candidates:
         game.current_beat = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
         game.beat_history.append(game.current_beat.kind)
         game.pressure_history.append(game.current_beat.pressure)
-        if game.current_beat.surprise_id and game.current_beat.surprise_id not in game.used_surprise_ids:
+        if (
+            game.current_beat.surprise_id
+            and game.current_beat.surprise_id not in game.used_surprise_ids
+        ):
             game.used_surprise_ids.append(game.current_beat.surprise_id)
         game.beat_status = "in_progress"
+        game.beat_turn = game.turn
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
     if game.arc_state == "finale" and not game.finale_ending:
-        game.finale_ending = d.finale_ending or (game.current_beat.description if game.current_beat else "the finale")
+        game.finale_ending = d.finale_ending or (
+            game.current_beat.description if game.current_beat else "the finale"
+        )
         game.finale_turn = game.turn
     game.actor_directions = {}
     for ad in d.actor_directions:
         cid = _resolve_one(game, ad.character_id, allow_player=False)
         if cid and ad.note:
             game.actor_directions[cid] = ad.note
-    entering = [c for c in _resolve(game, d.enter_character_ids, allow_player=False) if c not in game.scene.present_character_ids]
+    entering = [
+        c
+        for c in _resolve(game, d.enter_character_ids, allow_player=False)
+        if c not in game.scene.present_character_ids
+    ]
     game.scene.present_character_ids.extend(entering)
     _apply_milestone_updates(game, d.milestone_updates)
 
@@ -515,7 +877,9 @@ def _apply_director(game: GameState, d: DirectorTurn) -> tuple[set[str], list[st
         for mid in replaced:
             game.milestone_status[mid] = "abandoned"
         game.arc.milestones = kept + d.new_milestones
-        revision = ArcRevision(turn=game.turn, reason=d.arc_revision_reason, replaced_milestones=replaced)
+        revision = ArcRevision(
+            turn=game.turn, reason=d.arc_revision_reason, replaced_milestones=replaced
+        )
         game.arc_revisions.append(revision)
         if game.arc_state == "finale":  # a revised arc has open milestones again
             game.arc_state, game.finale_ending = "active", ""
@@ -533,7 +897,7 @@ def _apply_director(game: GameState, d: DirectorTurn) -> tuple[set[str], list[st
     return urgent, exits, revision, threads
 
 
-def add_threads(game: GameState, threads, prefix: str) -> list[str]:
+def add_threads(game: GameState, threads: Iterable[Thread], prefix: str) -> list[str]:
     """Add new threads with unique ids (status open); returns their ids."""
     added = []
     for i, t in enumerate(threads, 1):
@@ -551,7 +915,7 @@ def add_threads(game: GameState, threads, prefix: str) -> list[str]:
     return added
 
 
-def _apply_milestone_updates(game: GameState, updates) -> list[str]:
+def _apply_milestone_updates(game: GameState, updates: Iterable[MilestoneUpdate]) -> list[str]:
     known = {m.id for m in game.arc.milestones}
     progressed = []
     for u in updates:
@@ -566,7 +930,7 @@ def _apply_milestone_updates(game: GameState, updates) -> list[str]:
     return progressed
 
 
-def _apply_npc_updates(game: GameState, updates) -> None:
+def _apply_npc_updates(game: GameState, updates: Iterable[NPCUpdate]) -> None:
     for u in updates:
         cid = _resolve_one(game, u.character_id, allow_player=False)
         if cid:
@@ -583,10 +947,19 @@ def arc_complete(game: GameState) -> bool:
 # --- scheduler -------------------------------------------------------------------------------
 
 
-def schedule(game: GameState, action: PlayerAction, urgent: set[str]) -> tuple[list[dict], list[str]]:
+class ScheduleScore(TypedDict):
+    id: str
+    name: str
+    score: float
+    parts: dict[str, float]
+
+
+def schedule(
+    game: GameState, action: PlayerAction, urgent: set[str]
+) -> tuple[list[ScheduleScore], list[str]]:
     """Score present NPCs; pick up to MAX_ACTORS above the threshold (zero is a valid answer)."""
     chars = P.characters(game)
-    scores = []
+    scores: list[ScheduleScore] = []
     for cid in game.scene.present_character_ids:
         if cid not in chars:
             continue
@@ -602,7 +975,14 @@ def schedule(game: GameState, action: PlayerAction, urgent: set[str]) -> tuple[l
         last = game.npc_state[cid].last_spoke_turn if cid in game.npc_state else -1
         since = game.turn - last if last >= 0 else game.turn
         parts["fairness"] = min(3.0, 0.5 * since)
-        scores.append({"id": cid, "name": chars[cid].name, "score": round(sum(parts.values()), 2), "parts": parts})
+        scores.append(
+            {
+                "id": cid,
+                "name": chars[cid].name,
+                "score": round(sum(parts.values()), 2),
+                "parts": parts,
+            }
+        )
     scores.sort(key=lambda s: s["score"], reverse=True)
     picked = [s["id"] for s in scores if s["score"] >= SCHEDULE_THRESHOLD][:MAX_ACTORS]
     return scores, picked
@@ -611,31 +991,107 @@ def schedule(game: GameState, action: PlayerAction, urgent: set[str]) -> tuple[l
 # --- commit ------------------------------------------------------------------------------------
 
 
-def _match(items: list[str], name: str) -> str | None:
-    key = name.strip().lower()
-    return next((o for o in items if o.lower() == key), None) or next(
-        (o for o in items if key and (key in o.lower() or o.lower() in key)), None)
+def _item_words(name: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9']+", name.lower()) if w not in _ITEM_FILLER}
 
 
-def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudication, exits: list[str],
-           ooc: str = "none") -> dict:
+def _same_item(a: str, b: str) -> float:
+    """How alike two carried-item names are: 1.0 identical, 0 unrelated (share of the shorter's content words)."""
+    if a.strip().lower() == b.strip().lower():
+        return 1.0
+    x, y = _item_words(a), _item_words(b)
+    return len(x & y) / min(len(x), len(y)) if x and y else 0.0
+
+
+def _find_item(items: list[CarriedItem], name: str) -> CarriedItem | None:
+    """The carried item ``name`` refers to: the most alike one, if alike enough ("a refuel chit for an unpaid berth"
+    is "the refuel chit for the berth she has not yet paid")."""
+    best = max(items, key=lambda i: _same_item(i.name, name), default=None)
+    return best if best and _same_item(best.name, name) >= ITEM_OVERLAP else None
+
+
+def _carry(game: GameState, item: CarriedItem) -> str:
+    """Add ``item`` to the inventory, replacing the same item in an older wording or state; returns a change note."""
+    item = CarriedItem(name=item.name.strip(), concealed=item.concealed)
+    if not item.name:
+        return ""
+    old = _find_item(game.inventory, item.name)
+    if old is None:
+        game.inventory.append(item)
+        return f"+ carried: {item.name}" + (" (hidden)" if item.concealed else "")
+    if old == item:
+        return ""
+    game.inventory[game.inventory.index(old)] = item
+    return f"~ carried: {old.name} → {item.name}" + (" (hidden)" if item.concealed else "")
+
+
+def _unrecorded_speech(
+    game: GameState, action: PlayerAction, res: Adjudication
+) -> list[tuple[str, list[str]]]:
+    """The player's words that name something (a person, a place, a thing they coined) no accepted event mentions,
+    with who heard them. The adjudicator should record such facts; this is the backstop that keeps the names."""
+    recorded = " ".join(ev.description for ev in res.accepted_events).lower()
+    cast = [c.name for c in game.base.characters] + [game.player.name]
+    private = action.private_speech.strip()
+    speech = action.speech.strip()
+    if private and private in speech:  # the interpreter copied the whisper into speech as well
+        speech = ""
+    out = []
+    for words, heard in (
+        (speech, _audience(game)),
+        (private, [*action.private_to_ids, PLAYER_ID]),
+    ):
+        names = W.proper_nouns(words, exclude=cast)
+        if any(not re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", recorded) for n in names):
+            out.append((words, heard))
+    return out
+
+
+def commit(
+    game: GameState,
+    proposals: dict[str, ActorProposal],
+    res: Adjudication,
+    action: PlayerAction | None = None,
+) -> dict:
+    """Apply an adjudicated beat to the state. ``action`` is the player's interpreted input (None: a beat without one)."""
+    ooc = action.ooc_request if action else "none"
     chars = P.characters(game)
-    if ooc in CLOSING_REQUESTS and not res.scene_closed:  # the player asked for it: not the adjudicator's call
+    if (
+        ooc in CLOSING_REQUESTS and not res.scene_closed
+    ):  # the player asked for it: not the adjudicator's call
         res.scene_closed = True
         res.scene_summary = res.scene_summary or res.turn_summary
     present = set(game.scene.present_character_ids) | {PLAYER_ID}
     counter = 0
     added: list[str] = []
 
-    def add_event(description: str, actors: list[str], witnesses: list[str], public: bool, source: str) -> None:
+    def add_event(
+        description: str,
+        actors: list[str],
+        witnesses: list[str],
+        *,
+        public: bool,
+        source: EventSource,
+    ) -> None:
         nonlocal counter
         counter += 1
-        rec = EventRecord(id=f"T{game.turn}.{counter}", turn=game.turn, scene=game.scene_index, location=game.scene.location,
-                          actor_ids=actors, description=description, witness_ids=witnesses, public=public, source=source)
+        rec = EventRecord(
+            id=f"T{game.turn}.{counter}",
+            turn=game.turn,
+            scene=game.scene_index,
+            location=game.scene.location,
+            actor_ids=actors,
+            description=description,
+            witness_ids=witnesses,
+            public=public,
+            source=source,
+        )
         game.ledger.append(rec)
         for cid in {*witnesses, *actors}:
             game.knowledge.setdefault(cid, []).append(rec.id)
-        added.append(f"{rec.id} [{source}] {description} — known by {', '.join(P.name_of(game, w) for w in sorted({*witnesses, *actors}))}")
+        added.append(
+            f"{rec.id} [{source}] {description} — known by {', '.join(P.name_of(game, w) for w in sorted({*witnesses, *actors}))}"
+        )
 
     for ev in res.accepted_events:
         actors = _resolve(game, ev.actor_ids)
@@ -643,12 +1099,21 @@ def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudicati
         if ev.public and not witnesses:  # explicit witness lists win: people may have left mid-beat
             witnesses = sorted(present)
         if actors == [PLAYER_ID]:
-            source = "player"
+            source: EventSource = "player"
         elif actors and all(a in chars for a in actors):
             source = "npc"
         else:
             source = "gm"
-        add_event(ev.description, actors, witnesses, ev.public, source)
+        add_event(ev.description, actors, witnesses, public=ev.public, source=source)
+
+    for words, heard in _unrecorded_speech(game, action, res) if action else []:
+        add_event(
+            f'{game.player.name} said: "{words}"',
+            [PLAYER_ID],
+            heard,
+            public=heard == _audience(game),
+            source="player",
+        )
 
     rejected_sources = {_resolve_one(game, r.source) for r in res.rejected}
     reveals = []
@@ -658,7 +1123,13 @@ def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudicati
         for rv in p.reveals:
             recipients = _resolve(game, rv.recipient_ids)
             if rv.fact and recipients:
-                add_event(f"{chars[cid].name} revealed: {rv.fact}", [cid], recipients, False, "reveal")
+                add_event(
+                    f"{chars[cid].name} revealed: {rv.fact}",
+                    [cid],
+                    recipients,
+                    public=False,
+                    source="reveal",
+                )
                 reveals.append(rv.fact)
 
     scene_changes = []
@@ -674,10 +1145,10 @@ def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudicati
         if cid not in game.scene.present_character_ids:
             game.scene.present_character_ids.append(cid)
             scene_changes.append(f"+ {P.name_of(game, cid)}")
-    for cid in _resolve(game, su.remove_present_ids, allow_player=False) + exits:
+    for cid in _resolve(game, su.remove_present_ids, allow_player=False):
         if cid in game.scene.present_character_ids:
             game.scene.present_character_ids.remove(cid)
-            scene_changes.append(f"− {P.name_of(game, cid)}")
+            scene_changes.append(f"− {P.name_of(game, cid)}")  # noqa: RUF001 - deliberate minus sign in UI text
     # notable things belong to the place: a new complete list replaces the old one, a new place starts empty
     objects = list(dict.fromkeys(o.strip() for o in su.objects if o.strip()))
     if objects and objects != game.scene.notable_objects:
@@ -686,28 +1157,28 @@ def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudicati
     elif moved and game.scene.notable_objects:
         game.scene.notable_objects = []
         scene_changes.append("objects cleared (new location)")
-    # what the player carries goes with them
-    for item in su.player_gains:
-        item = item.strip()
-        if item and not _match(game.inventory, item):
-            game.inventory.append(item)
-            scene_changes.append(f"+ carried: {item}")
+    # what the player carries goes with them; losses first, so "lose the old version + gain the new" replaces it
     for item in su.player_loses:
-        found = _match(game.inventory, item)
+        found = _find_item(game.inventory, item)
         if found:
             game.inventory.remove(found)
-            scene_changes.append(f"− carried: {found}")
+            scene_changes.append(f"− carried: {found.name}")  # noqa: RUF001 - deliberate minus sign in UI text
+    scene_changes += [note for gained in su.player_gains if (note := _carry(game, gained))]
 
     thread_changes = []
     for u in res.thread_updates:
         if u.thread_id in game.thread_status and game.thread_status[u.thread_id] != u.status:
             game.thread_status[u.thread_id] = u.status
-            thread_changes.append(f"{u.thread_id} → {u.status}" + (f" ({u.note})" if u.note else ""))
+            thread_changes.append(
+                f"{u.thread_id} → {u.status}" + (f" ({u.note})" if u.note else "")
+            )
             if u.status in ("advanced", "resolved"):
                 game.last_advance_turn = game.last_arc_turn = game.turn
     before = dict(game.milestone_status)
     _apply_milestone_updates(game, res.milestone_updates)
-    milestone_changes = [f"{k} → {v}" for k, v in game.milestone_status.items() if before.get(k) != v]
+    milestone_changes = [
+        f"{k} → {v}" for k, v in game.milestone_status.items() if before.get(k) != v
+    ]
 
     _apply_npc_updates(game, res.npc_updates)
     for cid, p in proposals.items():
@@ -720,12 +1191,16 @@ def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudicati
     if res.turn_summary:
         game.turn_summaries[game.turn] = res.turn_summary
     game.beat_status = res.beat_status
-    if res.story_moved or (res.beat_status == "landed" and game.current_beat and game.current_beat.kind != "breather"):
+    if res.story_moved or (
+        res.beat_status == "landed" and game.current_beat and game.current_beat.kind != "breather"
+    ):
         game.last_advance_turn = game.turn
 
     closed = ""
     if res.scene_closed:
-        closed = res.scene_summary or f"Scene {game.scene_index + 1} ended at {game.scene.location}."
+        closed = (
+            res.scene_summary or f"Scene {game.scene_index + 1} ended at {game.scene.location}."
+        )
         game.scene_summaries.append(closed)
         game.scene_index += 1
         game.scene_start_turn = game.turn
@@ -738,25 +1213,47 @@ def commit(game: GameState, proposals: dict[str, ActorProposal], res: Adjudicati
     if ooc == "end_chapter" and game.arc_state in ("active", "finale"):
         game.arc_state = "awaiting_choice"
         game.finale_ending = game.finale_ending or "closed at the player's request"
-        open_ms = [m.id for m in game.arc.milestones if game.milestone_status.get(m.id, "pending") in ("pending", "active")]
+        open_ms = [
+            m.id
+            for m in game.arc.milestones
+            if game.milestone_status.get(m.id, "pending") in ("pending", "active")
+        ]
         arc = "the player ended the chapter → waiting for the player's choice" + (
-            f" ({len(open_ms)} milestone(s) left open for the next chapter to re-evaluate)" if open_ms else "")
+            f" ({len(open_ms)} milestone(s) left open for the next chapter to re-evaluate)"
+            if open_ms
+            else ""
+        )
     elif game.arc_state == "active" and arc_complete(game):
         game.arc_state, game.force_director, game.finale_ending = "finale", True, ""
         game.finale_turn = game.turn
         arc = "all milestones done → finale"
-    elif game.arc_state == "finale" and res.scene_closed and game.finale_ending and game.turn > game.finale_turn:
+    elif (
+        game.arc_state == "finale"
+        and res.scene_closed
+        and game.finale_ending
+        and game.turn > game.finale_turn
+    ):
         game.arc_state = "awaiting_choice"
         arc = "finale scene closed → waiting for the player's choice"
 
-    return {"events": added, "reveals": reveals, "scene": scene_changes, "threads": thread_changes,
-            "milestones": milestone_changes, "beat": res.beat_status, "scene_closed": closed, "arc": arc}
+    return {
+        "events": added,
+        "reveals": reveals,
+        "scene": scene_changes,
+        "threads": thread_changes,
+        "milestones": milestone_changes,
+        "beat": res.beat_status,
+        "scene_closed": closed,
+        "arc": arc,
+    }
 
 
 # --- validation ---------------------------------------------------------------------------------
 
 
-def validate_turn(game: GameState, proposals: dict[str, ActorProposal], res: Adjudication) -> list[str]:
+def validate_turn(
+    game: GameState, proposals: dict[str, ActorProposal], res: Adjudication
+) -> list[str]:
     warnings = []
     chars = P.characters(game)
     present = set(game.scene.present_character_ids)
@@ -769,7 +1266,9 @@ def validate_turn(game: GameState, proposals: dict[str, ActorProposal], res: Adj
         elif cid in chars:
             in_sheet.add(cid)
             if m.says and cid not in proposals:
-                warnings.append(f"Adjudicator gave lines to {chars[cid].name}, who did not act this beat.")
+                warnings.append(
+                    f"Adjudicator gave lines to {chars[cid].name}, who did not act this beat."
+                )
             if cid not in present and cid not in proposals:
                 warnings.append(f"{chars[cid].name} appears in the beat but is not present.")
     for cid, p in proposals.items():
@@ -797,22 +1296,48 @@ async def continue_story(game: GameState, models: Models) -> None:
     game.turn += 1
     async with _step(game, "arc_planner") as st:
         plan = await models.planner.structured(
-            stage="arc_planner", label="plan next chapter", system=P.system(game, P.ARC_PLANNER_SYSTEM), user=P.chapter_user(game),
-            output=ChapterPlan, trace=st.calls, temperature=0.8, require=("arc.milestones", "scene.location"),
+            stage="arc_planner",
+            label="plan next chapter",
+            system=P.system(game, P.ARC_PLANNER_SYSTEM),
+            user=P.chapter_user(game),
+            output=ChapterPlan,
+            trace=st.calls,
+            temperature=0.8,
+            require=("arc.milestones", "scene.location"),
         )
         changes = apply_chapter(game, plan)
-        st.summary = (f"Chapter {game.chapter}: {plan.title} · {len(plan.arc.milestones)} milestones · {', '.join(changes)}"
-                      + (f" · carried over {len(plan.carried_over)}, dropped {len(plan.dropped)}" if plan.carried_over or plan.dropped else ""))
+        st.summary = (
+            f"Chapter {game.chapter}: {plan.title} · {len(plan.arc.milestones)} milestones · {', '.join(changes)}"
+            + (
+                f" · carried over {len(plan.carried_over)}, dropped {len(plan.dropped)}"
+                if plan.carried_over or plan.dropped
+                else ""
+            )
+        )
         st.data = plan.model_dump()
-    _add(game, "chapter", text=f"Chapter {game.chapter}" + (f": {game.chapter_title}" if game.chapter_title else ""))
-    plan_open = await _plan_narration(game, models, "chapter", P.chapter_opening_user(game, plan.time_skip), "chapter_opening")
+    _add(
+        game,
+        "chapter",
+        text=f"Chapter {game.chapter}" + (f": {game.chapter_title}" if game.chapter_title else ""),
+    )
+    plan_open = await _plan_narration(
+        game, models, "chapter", P.chapter_opening_user(game, plan.time_skip), "chapter_opening"
+    )
     await write_prose(game, models, plan_open.beat_sheet, purpose="chapter")
     game.current_step = ""
 
 
 def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
-    game.chapters.append(Chapter(number=game.chapter, title=game.chapter_title, summary=plan.previous_summary,
-                                 ending=game.finale_ending, arc=game.arc, milestone_status=dict(game.milestone_status)))
+    game.chapters.append(
+        Chapter(
+            number=game.chapter,
+            title=game.chapter_title,
+            summary=plan.previous_summary,
+            ending=game.finale_ending,
+            arc=game.arc,
+            milestone_status=dict(game.milestone_status),
+        )
+    )
     game.chapter += 1
     game.chapter_title = plan.title
     game.chapter_first_scene = len(game.scene_summaries)
@@ -836,6 +1361,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     game.force_director, game.current_beat, game.beat_status = True, None, "in_progress"
     game.actor_directions = {}
     game.last_advance_turn = game.last_milestone_turn = game.last_arc_turn = game.turn
+    game.chapter_first_beat = len(game.pressure_history)
     game.avoid_phrases = []
     game.pending_ooc = ""
     return [f"new threads: {', '.join(new_threads) or 'none'}", f"opens at {scene.location}"]

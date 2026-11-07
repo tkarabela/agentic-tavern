@@ -9,9 +9,7 @@ from fastapi.testclient import TestClient
 
 from agentic_tavern import config, ingest, server
 from agentic_tavern.game import engine, routes, store
-from agentic_tavern.models import PlayerProfile
-
-from test_game import make_base
+from agentic_tavern.models import PlayerProfile, SessionState
 
 
 @pytest.fixture
@@ -20,7 +18,13 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PLAYERS_DIR", tmp_path / "players")
     monkeypatch.setattr(ingest, "RUNS_DIR", tmp_path / "runs")
     monkeypatch.setattr(routes, "_games", {})
-    fake_models = SimpleNamespace(describe=lambda: {"single_model": True})
+
+    async def detect_context():
+        return None
+
+    fake_models = SimpleNamespace(
+        describe=lambda: {"single_model": True}, detect_context=detect_context
+    )
     monkeypatch.setattr(routes, "_client", lambda: fake_models)
     outcomes = iter(f"outcome {i}" for i in range(100))
 
@@ -48,8 +52,8 @@ def prose(g):
     return [e["text"] for e in g["entries"] if e["kind"] == "prose"]
 
 
-def new_game(client) -> str:
-    game = engine.new_game(make_base(), "")
+def new_game(client: TestClient, base: SessionState) -> str:
+    game = engine.new_game(base, "")
     store.save(game)
     return game.game_id
 
@@ -59,15 +63,18 @@ def play(client, gid, text):
     return wait(client, gid)
 
 
-def test_reroll_and_swipe_between_variants(client):
-    gid = new_game(client)
+def test_reroll_and_swipe_between_variants(client, base_state):
+    gid = new_game(client, base_state)
     play(client, gid, "hello")
     g = play(client, gid, "give it back")
     assert prose(g) == ["outcome 0", "outcome 1"] and g["world"]["swipe_count"] == 1
 
     assert client.post(f"/api/games/{gid}/reroll").status_code == 202
     g = wait(client, gid)
-    assert prose(g) == ["outcome 0", "outcome 2"]  # turn 2 re-run from its pre-turn state, same input
+    assert prose(g) == [
+        "outcome 0",
+        "outcome 2",
+    ]  # turn 2 re-run from its pre-turn state, same input
     assert [e["text"] for e in g["entries"] if e["kind"] == "player"] == ["hello", "give it back"]
     assert (g["world"]["swipe_index"], g["world"]["swipe_count"], g["world"]["turn"]) == (1, 2, 2)
 
@@ -79,7 +86,11 @@ def test_reroll_and_swipe_between_variants(client):
     r = client.post(f"/api/games/{gid}/swipe", json={"index": 0})
     assert r.json() == {"index": 0, "count": 3}
     g = client.get(f"/api/games/{gid}").json()
-    assert prose(g) == ["outcome 0", "outcome 1"] and g["world"]["swipe_index"] == 0 and g["epoch"] > epoch
+    assert (
+        prose(g) == ["outcome 0", "outcome 1"]
+        and g["world"]["swipe_index"] == 0
+        and g["epoch"] > epoch
+    )
     assert client.post(f"/api/games/{gid}/swipe", json={"index": 3}).status_code == 400
 
     # playing on from the chosen variant drops the others; undo then returns to it
@@ -88,32 +99,40 @@ def test_reroll_and_swipe_between_variants(client):
     assert client.post(f"/api/games/{gid}/swipe", json={"index": 1}).status_code == 400
     client.post(f"/api/games/{gid}/undo")
     g = client.get(f"/api/games/{gid}").json()
-    assert prose(g) == ["outcome 0", "outcome 1"] and g["world"]["last_action"]["text"] == "give it back"
+    assert (
+        prose(g) == ["outcome 0", "outcome 1"]
+        and g["world"]["last_action"]["text"] == "give it back"
+    )
 
 
-def test_undo_drops_variants(client):
-    gid = new_game(client)
+def test_undo_drops_variants(client, base_state):
+    gid = new_game(client, base_state)
     play(client, gid, "hello")
     client.post(f"/api/games/{gid}/reroll")
     wait(client, gid)
     client.post(f"/api/games/{gid}/undo")
     g = client.get(f"/api/games/{gid}").json()
-    assert g["world"]["turn"] == 0 and (g["world"]["swipe_index"], g["world"]["swipe_count"]) == (0, 1)
+    assert g["world"]["turn"] == 0 and (g["world"]["swipe_index"], g["world"]["swipe_count"]) == (
+        0,
+        1,
+    )
     assert client.post(f"/api/games/{gid}/reroll").status_code == 400  # nothing before the opening
 
 
-def test_reroll_works_for_saves_without_last_action(client):
-    gid = new_game(client)
+def test_reroll_works_for_saves_without_last_action(client, base_state):
+    gid = new_game(client, base_state)
     play(client, gid, "hello")
     game = routes._games[gid]
     game.last_action = None  # as in a 0.2.0 save
     client.post(f"/api/games/{gid}/reroll")
     g = wait(client, gid)
-    assert [e["text"] for e in g["entries"] if e["kind"] == "player"] == ["hello"] and g["world"]["swipe_count"] == 2
+    assert [e["text"] for e in g["entries"] if e["kind"] == "player"] == ["hello"] and g["world"][
+        "swipe_count"
+    ] == 2
 
 
-def test_fork_at_a_middle_turn_and_now(client):
-    gid = new_game(client)
+def test_fork_at_a_middle_turn_and_now(client, base_state):
+    gid = new_game(client, base_state)
     for text in ("one", "two", "three"):
         play(client, gid, text)
 
@@ -121,11 +140,19 @@ def test_fork_at_a_middle_turn_and_now(client):
     fid = r.json()["game_id"]
     assert fid != gid
     f = client.get(f"/api/games/{fid}").json()
-    assert f["world"]["turn"] == 1 and prose(f) == ["outcome 0"] and f["world"]["title"].endswith("· fork @ turn 1")
+    assert (
+        f["world"]["turn"] == 1
+        and prose(f) == ["outcome 0"]
+        and f["world"]["title"].endswith("· fork @ turn 1")
+    )
     # undo inside the fork stays inside the fork
     assert client.post(f"/api/games/{fid}/undo").json() == {"turn": 0}
     assert client.get(f"/api/games/{fid}").json()["world"]["game_id"] == fid
-    assert prose(client.get(f"/api/games/{gid}").json()) == ["outcome 0", "outcome 1", "outcome 2"]  # original untouched
+    assert prose(client.get(f"/api/games/{gid}").json()) == [
+        "outcome 0",
+        "outcome 1",
+        "outcome 2",
+    ]  # original untouched
 
     now = client.post(f"/api/games/{gid}/fork", json={}).json()
     assert client.get(f"/api/games/{now['game_id']}").json()["world"]["turn"] == 3
@@ -140,14 +167,18 @@ def test_player_library(client):
     assert client.put("/api/players/kael", json=kael).status_code == 200
     client.put("/api/players/v", json=PlayerProfile(name="V").model_dump())
     players = client.get("/api/players").json()
-    assert [p["slug"] for p in players] == ["kael", "v"] and players[0]["profile"]["pronouns"] == "he/him"
+    assert [p["slug"] for p in players] == ["kael", "v"] and players[0]["profile"][
+        "pronouns"
+    ] == "he/him"
     assert client.put("/api/players/..%2Fescape", json=kael).status_code in (400, 404)
     assert client.delete("/api/players/v").status_code == 200
     assert client.delete("/api/players/v").status_code == 404
 
 
 def test_single_card_ingestion_adds_to_the_run_of_the_same_player(client, monkeypatch):
-    cards = {cid: SimpleNamespace(card_id=cid, name=cid, source_file=f"{cid}.png") for cid in ("a", "b")}
+    cards = {
+        cid: SimpleNamespace(card_id=cid, name=cid, source_file=f"{cid}.png") for cid in ("a", "b")
+    }
     monkeypatch.setattr(server, "_cards", lambda: cards)
     monkeypatch.setattr(server, "load_llm_config", lambda: None)
     monkeypatch.setattr(server, "LLMClient", lambda cfg: None)
@@ -160,7 +191,9 @@ def test_single_card_ingestion_adds_to_the_run_of_the_same_player(client, monkey
     kael = PlayerProfile(name="Kael").model_dump()
 
     def ingest_cards(card_ids, player, run_id=None):
-        r = client.post("/api/ingest", json={"player": player, "card_ids": card_ids, "run_id": run_id}).json()
+        r = client.post(
+            "/api/ingest", json={"player": player, "card_ids": card_ids, "run_id": run_id}
+        ).json()
         for _ in range(100):
             if client.get(f"/api/jobs/{r['job_id']}").json()["done"]:
                 return r

@@ -1,10 +1,13 @@
 """Saved player identities: players/<slug>.json, one PlayerProfile each."""
 
 import re
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import config
 from .models import PlayerProfile
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _SLUG = re.compile(r"[\w-]+")
 

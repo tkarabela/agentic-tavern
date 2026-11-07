@@ -1,17 +1,33 @@
 """Structured-output LLM calls against an OpenAI-compatible endpoint (LiteLLM)."""
 
+import asyncio
 import json
 import re
 import time
 import types
 import typing
-from typing import Literal, get_args, get_origin
+from typing import Any, Literal, cast, get_args, get_origin
 
 from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 
-from .config import LLMConfig
+from .context import (
+    RECOMMENDED_CONTEXT,
+    ContextInfo,
+    cut_warning,
+    estimate_tokens,
+    is_overflow_error,
+    probe_context,
+)
 from .models import LLMCall
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from openai.types import CompletionUsage
+    from openai.types.chat import ChatCompletionMessageParam
+
+    from .config import LLMConfig
 
 MAX_TOKENS = 16000
 TIMEOUT_S = 240
@@ -31,11 +47,11 @@ def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
     return "\n".join(lines)
 
 
-def _type_hint(annotation, indent: int) -> str:
+def _type_hint(annotation: object, indent: int) -> str:
     origin = get_origin(annotation)
     if origin is Literal:
         return " | ".join(json.dumps(a) for a in get_args(annotation))
-    if origin in (list, typing.List):
+    if origin in (list, list):
         (inner,) = get_args(annotation)
         return f"[{_type_hint(inner, indent)}, ...]"
     if origin in (typing.Union, types.UnionType):
@@ -43,7 +59,13 @@ def _type_hint(annotation, indent: int) -> str:
         return _type_hint(args[0], indent)
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return schema_hint(annotation, indent)
-    return {str: '"string"', int: "integer", float: "number", bool: "boolean"}.get(annotation, '"string"')
+    scalars: dict[object, str] = {
+        str: '"string"',
+        int: "integer",
+        float: "number",
+        bool: "boolean",
+    }
+    return scalars.get(annotation, '"string"')
 
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
@@ -58,8 +80,8 @@ def _extract_json(text: str) -> str:
     return text
 
 
-def _lookup(model: BaseModel, path: str):
-    value = model
+def _lookup(model: BaseModel, path: str) -> object:
+    value: object = model
     for part in path.split("."):
         value = getattr(value, part, None)
     return value
@@ -72,7 +94,7 @@ class LLMError(RuntimeError):
 JSON_NUDGE = "Use exactly the field names from the structure above and fill every field. Respond with the JSON object now."
 
 
-def _record_usage(call: LLMCall, usage) -> None:
+def _record_usage(call: LLMCall, usage: CompletionUsage | None) -> None:
     if not usage:
         return
     call.prompt_tokens = usage.prompt_tokens
@@ -83,11 +105,13 @@ def _record_usage(call: LLMCall, usage) -> None:
     call.reasoning_tokens = reasoning
 
 
-_LABEL = re.compile(r"^\s*(?:\*\*)?(?:narrator|narration|gm|game master)(?:\*\*)?\s*:\s*", re.IGNORECASE)
+_LABEL = re.compile(
+    r"^\s*(?:\*\*)?(?:narrator|narration|gm|game master)(?:\*\*)?\s*:\s*", re.IGNORECASE
+)
 _SENTENCE_END = re.compile(r"""[.!?…*"”')\]](?=\s|$)""")
 
 
-def clean_prose(text: str, truncated: bool = False) -> str:
+def clean_prose(text: str, *, truncated: bool = False) -> str:
     """Tidy writer output: drop a leading speaker label, trim a sentence cut off by max_tokens."""
     text = _LABEL.sub("", text.strip()).strip()
     if truncated:
@@ -100,20 +124,66 @@ def clean_prose(text: str, truncated: bool = False) -> str:
 def _deep_merge(base: dict, override: dict) -> dict:
     out = dict(base)
     for k, v in override.items():
-        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+        out[k] = (
+            _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+        )
     return out
 
 
+def _error_text(exc: Exception) -> str:
+    text = f"{type(exc).__name__}: {exc}"
+    return f"prompt too long for the model's context - {text}" if is_overflow_error(text) else text
+
+
 class LLMClient:
-    def __init__(self, config: LLMConfig):
+    def __init__(self, config: LLMConfig) -> None:
         self.config = config
-        self._client = AsyncOpenAI(api_key=config.api_key, base_url=config.base_url, timeout=TIMEOUT_S)
+        self._client = AsyncOpenAI(
+            api_key=config.api_key, base_url=config.base_url, timeout=config.timeout or TIMEOUT_S
+        )
+        self.context: ContextInfo | None = (
+            ContextInfo(config.context, "models.toml") if config.context else None
+        )
+        self._probed = config.context is not None
+        self._probe_lock = asyncio.Lock()
+
+    async def detect_context(self) -> ContextInfo | None:
+        """The server's context size, asked once per process (models.toml ``context`` skips the question)."""
+        async with self._probe_lock:
+            if not self._probed:
+                cfg = self.config
+                self.context = await asyncio.to_thread(
+                    probe_context, cfg.base_url, cfg.api_key, cfg.model
+                )
+                self._probed = True
+        return self.context
+
+    def _check_cut(
+        self, call: LLMCall, messages: Sequence[Mapping[str, object]], max_tokens: int
+    ) -> None:
+        call.context_warning = cut_warning(
+            prompt_tokens=call.prompt_tokens,
+            max_tokens=max_tokens,
+            estimate=estimate_tokens(messages),
+            context=self.context.tokens if self.context else None,
+        )
+
+    def describe(self) -> dict:
+        ctx = self.context
+        return {
+            "model": self.config.model,
+            "source": self.config.source,
+            "context": ctx.tokens if ctx else None,
+            "context_source": ctx.source if ctx else "",
+            "context_low": bool(ctx and ctx.tokens < RECOMMENDED_CONTEXT),
+            "recommended_context": RECOMMENDED_CONTEXT,
+        }
 
     @property
     def label(self) -> str:
         return f"{self.config.role}: {self.config.model}"
 
-    def params(self, stage: str, temperature: float, max_tokens: int) -> dict:
+    def params(self, stage: str, temperature: float, max_tokens: int) -> dict[str, Any]:
         """Request parameters for ``stage``: caller defaults < model config < per-role overrides."""
         cfg = self.config
         role = cfg.roles.get(stage) or {}
@@ -131,7 +201,7 @@ class LLMClient:
         label: str,
         messages: list[dict],
         trace: list[LLMCall],
-        on_delta=None,
+        on_delta: Callable[[str], None] | None = None,
         temperature: float = 0.9,
         max_tokens: int = 700,
         stop: tuple[str, ...] = (),
@@ -140,18 +210,29 @@ class LLMClient:
         """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive."""
         cfg = self.config
         stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
-        params = self.params(stage, cfg.temperature if cfg.temperature is not None else temperature, max_tokens)
+        params = self.params(
+            stage, cfg.temperature if cfg.temperature is not None else temperature, max_tokens
+        )
         last_error = ""
         for attempt in range(1, retries + 2):
-            call = LLMCall(stage=stage, label=label, attempt=attempt, model=cfg.model, role=cfg.role, mode="prose",
-                           messages=list(messages), params=params)
+            call = LLMCall(
+                stage=stage,
+                label=label,
+                attempt=attempt,
+                model=cfg.model,
+                role=cfg.role,
+                mode="prose",
+                messages=list(messages),
+                params=params,
+            )
             trace.append(call)
             started = time.perf_counter()
             text, finish = "", None
             try:
                 stream = await self._client.chat.completions.create(
                     model=cfg.model,
-                    messages=messages,
+                    # Callers build plain role/content dicts, which is exactly the OpenAI message shape.
+                    messages=cast("list[ChatCompletionMessageParam]", messages),
                     stop=stops or None,
                     stream=True,
                     stream_options={"include_usage": True},
@@ -170,14 +251,15 @@ class LLMClient:
                         if on_delta:
                             on_delta(text)
                     finish = chunk.choices[0].finish_reason or finish
-            except Exception as exc:  # network / API errors: record and retry
+            except Exception as exc:  # noqa: BLE001 - network / API errors: recorded on the call and retried
                 call.latency_s = round(time.perf_counter() - started, 2)
                 call.raw_response = text
-                call.error = f"{type(exc).__name__}: {exc}"
+                call.error = _error_text(exc)
                 last_error = call.error
                 continue
             call.latency_s = round(time.perf_counter() - started, 2)
             call.raw_response = text
+            self._check_cut(call, messages, params["max_tokens"])
             cleaned = clean_prose(text, truncated=finish == "length")
             if not cleaned:
                 call.error = "empty response"
@@ -215,13 +297,27 @@ class LLMClient:
         # The final, separate user message matters: with DeepSeek Flash (a reasoning model, via OpenRouter) a lone
         # user turn produced blank-key JSON on almost every adjudicator call, while the same request with this short
         # extra turn succeeded every time. Appending the same words to the user message did not help.
-        base: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        messages = base + [{"role": "user", "content": JSON_NUDGE}]
+        base: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        messages: list[ChatCompletionMessageParam] = [
+            *base,
+            {"role": "user", "content": JSON_NUDGE},
+        ]
         params = self.params(stage, temperature, MAX_TOKENS)
         last_error = ""
         for attempt in range(1, retries + 2):
-            call = LLMCall(stage=stage, label=label, attempt=attempt, model=self.config.model, role=self.config.role,
-                           mode="json", messages=list(messages), params=params)
+            call = LLMCall(
+                stage=stage,
+                label=label,
+                attempt=attempt,
+                model=self.config.model,
+                role=self.config.role,
+                mode="json",
+                messages=list(messages),
+                params=params,
+            )
             trace.append(call)
             started = time.perf_counter()
             try:
@@ -231,9 +327,9 @@ class LLMClient:
                     response_format={"type": "json_object"},
                     **params,
                 )
-            except Exception as exc:  # network / API errors: record and retry
+            except Exception as exc:  # noqa: BLE001 - network / API errors: recorded on the call and retried
                 call.latency_s = round(time.perf_counter() - started, 2)
-                call.error = f"{type(exc).__name__}: {exc}"
+                call.error = _error_text(exc)
                 last_error = call.error
                 continue
             call.latency_s = round(time.perf_counter() - started, 2)
@@ -241,11 +337,16 @@ class LLMClient:
             content = choice.message.content or ""
             call.raw_response = content
             _record_usage(call, response.usage)
+            self._check_cut(call, messages, params["max_tokens"])
             if choice.finish_reason == "length":
                 call.error = f"output truncated at max_tokens={params['max_tokens']}"
                 last_error = call.error
-                messages = base + [
-                    {"role": "user", "content": "Your previous answer was too long and got cut off. Return the same JSON structure, but noticeably more concise."}
+                messages = [
+                    *base,
+                    {
+                        "role": "user",
+                        "content": "Your previous answer was too long and got cut off. Return the same JSON structure, but noticeably more concise.",
+                    },
                 ]
                 continue
             if not content.strip():
@@ -257,7 +358,8 @@ class LLMClient:
             except ValidationError as exc:
                 call.error = str(exc)[:2000]
                 last_error = call.error
-                messages = base + [
+                messages = [
+                    *base,
                     {"role": "assistant", "content": content},
                     {
                         "role": "user",
@@ -270,8 +372,12 @@ class LLMClient:
                 # Usually degenerate output (wrong/blank keys); don't feed it back, just re-ask.
                 call.error = f"required fields empty: {', '.join(empty)}"
                 last_error = call.error
-                messages = base + [
-                    {"role": "user", "content": "Your answer used wrong or empty keys. " + JSON_NUDGE}
+                messages = [
+                    *base,
+                    {
+                        "role": "user",
+                        "content": "Your answer used wrong or empty keys. " + JSON_NUDGE,
+                    },
                 ]
                 continue
             call.ok = True
@@ -282,12 +388,12 @@ class LLMClient:
 class Models:
     """The two model roles of the game loop: ``planner`` (JSON, decisions) and ``writer`` (prose)."""
 
-    def __init__(self, planner: LLMClient, writer: LLMClient | None = None):
+    def __init__(self, planner: LLMClient, writer: LLMClient | None = None) -> None:
         self.planner = planner
         self.writer = writer or planner
 
     @classmethod
-    def from_configs(cls, configs: dict[str, LLMConfig]) -> "Models":
+    def from_configs(cls, configs: dict[str, LLMConfig]) -> Models:
         planner = LLMClient(configs["planner"])
         writer_cfg = configs.get("writer")
         return cls(planner, LLMClient(writer_cfg) if writer_cfg else None)
@@ -297,9 +403,12 @@ class Models:
         a, b = self.planner.config, self.writer.config
         return (a.base_url, a.model) == (b.base_url, b.model)
 
+    async def detect_context(self) -> None:
+        await asyncio.gather(self.planner.detect_context(), self.writer.detect_context())
+
     def describe(self) -> dict:
         return {
-            "planner": {"model": self.planner.config.model, "source": self.planner.config.source},
-            "writer": {"model": self.writer.config.model, "source": self.writer.config.source},
+            "planner": self.planner.describe(),
+            "writer": self.writer.describe(),
             "single_model": self.single_model,
         }

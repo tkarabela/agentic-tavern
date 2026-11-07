@@ -1,6 +1,6 @@
 [project]
 name = "agentic-tavern"
-version = "0.3.0"
+version = "0.3.1"
 description = "Add your description here"
 requires-python = ">=3.14"
 dependencies = [
@@ -19,5 +19,40 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pyrefly>=1.4.0",
     "pytest>=9.2.0",
+    "ruff>=0.17.3",
 ]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D",       # docstrings everywhere is noise
+    "COM812",  # conflicts with formatter
+    "ISC001",  # conflicts with formatter
+    "CPY",     # no copyright headers
+    "E501",    # formatter owns line length; long LLM prompt strings are fine
+    "TRY003", "EM101", "EM102",  # inline exception messages are fine
+    "N812",    # `prompts as P` / `writer as W` aliases are a deliberate convention
+    "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",  # complexity metrics
+]
+
+[tool.ruff.lint.flake8-type-checking]
+# pydantic / FastAPI resolve annotations at runtime
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "agentic_tavern.models.BaseModel"]
+runtime-evaluated-decorators = ["dataclasses.dataclass"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "ANN", "INP001", "SLF001", "PT018", "FBT", "ARG", "PLC0415"]
+"src/agentic_tavern/**/models.py" = ["RUF012"]  # pydantic fields, not class attrs
+"experiments/**" = ["T201", "INP001", "PLR2004", "S310"]
+
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+search-path = ["src"]
+python-version = "3.14"
