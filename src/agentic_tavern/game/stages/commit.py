@@ -1,0 +1,311 @@
+"""Commit: apply the adjudicated beat to the state (ledger and who knows what, the scene, threads, milestones, NPC
+state, pacing, the arc state machine). It runs before the writer, so a writer failure never loses the turn's state."""
+
+import re
+from typing import TYPE_CHECKING
+
+from agentic_tavern import nlp
+from agentic_tavern.game import prompts as P
+from agentic_tavern.game.enums import (
+    OPEN_MILESTONES,
+    ArcState,
+    BeatKind,
+    BeatStatus,
+    EventSource,
+    MilestoneStatus,
+    OOCRequest,
+    StepKind,
+    ThreadStatus,
+)
+from agentic_tavern.game.ids import resolve, resolve_one
+from agentic_tavern.game.prose_checks import proper_nouns
+from agentic_tavern.game.state import EventRecord, NPCRuntime
+from agentic_tavern.game.steps import CommitStep
+from agentic_tavern.game.transcript import audience, step
+from agentic_tavern.game.world import (
+    CLOSING_REQUESTS,
+    apply_milestone_updates,
+    apply_npc_updates,
+    arc_complete,
+    carry,
+    find_item,
+)
+from agentic_tavern.models import PLAYER_ID
+
+if TYPE_CHECKING:
+    from agentic_tavern.game.context import TurnContext
+    from agentic_tavern.game.llm_schemas import ActorProposal, Adjudication, PlayerAction
+    from agentic_tavern.game.state import GameState
+
+    from . import Turn
+
+
+async def speech_names(
+    ctx: TurnContext, action: PlayerAction
+) -> tuple[dict[str, list[str]] | None, dict]:
+    """[nlp] names: NER over the player's speech, by utterance (None if the model cannot run: the heuristic)."""
+    out: dict[str, list[str]] = {}
+    trace: dict = {}
+    for words in {action.speech.strip(), action.private_speech.strip()} - {""}:
+        found, ms = await nlp.run(nlp.names, ctx.nlp, words)
+        if found is None:
+            return None, {"error": "model unavailable"}
+        out[words] = found
+        trace[words[:80]] = {"names": found, "ms": ms}
+    return out, trace
+
+
+def not_cast(names: list[str], cast: list[str]) -> list[str]:
+    """Names that are not (made only of words of) the cast's or the player's names."""
+    words = {w.lower() for c in cast for w in re.findall(r"[\w'-]+", c)}
+    return [n for n in names if not all(w.lower() in words for w in re.findall(r"[\w'-]+", n))]
+
+
+def _unrecorded_speech(
+    game: GameState,
+    action: PlayerAction,
+    res: Adjudication,
+    names: dict[str, list[str]] | None = None,
+) -> list[tuple[str, list[str]]]:
+    """The player's words that name something (a person, a place, a thing they coined) no accepted event mentions,
+    with who heard them. The adjudicator should record such facts; this is the backstop that keeps the names."""
+    recorded = " ".join(ev.description for ev in res.accepted_events).lower()
+    cast = [c.name for c in game.base.characters] + [game.player.name]
+    private = action.private_speech.strip()
+    speech = action.speech.strip()
+    if private and private in speech:  # the interpreter copied the whisper into speech as well
+        speech = ""
+    out = []
+    for words, heard in (
+        (speech, audience(game)),
+        (private, [*action.private_to_ids, PLAYER_ID]),
+    ):
+        # NER adds what the regex misses (a one-word name opening a sentence) but misses coined names the regex keeps
+        # ("the Ashwren Page"; 0.3.1 + NLP long games), so it only ever adds to the regex
+        found = proper_nouns(words, exclude=cast)
+        if names is not None and words in names:
+            found = list(dict.fromkeys([*not_cast(names[words], cast), *found]))
+        if any(not re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", recorded) for n in found):
+            out.append((words, heard))
+    return out
+
+
+def commit(
+    game: GameState,
+    proposals: dict[str, ActorProposal],
+    res: Adjudication,
+    action: PlayerAction | None = None,
+    names: dict[str, list[str]] | None = None,
+) -> CommitStep:
+    """Apply an adjudicated beat to the state. ``action`` is the player's interpreted input (None: a beat without one).
+
+    ``names``: the names in the player's speech found by NER (``[nlp] names``), by utterance; None: the heuristic.
+    """
+    ooc = action.ooc_request if action else OOCRequest.NONE
+    chars = P.characters(game)
+    if (
+        ooc in CLOSING_REQUESTS and not res.scene_closed
+    ):  # the player asked for it: not the adjudicator's call
+        res.scene_closed = True
+        res.scene_summary = res.scene_summary or res.turn_summary
+    present = set(game.scene.present_character_ids) | {PLAYER_ID}
+    counter = 0
+    added: list[str] = []
+
+    def add_event(
+        description: str,
+        actors: list[str],
+        witnesses: list[str],
+        *,
+        public: bool,
+        source: EventSource,
+    ) -> None:
+        nonlocal counter
+        counter += 1
+        rec = EventRecord(
+            id=f"T{game.turn}.{counter}",
+            turn=game.turn,
+            scene=game.scene_index,
+            location=game.scene.location,
+            actor_ids=actors,
+            description=description,
+            witness_ids=witnesses,
+            public=public,
+            source=source,
+        )
+        game.ledger.append(rec)
+        for cid in {*witnesses, *actors}:
+            game.knowledge.setdefault(cid, []).append(rec.id)
+        added.append(
+            f"{rec.id} [{source}] {description} — known by {', '.join(P.name_of(game, w) for w in sorted({*witnesses, *actors}))}"
+        )
+
+    for ev in res.accepted_events:
+        actors = resolve(game, ev.actor_ids)
+        witnesses = resolve(game, ev.witness_ids)
+        if ev.public and not witnesses:  # explicit witness lists win: people may have left mid-beat
+            witnesses = sorted(present)
+        if actors == [PLAYER_ID]:
+            source = EventSource.PLAYER
+        elif actors and all(a in chars for a in actors):
+            source = EventSource.NPC
+        else:
+            source = EventSource.GM
+        add_event(ev.description, actors, witnesses, public=ev.public, source=source)
+
+    for words, heard in _unrecorded_speech(game, action, res, names) if action else []:
+        add_event(
+            f'{game.player.name} said: "{words}"',
+            [PLAYER_ID],
+            heard,
+            public=heard == audience(game),
+            source=EventSource.PLAYER,
+        )
+
+    rejected_sources = {resolve_one(game, r.source) for r in res.rejected}
+    reveals = []
+    for cid, p in proposals.items():
+        if cid in rejected_sources:
+            continue
+        for rv in p.reveals:
+            recipients = resolve(game, rv.recipient_ids)
+            if rv.fact and recipients:
+                add_event(
+                    f"{chars[cid].name} revealed: {rv.fact}",
+                    [cid],
+                    recipients,
+                    public=False,
+                    source=EventSource.REVEAL,
+                )
+                reveals.append(rv.fact)
+
+    scene_changes = []
+    su = res.scene_update
+    moved = False
+    for field in ("location", "time", "atmosphere"):
+        value = getattr(su, field).strip()
+        if value and value != getattr(game.scene, field):
+            setattr(game.scene, field, value)
+            scene_changes.append(f"{field} → {value}")
+            moved = moved or field == "location"
+    for cid in resolve(game, su.add_present_ids):
+        if cid not in game.scene.present_character_ids:
+            game.scene.present_character_ids.append(cid)
+            scene_changes.append(f"+ {P.name_of(game, cid)}")
+    for cid in resolve(game, su.remove_present_ids, allow_player=False):
+        if cid in game.scene.present_character_ids:
+            game.scene.present_character_ids.remove(cid)
+            scene_changes.append(f"− {P.name_of(game, cid)}")  # noqa: RUF001 - deliberate minus sign in UI text
+    # notable things belong to the place: a new complete list replaces the old one, a new place starts empty
+    objects = list(dict.fromkeys(o.strip() for o in su.objects if o.strip()))
+    if objects and objects != game.scene.notable_objects:
+        game.scene.notable_objects = objects
+        scene_changes.append(f"objects → {'; '.join(objects)}")
+    elif moved and game.scene.notable_objects:
+        game.scene.notable_objects = []
+        scene_changes.append("objects cleared (new location)")
+    # what the player carries goes with them; losses first, so "lose the old version + gain the new" replaces it
+    for item in su.player_loses:
+        found = find_item(game.inventory, item)
+        if found:
+            game.inventory.remove(found)
+            scene_changes.append(f"− carried: {found.name}")  # noqa: RUF001 - deliberate minus sign in UI text
+    scene_changes += [note for gained in su.player_gains if (note := carry(game, gained))]
+
+    thread_changes = []
+    for u in res.thread_updates:
+        if u.thread_id in game.thread_status and game.thread_status[u.thread_id] != u.status:
+            game.thread_status[u.thread_id] = u.status
+            thread_changes.append(
+                f"{u.thread_id} → {u.status}" + (f" ({u.note})" if u.note else "")
+            )
+            if u.status in (ThreadStatus.ADVANCED, ThreadStatus.RESOLVED):
+                game.last_advance_turn = game.last_arc_turn = game.turn
+    before = dict(game.milestone_status)
+    apply_milestone_updates(game, res.milestone_updates)
+    milestone_changes = [
+        f"{k} → {v}" for k, v in game.milestone_status.items() if before.get(k) != v
+    ]
+
+    apply_npc_updates(game, res.npc_updates)
+    for cid, p in proposals.items():
+        rt = game.npc_state.setdefault(cid, NPCRuntime())
+        rt.last_spoke_turn = game.turn
+        rt.mood = p.mood or rt.mood
+        rt.current_intent = p.intent or rt.current_intent
+
+    # pacing
+    if res.turn_summary:
+        game.turn_summaries[game.turn] = res.turn_summary
+    game.beat_status = res.beat_status
+    if res.story_moved or (
+        res.beat_status == BeatStatus.LANDED
+        and game.current_beat
+        and game.current_beat.kind != BeatKind.BREATHER
+    ):
+        game.last_advance_turn = game.turn
+
+    closed = ""
+    if res.scene_closed:
+        closed = (
+            res.scene_summary or f"Scene {game.scene_index + 1} ended at {game.scene.location}."
+        )
+        game.scene_summaries.append(closed)
+        game.scene_index += 1
+        game.scene_start_turn = game.turn
+        game.force_director = True
+        if ooc in (OOCRequest.END_SCENE, OOCRequest.SKIP_TIME):
+            game.pending_ooc = CLOSING_REQUESTS[ooc]
+
+    # arc state machine: active -> finale -> awaiting_choice (or straight to awaiting_choice at the player's request)
+    arc = ""
+    if ooc == OOCRequest.END_CHAPTER and game.arc_state in (ArcState.ACTIVE, ArcState.FINALE):
+        game.arc_state = ArcState.AWAITING_CHOICE
+        game.finale_ending = game.finale_ending or "closed at the player's request"
+        open_ms = [
+            m.id
+            for m in game.arc.milestones
+            if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
+        ]
+        arc = "the player ended the chapter → waiting for the player's choice" + (
+            f" ({len(open_ms)} milestone(s) left open for the next chapter to re-evaluate)"
+            if open_ms
+            else ""
+        )
+    elif game.arc_state == ArcState.ACTIVE and arc_complete(game):
+        game.arc_state, game.force_director, game.finale_ending = ArcState.FINALE, True, ""
+        game.finale_turn = game.turn
+        arc = "all milestones done → finale"
+    elif (
+        game.arc_state == ArcState.FINALE
+        and res.scene_closed
+        and game.finale_ending
+        and game.turn > game.finale_turn
+    ):
+        game.arc_state = ArcState.AWAITING_CHOICE
+        arc = "finale scene closed → waiting for the player's choice"
+
+    return CommitStep(
+        events=added,
+        reveals=reveals,
+        scene=scene_changes,
+        threads=thread_changes,
+        milestones=milestone_changes,
+        beat=res.beat_status,
+        scene_closed=closed,
+        arc=arc,
+    )
+
+
+async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
+    async with step(game, StepKind.COMMIT) as st:
+        names, names_trace = await speech_names(ctx, turn.action) if ctx.nlp.names else (None, {})
+        changes = commit(game, turn.proposals, turn.res, turn.action, names=names)
+        changes.planned_exits = [P.name_of(game, c) for c in turn.exits]
+        changes.nlp_names = names_trace
+        lines = changes.model_dump(exclude={"kind", "nlp_names"})
+        st.summary = (
+            "; ".join(f"{k}: {len(v) if isinstance(v, list) else v}" for k, v in lines.items() if v)
+            or "no changes"
+        )
+        st.data = changes.model_dump()

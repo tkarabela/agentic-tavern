@@ -1,0 +1,35 @@
+"""Persistence: plain JSON files in folders, one small store per kind of data (no database).
+
+Each store takes its root folder when it is built (``Storage.at(paths)``), so nothing is bound at import time and
+tests point a whole app at a temporary folder. Every write is atomic (``files.write_atomic``).
+"""
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from .cache import CardCache
+from .games import GameStore
+from .players import PlayerStore
+from .runs import RunDir, RunStore
+
+if TYPE_CHECKING:
+    from agentic_tavern.settings import Paths
+
+__all__ = ["CardCache", "GameStore", "PlayerStore", "RunDir", "RunStore", "Storage"]
+
+
+@dataclass(frozen=True)
+class Storage:
+    games: GameStore
+    runs: RunStore
+    cache: CardCache
+    players: PlayerStore
+
+    @classmethod
+    def at(cls, paths: Paths) -> Storage:
+        return cls(
+            games=GameStore(paths.games),
+            runs=RunStore(paths.runs),
+            cache=CardCache(paths.cache),
+            players=PlayerStore(paths.players),
+        )

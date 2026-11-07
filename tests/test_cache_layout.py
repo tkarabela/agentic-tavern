@@ -1,13 +1,12 @@
 """Prompt layout is cache-friendly: shared/static content first, volatile content last (design doc §12)."""
 
-import pytest
-
-from agentic_tavern.config import LLMConfig, load_models
-from agentic_tavern.game import engine
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game import transcript
 from agentic_tavern.game import writer as W
-from agentic_tavern.game.models import BeatSheet, Moment, PlayerAction
-from agentic_tavern.llm import LLMClient
+from agentic_tavern.game.enums import EntryKind, Purpose
+from agentic_tavern.game.llm_schemas import BeatSheet, Moment, PlayerAction
+from agentic_tavern.llm.client import LLMClient
+from agentic_tavern.settings import LLMConfig, Paths, load_settings
 
 
 def _common(a: str, b: str) -> int:
@@ -22,15 +21,12 @@ def _flat(messages: list[dict]) -> str:
     return "".join(f"<{m['role']}>{m['content']}" for m in messages)
 
 
-@pytest.fixture
-def game(base_state):
-    return engine.new_game(base_state, "first message")
-
-
 def _play(game, turn: int) -> None:
     game.turn = turn
-    engine._add(game, "player", text=f"input {turn}", audience=["player", "lucy"])
-    engine._add(game, "prose", text=f"prose {turn} " + "word " * 50, audience=["player", "lucy"])
+    transcript.add(game, EntryKind.PLAYER, text=f"input {turn}", audience=["player", "lucy"])
+    transcript.add(
+        game, EntryKind.PROSE, text=f"prose {turn} " + "word " * 50, audience=["player", "lucy"]
+    )
     game.turn_summaries[turn] = f"summary {turn}"
 
 
@@ -45,7 +41,7 @@ def test_every_planner_role_starts_with_the_same_public_prefix(game):
         P.actor_system(game, "lucy"),
         P.system(game, P.ADJUDICATOR_SYSTEM),
         P.continuity_system(game),
-        P.narration_plan_system(game, "opening"),
+        P.narration_plan_system(game, Purpose.OPENING),
     ]
     assert all(s.startswith(shared) for s in systems)
     assert (
@@ -102,14 +98,14 @@ def test_writer_request_extends_the_previous_one_within_a_window(game):
     previous, extended = None, []
     for turn in range(1, 12):
         game.turn = turn
-        engine._add(game, "player", text=f"input {turn}", audience=["player", "lucy"])
+        transcript.add(game, EntryKind.PLAYER, text=f"input {turn}", audience=["player", "lucy"])
         messages = W.writer_messages(game, f"input {turn}", SHEET)
         text = _flat(messages)
         if previous is not None:
             extended.append(text.startswith(previous))
-        engine._add(
+        transcript.add(
             game,
-            "prose",
+            EntryKind.PROSE,
             text=f"prose {turn}",
             audience=["player", "lucy"],
             prompt=messages[-1]["content"],
@@ -120,25 +116,14 @@ def test_writer_request_extends_the_previous_one_within_a_window(game):
     assert extended == [True, True, True, True, True, False, True, True, True, False]
 
 
-def test_role_overrides_merge_into_request_params(tmp_path, monkeypatch):
-    for key in (
-        "LLM_BASE_URL",
-        "LLM_API_KEY",
-        "LLM_MODEL",
-        "WRITER_BASE_URL",
-        "WRITER_API_KEY",
-        "WRITER_MODEL",
-    ):
-        monkeypatch.delenv(key, raising=False)
-    (tmp_path / "llm-access.txt").write_text(
-        "LiteLLM instance: https://c.example\nAPI key: k\nModel name: big\n"
-    )
-    toml = tmp_path / "models.toml"
-    toml.write_text(  # roles without a [planner] endpoint: attached to the llm-access.txt planner
+def test_role_overrides_merge_into_request_params(tmp_path):
+    paths = Paths.under(tmp_path)
+    paths.config.write_text(
+        '[planner]\nbase_url = "https://c.example"\nmodel = "big"\n'
         '[planner.roles.interpreter]\ntemperature = 0.1\nextra = { reasoning = { effort = "low" } }\n'
         "[planner.roles.adjudicator.extra.reasoning]\nenabled = false\n"
     )
-    planner = load_models(toml, root=tmp_path)["planner"]
+    planner, _ = load_settings(paths).models()
     assert planner.model == "big" and set(planner.roles) == {"interpreter", "adjudicator"}
     client = LLMClient(
         LLMConfig(

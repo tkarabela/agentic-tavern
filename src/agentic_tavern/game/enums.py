@@ -1,0 +1,194 @@
+"""The game loop's fixed vocabularies.
+
+They are ``StrEnum``s: a member is its string value, so saves, the API and the prompts carry the same strings as
+before, and a member compares equal to its value. The planner sees each one as a list of its values
+(``llm.client.schema_hint``), so the member order is the order it reads them in.
+"""
+
+from enum import StrEnum
+
+# --- the transcript ---------------------------------------------------------------------------------------------
+
+
+class EntryKind(StrEnum):
+    PLAYER = "player"
+    PROSE = "prose"
+    NARRATION = "narration"  # 0.1.0: the narrator's prose (read as prose)
+    DIALOGUE = "dialogue"  # 0.1.0: an NPC's line (read as prose)
+    STEP = "step"
+    SYSTEM = "system"
+    CHAPTER = "chapter"
+
+
+# What the story consists of, for the prompts' histories; the prose passages among it (0.1.0 saves: narration).
+STORY_KINDS = frozenset(
+    {EntryKind.PLAYER, EntryKind.PROSE, EntryKind.NARRATION, EntryKind.DIALOGUE}
+)
+PROSE_KINDS = frozenset({EntryKind.PROSE, EntryKind.NARRATION})
+
+
+class StepKind(StrEnum):
+    """What a pipeline step records (``steps``); the step's name, apart from ``actor:<id>``."""
+
+    SEED = "seed"
+    OPENING = "opening"
+    CHAPTER_OPENING = "chapter_opening"
+    EPILOGUE = "epilogue"
+    ARC_PLANNER = "arc_planner"
+    INTERPRETER = "interpreter"
+    DIRECTOR = "director"
+    SCHEDULER = "scheduler"
+    ACTOR = "actor"
+    ADJUDICATOR = "adjudicator"
+    COMMIT = "commit"
+    WRITER = "writer"
+    CONTINUITY = "continuity"
+    VALIDATE = "validate"
+    EMPTY = "empty"  # nothing recorded (yet)
+    RAW = "raw"  # a record that fits no model
+
+
+class StepStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    SKIPPED = "skipped"
+    ERROR = "error"
+
+
+class EventSource(StrEnum):
+    """Who put an event in the ledger."""
+
+    SEED = "seed"  # ingestion: backstory and the opening
+    PLAYER = "player"
+    NPC = "npc"
+    GM = "gm"  # the adjudicator
+    REVEAL = "reveal"  # an NPC told someone a secret
+
+
+# --- the story's arc --------------------------------------------------------------------------------------------
+
+
+class ArcState(StrEnum):
+    ACTIVE = "active"
+    FINALE = "finale"  # every milestone reached: the director steers to an ending
+    AWAITING_CHOICE = "awaiting_choice"  # the chapter ended: the player chooses to end or continue
+    ENDED = "ended"
+
+
+class ActionKind(StrEnum):
+    """What produced a turn (``LastAction``, replayed by a swipe)."""
+
+    TURN = "turn"
+    CHAPTER = "chapter"
+
+
+class ChapterChoice(StrEnum):
+    END = "end"  # epilogue, then the game is over
+    CONTINUE = "continue"  # plan the next chapter
+
+
+class ThreadStatus(StrEnum):
+    OPEN = "open"
+    ADVANCED = "advanced"
+    RESOLVED = "resolved"
+    DROPPED = "dropped"
+
+
+class MilestoneStatus(StrEnum):
+    PENDING = "pending"
+    ACTIVE = "active"
+    REACHED = "reached"
+    ABANDONED = "abandoned"
+
+
+# --- what the planner answers -----------------------------------------------------------------------------------
+
+
+class Feasibility(StrEnum):
+    OK = "ok"
+    QUESTIONABLE = "questionable"
+    IMPOSSIBLE = "impossible"
+
+
+class Materiality(StrEnum):
+    MINOR = "minor"
+    MATERIAL = "material"
+    SCENE_CHANGE = "scene_change"
+
+
+class OOCRequest(StrEnum):
+    """What a player's out-of-character remark asks for."""
+
+    NONE = "none"
+    END_CHAPTER = "end_chapter"
+    END_SCENE = "end_scene"
+    SKIP_TIME = "skip_time"
+    STEER = "steer"
+
+
+class BeatKind(StrEnum):
+    ADVANCE = "advance"
+    COMPLICATE = "complicate"
+    SURPRISE = "surprise"
+    BREATHER = "breather"
+
+
+class Pressure(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class BeatStatus(StrEnum):
+    IN_PROGRESS = "in_progress"
+    LANDED = "landed"
+    BLOCKED = "blocked"
+
+
+class ProseLength(StrEnum):
+    SHORT = "short"
+    MEDIUM = "medium"
+    LONG = "long"
+
+
+class IssueKind(StrEnum):
+    """A continuity problem the editor found in the prose."""
+
+    INVENTED_FACT = "invented_fact"
+    CONTRADICTION = "contradiction"
+    PLAYER_AGENCY = "player_agency"
+    SECRET_LEAK = "secret_leak"  # noqa: S105 - an issue kind, not a password
+    MISSING_MOMENT = "missing_moment"
+    WRONG_SPEAKER = "wrong_speaker"
+    POV_LEAK = "pov_leak"
+    OTHER = "other"
+
+
+class Verdict(StrEnum):
+    OK = "ok"
+    MINOR = "minor"  # small issues, not worth a rewrite
+    REWRITE = "rewrite"
+
+
+# --- narration --------------------------------------------------------------------------------------------------
+
+
+class Purpose(StrEnum):
+    """What a passage of prose is for."""
+
+    TURN = "turn"
+    OPENING = "opening"
+    CHAPTER = "chapter"  # a new chapter's opening
+    EPILOGUE = "epilogue"
+
+
+class ReviewMode(StrEnum):
+    """When a continuity review may ask for a rewrite, in the order the reviews run."""
+
+    ANY = "any"  # the first check: on any problem
+    EDITOR = "editor"  # the re-check: only when the planner editor itself still says "rewrite"
+    NONE = "none"  # the final check: never
+
+
+# The milestones the story still works towards.
+OPEN_MILESTONES = frozenset({MilestoneStatus.PENDING, MilestoneStatus.ACTIVE})

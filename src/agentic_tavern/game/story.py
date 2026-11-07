@@ -1,0 +1,235 @@
+"""A story's life outside the player turns (``turn.run_turn``): the new game, its opening, and at the end of a
+chapter either the epilogue or the next chapter."""
+
+from typing import TYPE_CHECKING
+
+from agentic_tavern import ingest
+from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState
+from agentic_tavern.util import local_time
+
+from . import prompts as P
+from .enums import (
+    PROSE_KINDS,
+    ArcState,
+    BeatStatus,
+    EntryKind,
+    EventSource,
+    MilestoneStatus,
+    Purpose,
+    StepKind,
+    ThreadStatus,
+)
+from .ids import resolve
+from .llm_schemas import ChapterPlan
+from .narration import plan_narration, write_prose
+from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
+from .steps import SeedStep
+from .transcript import add, step
+from .world import add_threads
+
+if TYPE_CHECKING:
+    from agentic_tavern.cards import NormalizedCard
+
+    from .context import TurnContext
+
+
+def new_game(
+    base: SessionState, card_first_mes: str = "", greeting: int = 0, *, game_id: str = "game"
+) -> GameState:
+    """Build the initial game state from an ingested session (deterministic, no LLM).
+
+    ``greeting``: the card opening to play (0 = its first message); ``card_first_mes`` is that opening's text. For an
+    alternate opening ``base`` may still be the first message's ingestion: ``start_game`` then prepares the opening.
+    """
+    game = GameState(
+        game_id=game_id,
+        title=f"{base.card_name} · {base.player.name}",
+        created_at=local_time(),
+        card_id=base.card_id,
+        run_id=base.run_id,
+        player=base.player,
+        base=base,
+        card_first_mes=card_first_mes,
+        greeting=greeting,
+        version=VERSION,
+    )
+    apply_base(game, base)
+    return game
+
+
+def apply_base(game: GameState, base: SessionState) -> None:
+    """(Re)set everything the ingestion decided: scene, arc, threads, NPC state and the seed ledger."""
+    game.base = base
+    game.scene = base.scene.model_copy(deep=True) if base.scene else SceneSnapshot()
+    game.arc = base.arc.model_copy(deep=True) if base.arc else DirectorArc()
+    game.threads = [t.model_copy(deep=True) for t in base.threads]
+    game.thread_status = {t.id: ThreadStatus.OPEN for t in base.threads}
+    game.milestone_status = {
+        m.id: MilestoneStatus.PENDING for m in (base.arc.milestones if base.arc else [])
+    }
+    game.scene.present_character_ids = resolve(game, game.scene.present_character_ids)
+    if PLAYER_ID not in game.scene.present_character_ids:
+        game.scene.present_character_ids.append(PLAYER_ID)
+    game.npc_state = {
+        c.id: NPCRuntime(
+            current_intent=c.goals.immediate[0] if c.goals.immediate else "",
+            stance_toward_player=c.stance_toward_player,
+        )
+        for c in base.characters
+    }
+    game.knowledge = {cid: [] for cid in [*(c.id for c in base.characters), PLAYER_ID]}
+    game.ledger = []
+    for i, e in enumerate(base.events, 1):
+        rec = EventRecord(
+            id=e.id or f"e{i}",
+            turn=0,
+            scene=0,
+            location=e.where,
+            actor_ids=resolve(game, e.actor_ids),
+            description=e.description,
+            witness_ids=resolve(game, e.witness_ids),
+            public=False,
+            source=EventSource.SEED,
+        )
+        game.ledger.append(rec)
+        for cid in {*rec.witness_ids, *rec.actor_ids}:
+            game.knowledge.setdefault(cid, []).append(rec.id)
+
+
+def opening_missing(game: GameState) -> bool:
+    """True while the story has no opening yet (it failed, or has not finished): only a retry makes sense then."""
+    return (
+        game.turn == 0
+        and game.chapter == 1
+        and not any(e.kind in PROSE_KINDS and e.text and not e.streaming for e in game.transcript)
+    )
+
+
+async def _prepare_opening(game: GameState, ctx: TurnContext, card: NormalizedCard) -> None:
+    """Run the player and director ingestion stages for the game's alternate opening, cache it in the run."""
+    async with step(game, "prepare", title=f"Prepare opening {game.greeting + 1}") as st:
+        state = await ingest.prepare_opening(
+            game.base, card, ctx.planner, game.greeting, trace=st.calls
+        )
+        ctx.keep_opening(state)
+        apply_base(game, state)
+        st.summary = (
+            f"{len(state.threads)} threads · {len(state.arc.milestones) if state.arc else 0} milestones · "
+            f"opens at {state.scene.location if state.scene else '?'}"
+        )
+
+
+async def start_game(game: GameState, ctx: TurnContext, card: NormalizedCard | None = None) -> None:
+    """Write the story's opening. ``card``: needed only when an alternate opening still has to be prepared."""
+    if game.base.greeting != game.greeting:
+        if card is None:
+            msg = f"opening {game.greeting} is not prepared and the card is not available"
+            raise ValueError(msg)
+        await _prepare_opening(game, ctx, card)
+    async with step(game, StepKind.SEED) as st:
+        st.summary = f"{len(game.ledger)} seed events; " + ", ".join(
+            f"{P.name_of(game, cid)} knows {len(ev)}" for cid, ev in game.knowledge.items()
+        )
+        st.data = SeedStep(
+            events=game.ledger,
+            knowledge=game.knowledge,
+            scene=game.scene,
+            npc_state=game.npc_state,
+            models=ctx.models.describe(),
+        ).model_dump()
+    plan = await plan_narration(game, ctx, Purpose.OPENING, P.opening_user(game), StepKind.OPENING)
+    await write_prose(game, ctx, plan.beat_sheet, purpose=Purpose.OPENING)
+    game.current_step = ""
+
+
+async def end_story(game: GameState, ctx: TurnContext) -> None:
+    """The player chose to end: plan and write an epilogue, then lock the game."""
+    game.turn += 1
+    add(game, EntryKind.CHAPTER, text="Epilogue")
+    plan = await plan_narration(
+        game, ctx, Purpose.EPILOGUE, P.epilogue_user(game), StepKind.EPILOGUE
+    )
+    await write_prose(game, ctx, plan.beat_sheet, purpose=Purpose.EPILOGUE)
+    game.arc_state = ArcState.ENDED
+    add(game, EntryKind.CHAPTER, text="The End")
+    game.current_step = ""
+
+
+async def continue_story(game: GameState, ctx: TurnContext) -> None:
+    """The player chose to continue: plan a new chapter arc from the current world, then open it."""
+    game.turn += 1
+    async with step(game, StepKind.ARC_PLANNER) as st:
+        plan = await ctx.planner.structured(
+            stage="arc_planner",
+            label="plan next chapter",
+            system=P.system(game, P.ARC_PLANNER_SYSTEM),
+            user=P.chapter_user(game),
+            output=ChapterPlan,
+            trace=st.calls,
+            temperature=0.8,
+            require=("arc.milestones", "scene.location"),
+        )
+        changes = apply_chapter(game, plan)
+        st.summary = (
+            f"Chapter {game.chapter}: {plan.title} · {len(plan.arc.milestones)} milestones · {', '.join(changes)}"
+            + (
+                f" · carried over {len(plan.carried_over)}, dropped {len(plan.dropped)}"
+                if plan.carried_over or plan.dropped
+                else ""
+            )
+        )
+        st.data = plan.model_dump()
+    add(
+        game,
+        EntryKind.CHAPTER,
+        text=f"Chapter {game.chapter}" + (f": {game.chapter_title}" if game.chapter_title else ""),
+    )
+    plan_open = await plan_narration(
+        game,
+        ctx,
+        Purpose.CHAPTER,
+        P.chapter_opening_user(game, plan.time_skip),
+        StepKind.CHAPTER_OPENING,
+    )
+    await write_prose(game, ctx, plan_open.beat_sheet, purpose=Purpose.CHAPTER)
+    game.current_step = ""
+
+
+def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
+    game.chapters.append(
+        Chapter(
+            number=game.chapter,
+            title=game.chapter_title,
+            summary=plan.previous_summary,
+            ending=game.finale_ending,
+            arc=game.arc,
+            milestone_status=dict(game.milestone_status),
+        )
+    )
+    game.chapter += 1
+    game.chapter_title = plan.title
+    game.chapter_first_scene = len(game.scene_summaries)
+
+    taken = set(game.milestone_status)
+    for i, m in enumerate(plan.arc.milestones, 1):
+        if not m.id or m.id in taken:
+            m.id = f"c{game.chapter}m{i}"
+        taken.add(m.id)
+    game.arc = plan.arc
+    game.milestone_status = {m.id: MilestoneStatus.PENDING for m in plan.arc.milestones}
+    new_threads = add_threads(game, plan.new_threads, prefix=f"t{game.chapter}")
+
+    scene = plan.scene
+    scene.present_character_ids = resolve(game, scene.present_character_ids)
+    if PLAYER_ID not in scene.present_character_ids:
+        scene.present_character_ids.append(PLAYER_ID)
+    game.scene = scene
+    game.scene_start_turn = game.turn
+    game.arc_state, game.finale_ending = ArcState.ACTIVE, ""
+    game.force_director, game.current_beat, game.beat_status = True, None, BeatStatus.IN_PROGRESS
+    game.actor_directions = {}
+    game.last_advance_turn = game.last_milestone_turn = game.last_arc_turn = game.turn
+    game.chapter_first_beat = len(game.pressure_history)
+    game.avoid_phrases = []
+    game.pending_ooc = ""
+    return [f"new threads: {', '.join(new_threads) or 'none'}", f"opens at {scene.location}"]

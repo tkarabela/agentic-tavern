@@ -1,0 +1,93 @@
+"""Actors: each scheduled NPC proposes what it does, in parallel, each seeing only its own view of the world
+(``[nlp] memory`` adds the older events most like this beat)."""
+
+import asyncio
+from typing import TYPE_CHECKING
+
+from agentic_tavern import nlp
+from agentic_tavern.game import prompts as P
+from agentic_tavern.game.knowledge import recall_candidates
+from agentic_tavern.game.llm_schemas import ActorProposal
+from agentic_tavern.game.steps import ActorStep
+from agentic_tavern.game.transcript import step
+
+if TYPE_CHECKING:
+    from agentic_tavern.game.context import TurnContext
+    from agentic_tavern.game.llm_schemas import PlayerAction
+    from agentic_tavern.game.state import EventRecord, GameState
+
+    from . import Turn
+
+
+async def recall(
+    game: GameState, ctx: TurnContext, picked: list[str], action: PlayerAction
+) -> tuple[dict[str, list[EventRecord]], dict[str, dict]]:
+    """[nlp] memory: for each acting NPC, the older events most similar to this beat, filling the [game] budget its
+    shorter recent window leaves (``recall_candidates``). An NPC is left out (the plain cap) if the model fails."""
+    recalled: dict[str, list[EventRecord]] = {}
+    trace: dict[str, dict] = {}
+    for cid in picked:
+        older, k = recall_candidates(game, cid, ctx.game, ctx.nlp)
+        if not older or not k:
+            recalled[cid], trace[cid] = [], {"recalled": [], "candidates": len(older), "ms": 0}
+            continue
+        sims, ms = await nlp.run(
+            nlp.rank,
+            ctx.nlp,
+            ctx.cache_dir,
+            P.memory_query(game, cid, action),
+            [e.description for e in older],
+        )
+        if sims is None:
+            continue
+        best = sorted(range(len(older)), key=lambda i: -sims[i])[:k]
+        recalled[cid] = [older[i] for i in sorted(best)]  # in ledger order
+        trace[cid] = {"recalled": [e.id for e in recalled[cid]], "candidates": len(older), "ms": ms}
+    return recalled, trace
+
+
+async def _act(
+    game: GameState,
+    ctx: TurnContext,
+    turn: Turn,
+    cid: str,
+    recalled: list[EventRecord] | None,
+    memory: dict | None,
+) -> None:
+    async with step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
+        proposal = await ctx.planner.structured(
+            stage="actor",
+            label=f"actor: {P.name_of(game, cid)}",
+            system=P.actor_system(game, cid),
+            user=P.actor_user(game, cid, turn.action, recalled, settings=ctx.game, nlp=ctx.nlp),
+            output=ActorProposal,
+            trace=st.calls,
+            temperature=0.8,
+            require=("intent",),
+        )
+        turn.proposals[cid] = proposal
+        said = f"says: {proposal.speech_intent}" if proposal.speech_intent else ""
+        st.summary = " ".join(
+            x
+            for x in (
+                f"[{proposal.mood}]",
+                proposal.intent,
+                said,
+                proposal.action and f"*{proposal.action}*",
+            )
+            if x
+        )
+        st.data = ActorStep(**proposal.model_dump(), memory=memory).model_dump()
+
+
+async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
+    """A failed actor only drops out of the beat (its step shows the error)."""
+    recalled, memory = (
+        await recall(game, ctx, turn.picked, turn.action) if ctx.nlp.memory else ({}, {})
+    )
+    await asyncio.gather(
+        *(_act(game, ctx, turn, c, recalled.get(c), memory.get(c)) for c in turn.picked),
+        return_exceptions=True,
+    )
+    # in the scheduler's order, not the order they finished in
+    turn.proposals = {c: turn.proposals[c] for c in turn.picked if c in turn.proposals}

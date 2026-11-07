@@ -12,7 +12,9 @@ import struct
 import zlib
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from .util import slugify
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -26,6 +28,10 @@ class CardParseError(ValueError):
 
 
 class LoreEntry(BaseModel):
+    model_config = ConfigDict(
+        json_schema_serialization_defaults_required=True
+    )  # see models.BaseModel
+
     keys: list[str] = Field(default_factory=list)
     content: str = ""
     name: str = ""
@@ -34,6 +40,10 @@ class LoreEntry(BaseModel):
 
 
 class NormalizedCard(BaseModel):
+    model_config = ConfigDict(
+        json_schema_serialization_defaults_required=True
+    )  # see models.BaseModel
+
     card_id: str
     source_file: str
     spec: str
@@ -129,11 +139,6 @@ def _card_json_from_png(data: bytes) -> str:
     raise CardParseError("PNG has no 'chara' or 'ccv3' text chunk")
 
 
-def _slug(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    return slug[:32] or "card"
-
-
 def _str(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
@@ -181,7 +186,7 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
 
     digest = hashlib.sha256(card_json.encode("utf-8")).hexdigest()[:10]
     return NormalizedCard(
-        card_id=f"{_slug(name)}-{digest}",
+        card_id=f"{slugify(name)[:32] or 'card'}-{digest}",
         source_file=source_file,
         spec=f"{spec} {raw.get('spec_version', '')}".strip(),
         name=name,
@@ -219,6 +224,26 @@ def load_cards(directory: Path) -> tuple[list[NormalizedCard], dict[str, str]]:
         except (CardParseError, OSError) as exc:
             errors[path.name] = str(exc)
     return cards, errors
+
+
+class CardLibrary:
+    """The cards in a directory, read again on every call so cards added while the server runs show up."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+
+    def load(self) -> tuple[list[NormalizedCard], dict[str, str]]:
+        return load_cards(self.directory)
+
+    def by_id(self) -> dict[str, NormalizedCard]:
+        cards, _ = self.load()
+        return {c.card_id: c for c in cards}
+
+    def get(self, card_id: str) -> NormalizedCard | None:
+        return self.by_id().get(card_id)
+
+    def file(self, card: NormalizedCard) -> Path:
+        return self.directory / card.source_file
 
 
 _MACROS = [

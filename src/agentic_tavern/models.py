@@ -1,15 +1,64 @@
-"""State layers for one story session (see research doc §5).
+"""State layers for one story session (see devel/research/interactive-llm-roleplay-research.md §5).
 
 The same models serve as LLM output schemas and stored state; all fields have defaults so partially-filled LLM output still validates and gaps surface as
 validation warnings instead of hard failures.
 """
 
-from typing import Any, Literal, get_args, get_origin
+from enum import StrEnum
+from typing import Any, get_args, get_origin
 
 from pydantic import BaseModel as _PydanticBaseModel
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
+
+from .llm.trace import LLMCall
 
 PLAYER_ID = "player"
+
+
+class CastRole(StrEnum):
+    PRIMARY = "primary"  # a character the card is meant to portray
+    SECONDARY = "secondary"  # an NPC with real characterization, or present in the opening scene
+    MENTIONED = "mentioned"  # name-only
+
+
+class CardKind(StrEnum):
+    SINGLE_CHARACTER = "single_character"
+    MULTI_CHARACTER = "multi_character"
+    SCENARIO_NARRATOR = "scenario_narrator"
+
+
+class FactSource(StrEnum):
+    """Where a character's knowledge comes from."""
+
+    CARD = "card"  # stated by the card
+    INFERRED = "inferred"  # the model's extrapolation
+
+
+class EventOrigin(StrEnum):
+    """Where a seed event comes from."""
+
+    CARD = "card"
+    DERIVED = "derived"
+
+
+class IngestStage(StrEnum):
+    """The ingestion pipeline's stages, in order (``analyze`` and ``characters`` are cached per card)."""
+
+    PARSE = "parse"
+    ANALYZE = "analyze"
+    CHARACTERS = "characters"
+    PLAYER = "player"
+    DIRECTOR = "director"
+    VALIDATE = "validate"
+
+
+class IngestStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    DONE = "done"
+    CACHED = "cached"
+    ERROR = "error"
+    SKIPPED = "skipped"
 
 
 def _is_str_list(annotation: object) -> bool:
@@ -18,6 +67,10 @@ def _is_str_list(annotation: object) -> bool:
 
 class BaseModel(_PydanticBaseModel):
     """Tolerates the most common LLM shape slips: list where a string is expected and vice versa."""
+
+    # Responses always contain every field, so the API's response schemas mark defaulted fields as required
+    # (request and LLM schemas, built in validation mode, keep them optional).
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -77,17 +130,17 @@ class Setting(BaseModel):
 
 class CastEntry(BaseModel):
     name: str = _f("Character name as used in the card")
-    role: Literal["primary", "secondary", "mentioned"] = _f(
+    role: CastRole = _f(
         "primary = a character this card is meant to portray; secondary = NPC with real characterization in the card (own personality/description) or who is present in the opening scene; mentioned = name-only / listed as an associate",
-        "mentioned",
+        CastRole.MENTIONED,
     )
     summary: str = _f("One-sentence summary")
 
 
 class CardAnalysis(BaseModel):
-    card_kind: Literal["single_character", "multi_character", "scenario_narrator"] = _f(
+    card_kind: CardKind = _f(
         "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person",
-        "single_character",
+        CardKind.SINGLE_CHARACTER,
     )
     setting: Setting = Field(default_factory=Setting)
     cast: list[CastEntry] = _f(
@@ -117,7 +170,7 @@ class CardAnalysis(BaseModel):
 
 class Knowledge(BaseModel):
     fact: str = ""
-    provenance: Literal["card", "inferred"] = "card"
+    provenance: FactSource = FactSource.CARD
 
 
 class Relationship(BaseModel):
@@ -166,7 +219,7 @@ class CharacterExtraction(BaseModel):
 class CharacterRecord(CharacterExtraction):
     id: str
     source_card_id: str
-    role: str = "secondary"
+    role: CastRole = CastRole.SECONDARY
     stance_toward_player: str = ""
     history_with_player: str = ""
     beliefs_about_player: list[Knowledge] = Field(default_factory=list)
@@ -280,7 +333,7 @@ class SeedEvent(BaseModel):
     actor_ids: list[str] = []
     description: str = ""
     witness_ids: list[str] = _f("characters who know about this event first-hand", [])
-    provenance: Literal["card", "derived"] = "card"
+    provenance: EventOrigin = EventOrigin.CARD
 
 
 class DirectorPlan(BaseModel):
@@ -294,38 +347,11 @@ class DirectorPlan(BaseModel):
 
 # --- session -----------------------------------------------------------------
 
-StageName = Literal["parse", "analyze", "characters", "player", "director", "validate"]
-STAGES: tuple[StageName, ...] = ("parse", "analyze", "characters", "player", "director", "validate")
-
 
 class StageStatus(BaseModel):
-    status: Literal["pending", "running", "done", "cached", "error", "skipped"] = "pending"
+    status: IngestStatus = IngestStatus.PENDING
     detail: str = ""
     seconds: float | None = None
-
-
-class LLMCall(BaseModel):
-    stage: str
-    label: str = ""
-    attempt: int = 1
-    model: str = ""
-    role: str = ""  # planner | writer
-    mode: str = ""  # json | prose
-    messages: list[dict] = []
-    raw_response: str = ""
-    first_token_s: float | None = None
-    ok: bool = False
-    error: str = ""
-    latency_s: float = 0.0
-    prompt_tokens: int | None = None
-    completion_tokens: int | None = None
-    cached_tokens: int | None = None  # prompt tokens served from the provider's prefix cache
-    params: dict = {}  # temperature / max_tokens / extra_body actually sent (after per-role overrides)
-    reasoning_tokens: int | None = None
-    cached: bool = False
-    context_warning: str = (
-        ""  # the server probably cut the prompt to fit its context (see context.py)
-    )
 
 
 class SessionState(BaseModel):
@@ -335,8 +361,8 @@ class SessionState(BaseModel):
     run_id: str = ""
     player: PlayerProfile
     greeting: int = 0  # the card opening the player and director stages followed (0 = first_mes)
-    stages: dict[str, StageStatus] = Field(
-        default_factory=lambda: {s: StageStatus() for s in STAGES}
+    stages: dict[IngestStage, StageStatus] = Field(
+        default_factory=lambda: {s: StageStatus() for s in IngestStage}
     )
     analysis: CardAnalysis | None = None
     characters: list[CharacterRecord] = []

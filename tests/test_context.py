@@ -5,10 +5,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from agentic_tavern import context
-from agentic_tavern.config import LLMConfig, load_models
-from agentic_tavern.context import cut_warning, estimate_tokens, is_overflow_error, probe_context
-from agentic_tavern.llm import LLMClient
+from agentic_tavern.llm import context
+from agentic_tavern.llm.client import LLMClient
+from agentic_tavern.llm.context import (
+    cut_warning,
+    estimate_tokens,
+    is_overflow_error,
+    probe_context,
+)
+from agentic_tavern.settings import LLMConfig, Paths, load_settings
 
 
 @pytest.fixture
@@ -118,30 +123,29 @@ def test_overflow_errors():
     assert not is_overflow_error("APIConnectionError: Connection error.")
 
 
-def test_context_from_models_toml_applies_to_access_file_endpoint(tmp_path, monkeypatch):
-    for key in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "WRITER_BASE_URL", "WRITER_MODEL"):
-        monkeypatch.delenv(key, raising=False)
-    (tmp_path / "llm-access.txt").write_text("Host: https://cloud.example\nModel name: big\n")
-    (tmp_path / "llm-access-local.txt").write_text("host: http://localhost:5001/v1\nmodel: local\n")
-    toml = tmp_path / "models.toml"
-    toml.write_text("[writer]\ncontext = 32768\n")
-    cfg = load_models(toml, root=tmp_path)
-    assert cfg["writer"].model == "local"
-    assert cfg["writer"].context == 32768
-    assert cfg["planner"].context is None
-    toml.write_text("[writer]\ncontext = 0\n")
+def test_a_configured_context_size(tmp_path):
+    paths = Paths.under(tmp_path)
+    endpoints = '[planner]\nbase_url = "https://cloud.example"\nmodel = "big"\n'
+    paths.config.write_text(
+        endpoints
+        + '[writer]\nbase_url = "http://localhost:5001/v1"\nmodel = "local"\ncontext = 32768\n'
+    )
+    planner, writer = load_settings(paths).models()
+    assert writer.model == "local" and writer.context == 32768
+    assert planner.context is None
+    paths.config.write_text(endpoints + "[writer]\ncontext = 0\n")
     with pytest.raises(RuntimeError, match="context"):
-        load_models(toml, root=tmp_path)
+        load_settings(paths)
 
 
 def test_configured_context_skips_the_probe(monkeypatch):
     def boom(*_):
         raise AssertionError("should not probe")
 
-    monkeypatch.setattr("agentic_tavern.llm.probe_context", boom)
+    monkeypatch.setattr("agentic_tavern.llm.client.probe_context", boom)
     client = LLMClient(LLMConfig(base_url="http://x/v1", api_key="k", model="m", context=4096))
     info = asyncio.run(client.detect_context())
-    assert info == context.ContextInfo(4096, "models.toml")
+    assert info == context.ContextInfo(4096, "tavern.toml")
     assert client.describe()["context_low"]
 
 
@@ -152,7 +156,7 @@ def test_detect_context_probes_once(monkeypatch):
         calls.append(args)
         return context.ContextInfo(32768, "vLLM /v1/models")
 
-    monkeypatch.setattr("agentic_tavern.llm.probe_context", probe)
+    monkeypatch.setattr("agentic_tavern.llm.client.probe_context", probe)
     client = LLMClient(LLMConfig(base_url="http://x/v1", api_key="k", model="m"))
 
     async def twice():

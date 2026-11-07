@@ -1,0 +1,225 @@
+"""What each pipeline step records (``StepInfo.data``), as typed models, and how saved records are read back.
+
+The engine builds a step's data from these models (or from the LLM output model they extend) and stores it as a
+plain dict, so a save never fails to load over a step record. ``step_data`` reads a stored record back into the
+model for its step (``kind``), filling fields that older versions did not record with their defaults and
+translating the few that changed (``migrations.upgrade_step``); a record that still does not fit comes back as
+``RawStep``.
+"""
+
+from typing import Annotated, Any, Literal, TypedDict
+
+from pydantic import Field, TypeAdapter, ValidationError
+
+from agentic_tavern.llm.status import ModelsInfo
+from agentic_tavern.models import BaseModel, Milestone, SceneSnapshot, Thread
+
+from .enums import BeatKind, Pressure, Purpose, ReviewMode, StepKind, Verdict
+from .llm_schemas import (
+    ActorDirection,
+    ActorProposal,
+    Adjudication,
+    BeatSheet,
+    ChapterPlan,
+    ContinuityIssue,
+    MilestoneUpdate,
+    NarrationPlan,
+    PlayerAction,
+)
+from .migrations import STEP_RENAMES, upgrade_step
+from .state import EventRecord, NPCRuntime
+
+
+class SeedStep(BaseModel):
+    kind: Literal[StepKind.SEED] = StepKind.SEED
+    events: list[EventRecord] = []
+    knowledge: dict[str, list[str]] = {}
+    scene: SceneSnapshot = Field(default_factory=SceneSnapshot)
+    npc_state: dict[str, NPCRuntime] = {}
+    models: ModelsInfo | None = None  # the models the game started with (None before 0.2.0)
+
+
+class NarrationStep(NarrationPlan):
+    """The plan for a passage without a player turn: the opening, a chapter's opening, the epilogue."""
+
+    kind: Literal[StepKind.OPENING, StepKind.CHAPTER_OPENING, StepKind.EPILOGUE] = StepKind.OPENING
+
+
+class ArcPlannerStep(ChapterPlan):
+    kind: Literal[StepKind.ARC_PLANNER] = StepKind.ARC_PLANNER
+
+
+class InterpreterStep(PlayerAction):
+    kind: Literal[StepKind.INTERPRETER] = StepKind.INTERPRETER
+
+
+class CandidateRecord(BaseModel):
+    """A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded)."""
+
+    description: str = ""
+    kind: BeatKind = BeatKind.ADVANCE
+    pressure: Pressure | None = None  # None: before 0.3.0, beats had no pressure
+    thread_id: str = ""
+    surprise_id: str = ""
+    scores: dict[
+        str, int
+    ] = {}  # as scored then (0.2.0 had player_agency where 0.3.0 has player_fit)
+    rationale: str = ""
+
+
+class DirectorStep(BaseModel):
+    """A director call (``DirectorTurn`` and why it ran); when it was skipped only ``pacing`` is filled."""
+
+    kind: Literal[StepKind.DIRECTOR] = StepKind.DIRECTOR
+    reason: str = ""  # why the director was called this turn
+    pacing: str = ""  # the pacing report it was given
+    candidates: list[CandidateRecord] = []
+    chosen_index: int = 0
+    scene_goal: str = ""
+    actor_directions: list[ActorDirection] = []
+    enter_character_ids: list[str] = []
+    exit_character_ids: list[str] = []
+    urgent_character_ids: list[str] = []
+    milestone_updates: list[MilestoneUpdate] = []
+    arc_revision_reason: str = ""
+    new_milestones: list[Milestone] = []
+    new_threads: list[Thread] = []
+    finale_ending: str = ""
+
+
+class ScheduleScore(TypedDict):
+    id: str
+    name: str
+    score: float
+    parts: dict[str, float]
+
+
+class SchedulerStep(BaseModel):
+    kind: Literal[StepKind.SCHEDULER] = StepKind.SCHEDULER
+    scores: list[ScheduleScore] = []
+    picked: list[str] = []
+    threshold: float = 0
+    max_actors: int = 0
+
+
+class MemoryTrace(BaseModel):
+    """[nlp] memory: the older events recalled for an actor."""
+
+    recalled: list[str] = []
+    candidates: int = 0
+    ms: float = 0
+
+
+class ActorStep(ActorProposal):
+    kind: Literal[StepKind.ACTOR] = StepKind.ACTOR
+    memory: MemoryTrace | None = None
+
+
+class AdjudicatorStep(Adjudication):
+    kind: Literal[StepKind.ADJUDICATOR] = StepKind.ADJUDICATOR
+    story_moved_recorded: bool = (
+        True  # False before 0.3.0, which did not judge it (story_moved: the default)
+    )
+    objects_added: list[str] = []  # 0.2.0: scene objects were added and removed one by one
+    objects_removed: list[str] = []
+
+
+class CommitStep(BaseModel):
+    """What a turn changed, as readable lines."""
+
+    kind: Literal[StepKind.COMMIT] = StepKind.COMMIT
+    events: list[str] = []
+    reveals: list[str] = []
+    scene: list[str] = []
+    threads: list[str] = []
+    milestones: list[str] = []
+    planned_exits: list[str] = []
+    beat: str = ""
+    scene_closed: str = ""  # the closed scene's summary
+    arc: str = ""  # how the arc state changed
+    nlp_names: dict[str, Any] = {}  # [nlp] names: the trace of the NER run over the player's speech
+
+
+class WriterStep(BaseModel):
+    kind: Literal[StepKind.WRITER] = StepKind.WRITER
+    beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
+    model: str = ""
+    purpose: Purpose | Literal[""] = ""  # empty: not recorded (early 0.2.0)
+    correction: str = ""  # the rewrite notes this generation followed
+    retry_reason: str = ""  # early 0.2.0: why the writer was retried
+    warnings: list[str] = []  # 0.2.0
+
+
+class ContinuityStep(BaseModel):
+    kind: Literal[StepKind.CONTINUITY] = StepKind.CONTINUITY
+    verdict: Verdict = Verdict.OK
+    issues: list[ContinuityIssue] = []
+    checks: list[str] = []  # deterministic checks that failed
+    suspects: list[str] = []  # keyword hits handed to the editor
+    rewrite: bool = False
+    notes: str = ""  # the notes sent to the writer for its rewrite
+    final: bool = False
+    rewrite_on: ReviewMode | Literal[""] = ""  # empty: not recorded (before the re-check)
+    llm: bool = True  # whether the planner editor ran (TAVERN_CONTINUITY_CHECK)
+    nlp: dict[str, Any] = {}  # [nlp] agency / moments traces
+
+
+class ValidateStep(BaseModel):
+    kind: Literal[StepKind.VALIDATE] = StepKind.VALIDATE
+    warnings: list[str] = []
+
+
+class EmptyStep(BaseModel):
+    """A step that recorded nothing (yet): still running, failed, or one with nothing to show."""
+
+    kind: Literal[StepKind.EMPTY] = StepKind.EMPTY
+
+
+class RawStep(BaseModel):
+    """A record that fits no model (a save older than its reader expects): shown as JSON."""
+
+    kind: Literal[StepKind.RAW] = StepKind.RAW
+    data: dict[str, Any] = {}
+
+
+StepData = Annotated[
+    SeedStep
+    | NarrationStep
+    | ArcPlannerStep
+    | InterpreterStep
+    | DirectorStep
+    | SchedulerStep
+    | ActorStep
+    | AdjudicatorStep
+    | CommitStep
+    | WriterStep
+    | ContinuityStep
+    | ValidateStep
+    | EmptyStep
+    | RawStep,
+    Field(discriminator="kind"),
+]
+_STEP_DATA: TypeAdapter[StepData] = TypeAdapter(StepData)
+
+
+_RECORDED = set(StepKind) - {StepKind.EMPTY, StepKind.RAW}  # the kinds a step name can have
+
+
+def step_kind(name: str) -> StepKind:
+    """The data kind a step records: its name, ``actor`` for ``actor:<id>``; ``raw`` for steps without a model."""
+    kind = name.split(":", 1)[0]
+    kind = STEP_RENAMES.get(kind, kind)
+    return StepKind(kind) if kind in _RECORDED else StepKind.RAW
+
+
+def step_data(name: str, data: dict) -> StepData:
+    """A stored step record as the typed model for its step."""
+    if not data:
+        return EmptyStep()
+    kind = step_kind(name)
+    if kind == StepKind.RAW:
+        return RawStep(data=data)
+    try:
+        return _STEP_DATA.validate_python({**upgrade_step(kind, data), "kind": kind})
+    except ValidationError:
+        return RawStep(data=data)

@@ -1,0 +1,44 @@
+import { mount } from "@vue/test-utils";
+import { expect, test } from "vitest";
+
+import type { LLMCall as Call } from "@/api/types";
+
+import LlmCall from "./LlmCall.vue";
+
+const call: Call = {
+  stage: "director",
+  label: "Lucy",
+  attempt: 2,
+  model: "m",
+  role: "planner",
+  mode: "json",
+  messages: [
+    { role: "system", content: "You are the director." },
+    { role: "user", content: [{ type: "text", text: "hi" }] },
+  ],
+  raw_response: '{"ok": true}',
+  first_token_s: null,
+  ok: false,
+  error: "ValidationError: missing field",
+  latency_s: 1.5,
+  prompt_tokens: 1200,
+  completion_tokens: null,
+  cached_tokens: 1000,
+  params: { temperature: 0.7 },
+  reasoning_tokens: null,
+  cached: false,
+  context_warning: "",
+};
+
+test("a failed call shows its error, messages and raw response", () => {
+  const w = mount(LlmCall, { props: { call } });
+  expect(w.classes()).toContain("fail");
+  const summary = w.find("summary").text().replace(/\s+/g, " "); // rendered HTML collapses whitespace
+  expect(summary).toContain("attempt 2 · FAILED");
+  expect(summary).toContain("1200/? tok (1000 cached)");
+  expect(w.find(".chip.role-planner").text()).toBe("planner: m · json");
+  expect(w.find(".error-box").text()).toBe("ValidationError: missing field");
+  const messages = w.findAll("details details summary").map((s) => s.text());
+  expect(messages).toEqual(["system message (21 chars)", "user message (29 chars)", "raw response"]);
+  expect(w.text()).toContain('params: {"temperature":0.7}');
+});

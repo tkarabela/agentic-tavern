@@ -1,25 +1,47 @@
-"""Swipes, forks, saved players and single-card ingestion, driven through the HTTP API."""
+"""Swipes, forks, event streams, saved players and single-card ingestion, driven through the HTTP API."""
 
 import asyncio
+import json
 import time
+from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from fastapi.testclient import TestClient
 
-from agentic_tavern import config, ingest, server
-from agentic_tavern.cards import NormalizedCard
-from agentic_tavern.game import engine, routes, store
-from agentic_tavern.llm import LLMConfigError
+from agentic_tavern.api import games as games_api
+from agentic_tavern.api.app import create_app
+from agentic_tavern.api.deps import Services
+from agentic_tavern.cards import CardLibrary, NormalizedCard
+from agentic_tavern.game import sessions, story, transcript
+from agentic_tavern.game.enums import ArcState, EntryKind
+from agentic_tavern.game.state import StepInfo
+from agentic_tavern.llm.client import LLMConfigError
+from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import PlayerProfile, SessionState
+from agentic_tavern.settings import Paths
+from tests.fakes import model_info
+
+if TYPE_CHECKING:
+    from agentic_tavern.llm.models import Models
+    from agentic_tavern.storage import GameStore
+
+MODEL = model_info("m", source="tavern.toml", recommended_context=16384)
+DESCRIBED = {"planner": MODEL, "writer": MODEL, "single_model": True}
+
+
+class FakeCards(CardLibrary):
+    def __init__(self, cards):
+        super().__init__(Path("unused"))
+        self.cards = {c.card_id: c for c in cards}
+
+    def load(self):
+        return list(self.cards.values()), {}
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "GAMES_DIR", tmp_path / "games")
-    monkeypatch.setattr(config, "PLAYERS_DIR", tmp_path / "players")
-    monkeypatch.setattr(ingest, "RUNS_DIR", tmp_path / "runs")
-    monkeypatch.setattr(routes, "_games", {})
+def services(tmp_path, monkeypatch):
 
     async def detect_context():
         return None
@@ -32,19 +54,25 @@ def client(tmp_path, monkeypatch):
         }
 
     fake_models = SimpleNamespace(
-        describe=lambda: {"single_model": True}, detect_context=detect_context, status=status
+        describe=lambda: DESCRIBED, detect_context=detect_context, status=status, planner=None
     )
-    monkeypatch.setattr(routes, "models_client", lambda: fake_models)
     outcomes = iter(f"outcome {i}" for i in range(100))
 
     async def fake_turn(game, text, models):  # a whole turn, minus the LLMs: a new outcome each run
         game.turn += 1
-        engine._add(game, "player", text=text)
-        engine._add(game, "prose", text=next(outcomes))
+        transcript.add(game, EntryKind.PLAYER, text=text)
+        transcript.add(game, EntryKind.PROSE, text=next(outcomes))
         await asyncio.sleep(0.01)
 
-    monkeypatch.setattr(engine, "run_turn", fake_turn)
-    with TestClient(server.app) as c:
+    monkeypatch.setattr(sessions, "run_turn", fake_turn)
+    return Services.under(
+        Paths.under(tmp_path), models=cast("Models", fake_models), cards=FakeCards([])
+    )
+
+
+@pytest.fixture
+def client(services):
+    with TestClient(create_app(services)) as c:
         yield c
 
 
@@ -57,13 +85,15 @@ def wait(client, game_id):
     raise AssertionError("turn did not finish")
 
 
-def prose(g):
-    return [e["text"] for e in g["entries"] if e["kind"] == "prose"]
+def prose(g, *, opening=False):
+    """The prose passages of the game's turns (and its opening, turn 0, with ``opening``)."""
+    return [e["text"] for e in g["entries"] if e["kind"] == "prose" and (opening or e["turn"] > 0)]
 
 
-def new_game(client: TestClient, base: SessionState) -> str:
-    game = engine.new_game(base, "")
-    engine._add(game, "narration", text="the opening")  # turns are refused until the opening exists
+def saved_game(store: GameStore, base: SessionState) -> str:
+    game = story.new_game(base, "")
+    # turns are refused until the opening exists
+    transcript.add(game, EntryKind.NARRATION, text="the opening")
     store.save(game)
     return game.game_id
 
@@ -73,8 +103,8 @@ def play(client, gid, text):
     return wait(client, gid)
 
 
-def test_reroll_and_swipe_between_variants(client, base_state):
-    gid = new_game(client, base_state)
+def test_reroll_and_swipe_between_variants(client, services, base_state):
+    gid = saved_game(services.storage.games, base_state)
     play(client, gid, "hello")
     g = play(client, gid, "give it back")
     assert prose(g) == ["outcome 0", "outcome 1"] and g["world"]["swipe_count"] == 1
@@ -115,8 +145,8 @@ def test_reroll_and_swipe_between_variants(client, base_state):
     )
 
 
-def test_undo_drops_variants(client, base_state):
-    gid = new_game(client, base_state)
+def test_undo_drops_variants(client, services, base_state):
+    gid = saved_game(services.storage.games, base_state)
     play(client, gid, "hello")
     client.post(f"/api/games/{gid}/reroll")
     wait(client, gid)
@@ -129,11 +159,14 @@ def test_undo_drops_variants(client, base_state):
     assert client.post(f"/api/games/{gid}/reroll").status_code == 400  # nothing before the opening
 
 
-def test_reroll_works_for_saves_without_last_action(client, base_state):
-    gid = new_game(client, base_state)
+def test_reroll_works_for_saves_without_last_action(client, services, base_state):
+    gid = saved_game(services.storage.games, base_state)
     play(client, gid, "hello")
-    game = routes._games[gid]
-    game.last_action = None  # as in a 0.2.0 save
+    path = services.storage.games.root / gid / "state.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw.update(version="0.2.0", last_action=None)  # 0.2.0 saved no last_action
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    services.games._games.pop(gid)  # read it again, as after a restart
     client.post(f"/api/games/{gid}/reroll")
     g = wait(client, gid)
     assert [e["text"] for e in g["entries"] if e["kind"] == "player"] == ["hello"] and g["world"][
@@ -141,8 +174,8 @@ def test_reroll_works_for_saves_without_last_action(client, base_state):
     ] == 2
 
 
-def test_fork_at_a_middle_turn_and_now(client, base_state):
-    gid = new_game(client, base_state)
+def test_fork_at_a_middle_turn_and_now(client, services, base_state):
+    gid = saved_game(services.storage.games, base_state)
     for text in ("one", "two", "three"):
         play(client, gid, text)
 
@@ -185,19 +218,17 @@ def test_player_library(client):
     assert client.delete("/api/players/v").status_code == 404
 
 
-def test_single_card_ingestion_adds_to_the_run_of_the_same_player(client, monkeypatch):
-    cards = {
-        cid: SimpleNamespace(card_id=cid, name=cid, source_file=f"{cid}.png") for cid in ("a", "b")
+def test_single_card_ingestion_adds_to_the_run_of_the_same_player(client, services):
+    services.cards.cards = {
+        cid: NormalizedCard(card_id=cid, name=cid, source_file=f"{cid}.png", spec="v2")
+        for cid in ("a", "b")
     }
-    monkeypatch.setattr(server, "_cards", lambda: cards)
-    monkeypatch.setattr(server, "load_llm_config", lambda: None)
-    monkeypatch.setattr(server, "LLMClient", lambda cfg: None)
 
-    async def fake_ingest(cards, states, llm, *, force_refresh, run_dir):
+    async def fake_ingest(cards, states, llm, *, force_refresh, run, cache):
         for s in states.values():
-            ingest.save_state(run_dir, s)
+            run.save_state(s)
 
-    monkeypatch.setattr(server, "ingest_all", fake_ingest)
+    services.jobs.runner = fake_ingest
     kael = PlayerProfile(name="Kael").model_dump()
 
     def ingest_cards(card_ids, player, run_id=None):
@@ -225,23 +256,23 @@ def test_single_card_ingestion_adds_to_the_run_of_the_same_player(client, monkey
 # --- 0.3.3: a failed opening can be retried; alternate openings; model status ---------------------------------
 
 
-def ingested_run(base_state: SessionState) -> None:
-    ingest.save_state(ingest.start_run(base_state.player, "run1"), base_state)
+def ingested_run(services: Services, base_state: SessionState) -> None:
+    services.storage.runs.start(base_state.player, "run1").save_state(base_state)
 
 
-def test_a_failed_opening_can_be_retried(client, base_state, monkeypatch):
-    ingested_run(base_state)
+def test_a_failed_opening_can_be_retried(client, services, base_state, monkeypatch):
+    ingested_run(services, base_state)
     attempts = []
 
     async def fake_start(game, models, card=None):
         attempts.append(card)
         await asyncio.sleep(0.01)
         if len(attempts) == 1:
-            msg = "planner (m @ http://x/v1, from models.toml): authentication failed (401)"
+            msg = "planner (m @ http://x/v1, from tavern.toml): authentication failed (401)"
             raise LLMConfigError(msg)
-        engine._add(game, "prose", text="the opening")
+        transcript.add(game, EntryKind.PROSE, text="the opening")
 
-    monkeypatch.setattr(engine, "start_game", fake_start)
+    monkeypatch.setattr(sessions, "start_game", fake_start)
     gid = client.post("/api/games", json={"run_id": "run1", "card_id": "test-card"}).json()[
         "game_id"
     ]
@@ -250,20 +281,22 @@ def test_a_failed_opening_can_be_retried(client, base_state, monkeypatch):
     assert client.post(f"/api/games/{gid}/turn", json={"text": "hi"}).status_code == 409
     assert client.post(f"/api/games/{gid}/retry-start").status_code == 202
     g = wait(client, gid)
-    assert prose(g) == ["the opening"] and not [e for e in g["entries"] if e["kind"] == "system"]
+    assert prose(g, opening=True) == ["the opening"] and not [
+        e for e in g["entries"] if e["kind"] == "system"
+    ]
     assert g["world"]["game_id"] == gid
     assert client.post(f"/api/games/{gid}/retry-start").status_code == 409  # already written
-    assert prose(play(client, gid, "hi")) == ["the opening", "outcome 0"]
+    assert prose(play(client, gid, "hi"), opening=True) == ["the opening", "outcome 0"]
 
 
-def test_a_game_starts_from_the_chosen_opening(client, base_state, monkeypatch):
-    ingested_run(base_state)
+def test_a_game_starts_from_the_chosen_opening(client, services, base_state, monkeypatch):
+    ingested_run(services, base_state)
     started = []
 
     async def fake_start(game, models, card=None):
         started.append((game.greeting, game.card_first_mes, card))
 
-    monkeypatch.setattr(engine, "start_game", fake_start)
+    monkeypatch.setattr(sessions, "start_game", fake_start)
     body = {"run_id": "run1", "card_id": "test-card", "greeting": 1}
     assert (
         client.post("/api/games", json=body).status_code == 404
@@ -276,7 +309,7 @@ def test_a_game_starts_from_the_chosen_opening(client, base_state, monkeypatch):
         first_mes="Bar.",
         alternate_greetings=["Roof."],
     )
-    monkeypatch.setattr(routes, "_card", lambda _card_id: card)
+    services.cards.cards = {card.card_id: card}
     assert client.post("/api/games", json=body | {"greeting": 2}).status_code == 400
     gid = client.post("/api/games", json=body).json()["game_id"]
     wait(client, gid)
@@ -285,7 +318,184 @@ def test_a_game_starts_from_the_chosen_opening(client, base_state, monkeypatch):
 
 def test_models_status_endpoint(client):
     r = client.get("/api/models/status").json()
-    assert r["roles"]["planner"]["status"] == "ok" and r["models"] == {"single_model": True}
+    assert r["roles"]["planner"]["status"] == "ok" and r["models"] == DESCRIBED
     assert client.get("/api/models/status?refresh=true").json()["roles"]["writer"]["status"] == (
         "auth_error"
     )
+
+
+def test_the_event_stream_follows_a_turn(services, base_state):
+    gid = saved_game(services.storage.games, base_state)
+    models = services.models.get()
+
+    async def scenario():
+        events = games_api.game_events(gid, services, models)
+        nxt = lambda: asyncio.wait_for(anext(events), 5)  # noqa: E731 - a local shorthand
+        first = await nxt()
+        assert first.full and first.world is not None and first.base is not None
+        assert [e.text for e in first.entries] == ["the opening"]
+
+        services.games.take_turn(gid, "hello")
+        seen = [await nxt()]
+        while seen[-1].busy:
+            seen.append(await nxt())
+        assert not any(v.full or v.base for v in seen)
+        assert [e.text for v in seen for e in v.entries] == ["hello", "outcome 0"]
+        worlds = [v.world for v in seen if v.world is not None]
+        assert worlds and worlds[-1].turn == 1  # sent with the change, not again after it
+
+        game = services.games.get(gid)
+        transcript.touch(
+            game, game.transcript[-1]
+        )  # as while prose streams in: the world is unchanged
+        quiet = await nxt()
+        assert quiet.world is None and [e.text for e in quiet.entries] == ["outcome 0"]
+
+        services.games.undo(gid)  # a replaced state: everything again
+        again = await nxt()
+        assert again.full and again.world is not None and again.world.turn == 0
+        assert [e.text for e in again.entries] == ["the opening"]
+        services.games.close()  # the server stops: so does the stream
+        with pytest.raises(StopAsyncIteration):
+            await nxt()
+
+    asyncio.run(scenario())
+
+
+def test_the_event_stream_of_an_unknown_game_is_a_404(client):
+    assert client.get("/api/games/20200101-000000-dead/events").status_code == 404
+
+
+def test_step_calls_come_on_their_own(client, services, base_state):
+    game = story.new_game(base_state, "")
+    calls = [LLMCall(stage="validate", label="check", messages=[{"role": "user", "content": "x"}])]
+    step = transcript.add(game, EntryKind.STEP, step=StepInfo(name="validate", calls=calls))
+    services.storage.games.save(game)
+    g = client.get(f"/api/games/{game.game_id}").json()
+    row = next(e["step"] for e in g["entries"] if e["kind"] == "step")
+    assert row["call_count"] == 1 and "calls" not in row
+    got = client.get(f"/api/games/{game.game_id}/entries/{step.id}/calls").json()
+    assert [c["messages"] for c in got] == [[{"role": "user", "content": "x"}]]
+    assert client.get(f"/api/games/{game.game_id}/entries/99/calls").status_code == 404
+
+
+def test_the_chapter_choice_ends_the_story_or_plans_the_next_chapter(
+    client, services, base_state, monkeypatch
+):
+    async def fake_end(game, ctx):
+        game.turn += 1
+        transcript.add(game, EntryKind.CHAPTER, text="Epilogue")
+        game.arc_state = ArcState.ENDED
+
+    async def fake_continue(game, ctx):
+        game.turn += 1
+        transcript.add(game, EntryKind.CHAPTER, text=f"Chapter {game.chapter + 1}")
+        game.chapter, game.arc_state = game.chapter + 1, ArcState.ACTIVE
+
+    monkeypatch.setattr(sessions, "end_story", fake_end)
+    monkeypatch.setattr(sessions, "continue_story", fake_continue)
+    gid = saved_game(services.storage.games, base_state)
+    url = f"/api/games/{gid}/chapter"
+    r = client.post(url, json={"choice": "end"})
+    assert r.status_code == 409 and r.json() == {"detail": "the chapter has not ended"}
+
+    game = services.games.get(gid)
+    game.arc_state = ArcState.AWAITING_CHOICE
+    assert client.post(url, json={"choice": "later"}).status_code == 422
+    assert client.post(url, json={"choice": "continue"}).status_code == 202
+    g = wait(client, gid)
+    chapters = [e["text"] for e in g["entries"] if e["kind"] == "chapter"]
+    assert chapters == ["Chapter 2"] and g["world"]["arc_state"] == "active"
+    assert g["world"]["last_action"] == {"kind": "chapter", "text": "", "choice": "continue"}
+
+    # undo returns to the choice; ending instead writes the epilogue
+    assert client.post(f"/api/games/{gid}/undo").json() == {"turn": 0}
+    assert client.post(url, json={"choice": "end"}).status_code == 202
+    g = wait(client, gid)
+    assert [e["text"] for e in g["entries"] if e["kind"] == "chapter"] == ["Epilogue"]
+    assert g["world"]["arc_state"] == "ended"
+    assert client.post(url, json={"choice": "continue"}).status_code == 409
+
+
+# --- player portraits -------------------------------------------------------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"png pixels"
+JPEG = b"\xff\xd8\xff\xe0" + b"jpeg pixels"
+
+
+def test_a_saved_player_has_an_optional_portrait(client, services):
+    client.put("/api/players/kael", json=PlayerProfile(name="Kael").model_dump())
+    assert client.get("/api/players").json()[0]["portrait"] is False
+    assert client.get("/api/players/kael/portrait").status_code == 404
+
+    assert client.put("/api/players/kael/portrait", content=PNG).status_code == 200
+    got = client.get("/api/players/kael/portrait")
+    assert got.content == PNG and got.headers["content-type"] == "image/png"
+    assert client.get("/api/players").json()[0]["portrait"] is True
+
+    # a new image replaces the old one, even of another type; the type comes from the bytes
+    client.put("/api/players/kael/portrait", content=JPEG, headers={"content-type": "image/png"})
+    assert client.get("/api/players/kael/portrait").headers["content-type"] == "image/jpeg"
+    assert [p.name for p in services.paths.players.glob("kael.*")] == ["kael.jpg", "kael.json"]
+
+    assert client.put("/api/players/kael/portrait", content=b"not an image").status_code == 400
+    assert client.put("/api/players/nobody/portrait", content=PNG).status_code == 404
+    assert client.delete("/api/players/kael/portrait").status_code == 200
+    assert client.delete("/api/players/kael/portrait").status_code == 404
+
+    client.put("/api/players/kael/portrait", content=PNG)
+    client.delete("/api/players/kael")
+    assert not list(
+        services.paths.players.glob("kael.*")
+    )  # deleting the player deletes the portrait
+
+
+def test_the_portrait_goes_with_the_player_into_runs_games_and_forks(
+    client, services, base_state, monkeypatch
+):
+    services.cards.cards = {
+        "a": NormalizedCard(card_id="a", name="a", source_file="a.png", spec="v2")
+    }
+
+    async def fake_ingest(cards, states, llm, *, force_refresh, run, cache):
+        for s in states.values():
+            run.save_state(s)
+
+    services.jobs.runner = fake_ingest
+    kael = PlayerProfile(name="Kael").model_dump()
+    client.put("/api/players/kael", json=kael)
+    client.put("/api/players/kael/portrait", content=PNG)
+
+    body = {"player": kael, "card_ids": ["a"], "player_slug": "kael"}
+    run_id = client.post("/api/ingest", json=body).json()["run_id"]
+    run = services.storage.runs.get(run_id)
+    assert run.portrait() is not None and run.portrait().read_bytes() == PNG
+    # ingesting into the same run again without the portrait takes it away from the run
+    client.post("/api/ingest", json={"player": kael, "card_ids": ["a"], "run_id": run_id})
+    assert run.portrait() is None
+    assert client.post("/api/ingest", json=body | {"player_slug": "nobody"}).status_code == 400
+
+    async def fake_start(game, models, card=None):
+        transcript.add(game, EntryKind.PROSE, text="the opening")
+
+    monkeypatch.setattr(sessions, "start_game", fake_start)
+    ingested_run(services, base_state)
+    services.storage.runs.get("run1").set_portrait(services.paths.players / "kael.png")
+    gid = client.post("/api/games", json={"run_id": "run1", "card_id": "test-card"}).json()[
+        "game_id"
+    ]
+    g = wait(client, gid)
+    assert g["player_portrait"] is True
+    assert client.get(f"/api/games/{gid}/portrait").content == PNG
+
+    # the game keeps the portrait its player had when it started
+    client.put("/api/players/kael/portrait", content=JPEG)
+    assert client.get(f"/api/games/{gid}/portrait").content == PNG
+
+    fid = client.post(f"/api/games/{gid}/fork", json={}).json()["game_id"]
+    assert client.get(f"/api/games/{fid}/portrait").content == PNG
+
+    services.storage.runs.get("run1").set_portrait(None)
+    plain = client.post("/api/games", json={"run_id": "run1", "card_id": "test-card"}).json()
+    assert wait(client, plain["game_id"])["player_portrait"] is False
+    assert client.get(f"/api/games/{plain['game_id']}/portrait").status_code == 404

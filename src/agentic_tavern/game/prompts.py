@@ -1,55 +1,55 @@
 """Prompts for the planner roles: Interpreter, Director, Actor, Adjudicator, Continuity editor, narration plans, Arc Planner.
 
-Every builder takes only what that role is allowed to see; epistemic filtering happens here. The prose the
+Every builder takes only what that role is allowed to see; what that is, ``knowledge.py`` decides. The prose the
 player reads is written by a separate writer model (see ``writer.py``) from the Adjudicator's beat sheet.
 
 Prompt layout is cache-friendly (design doc §12), so a local planner server can reuse its KV cache:
 
 - Every system prompt starts with the same SHARED CONTEXT (world, cast, player): static for the whole game and
   public, so every role may see it. A single-slot server reuses it across consecutive calls of different roles.
-- Then the role's instructions (static per role; per character for actors), then the JSON schema (added in llm.py).
+- Then the role's instructions (static per role; per character for actors), then the JSON schema (added by ``llm.client``).
 - User messages run from the most stable content (chapter arc, static NPC profiles, append-only histories) to the
   most volatile (scene, transcript, this turn's action), so a per-role cache matches as far as possible.
 """
 
 import json
-import math
-import re
 from typing import TYPE_CHECKING
 
 from agentic_tavern.cards import render_macros
-from agentic_tavern.config import GameSettings, NlpSettings, game_settings, nlp_settings
 from agentic_tavern.models import PLAYER_ID, CharacterRecord
 from agentic_tavern.prompts import player_profile_text
+from agentic_tavern.settings import GameSettings, NlpSettings
+
+from . import knowledge as K
+from .enums import (
+    OPEN_MILESTONES,
+    STORY_KINDS,
+    ArcState,
+    EntryKind,
+    MilestoneStatus,
+    OOCRequest,
+    Pressure,
+    Purpose,
+    ThreadStatus,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .models import ActorProposal, BeatSheet, Entry, EventRecord, GameState, PlayerAction
+    from .llm_schemas import ActorProposal, BeatSheet, PlayerAction
+    from .state import Entry, EventRecord, GameState
 
-TRANSCRIPT_VERBATIM = (
-    3  # turns of the current scene shown verbatim; older turns appear as one-line summaries
-)
+# turns of the current scene shown verbatim; older turns appear as one-line summaries
+TRANSCRIPT_VERBATIM = 3
 LEGACY_TRANSCRIPT_TURNS = 10  # older saves have no turn summaries
 SCENE_SOFT_TURNS = 8  # after this many turns a scene should look for its exit
-STORY_KINDS = ("player", "prose", "narration", "dialogue")
-WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
 FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
 GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
-EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
-# Summed idf of the words a proposal shares with an event: at least this much (a few rare words), and at least this
-# share of the best event's score. A recalled fact stands well above the rest (0.3.1 + NLP games: 35 vs 17).
-EVIDENCE_MIN_SCORE = 8.0
-EVIDENCE_RELATIVE = 0.5
-# A character saying it does not remember, or that the player never told it something. Listed only within its scene:
-# carried on as memory, a (possibly mistaken) denial outlives the fact it denies (0.3.1 + NLP long games).
-MEMORY_DENIAL = re.compile(
-    r"\b(?:(?:does|did|do|can|could)(?: not|n't)|cannot) (?:remember|recall)\b"
-    r"|\bnever (?:told|said|mentioned|named|gave|shared|spoke|heard)\b"
-    r"|\bno (?:clear )?(?:memory|recollection)\b",
-    re.IGNORECASE,
-)
-_WORD = re.compile(r"[A-Za-z][A-Za-z'-]{3,}")
+
+
+# the [game] and [nlp] defaults, for callers without settings (tests, tools)
+DEFAULT_GAME = GameSettings()
+DEFAULT_NLP = NlpSettings()
 
 
 def _json(data: object) -> str:
@@ -100,20 +100,18 @@ def system(game: GameState, role: str) -> str:
 
 
 def carried(game: GameState, viewer: str | None = None) -> str:
-    """What the player is known to carry. An NPC viewer sees only what is not concealed; everyone else sees it all,
-    marked. Assumed items (implied by the card, never stated by the player) are not established: see ``assumed``."""
-    items = [i for i in game.inventory if not i.assumed]
-    if viewer and viewer != PLAYER_ID:
-        return "; ".join(i.name for i in items if not i.concealed) or "(nothing noted)"
+    """What the player is known to carry, as ``viewer`` may know it (``K.carried_items``), hidden items marked."""
     return (
-        "; ".join(f"{i.name} (hidden)" if i.concealed else i.name for i in items)
+        "; ".join(
+            f"{i.name} (hidden)" if i.concealed else i.name for i in K.carried_items(game, viewer)
+        )
         or "(nothing noted)"
     )
 
 
 def assumed(game: GameState) -> str:
     """Items the engine assumed the player has (planner roles only): the player may confirm or deny them."""
-    return "; ".join(i.name for i in game.inventory if i.assumed)
+    return "; ".join(i.name for i in K.assumed_items(game))
 
 
 def public_scene(game: GameState, viewer: str | None = None) -> str:
@@ -141,17 +139,12 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
 
 
 def _entry_line(game: GameState, e: Entry, text: str = "") -> str:
-    who = {"player": game.player.name, "narration": "Narrator", "prose": "Narrator"}.get(
-        e.kind
-    ) or name_of(game, e.speaker_id)
+    who = {
+        EntryKind.PLAYER: game.player.name,
+        EntryKind.NARRATION: "Narrator",
+        EntryKind.PROSE: "Narrator",
+    }.get(e.kind) or name_of(game, e.speaker_id)
     return f"[turn {e.turn}] {who}: {text or e.text}"
-
-
-def _seen_by(e: Entry, viewer: str | None) -> str:
-    """The entry's text as ``viewer`` perceived it (player entries record what each NPC perceived since 0.3.1)."""
-    if viewer and e.kind == "player" and e.perceived:
-        return e.perceived.get(viewer, "")
-    return e.text
 
 
 def transcript(
@@ -167,13 +160,12 @@ def transcript(
         for e in game.transcript
         if e.kind in STORY_KINDS and e.scene == game.scene_index and e.text
     ]
-    if viewer:
-        entries = [e for e in entries if viewer in e.audience and _seen_by(e, viewer)]
+    entries = [e for e in entries if K.witnessed(e, viewer)]
     cutoff = game.turn - verbatim
     lines, summarized = [], set()
     for e in entries:
         if e.turn > cutoff:
-            lines.append(_entry_line(game, e, _seen_by(e, viewer)))
+            lines.append(_entry_line(game, e, K.seen_by(e, viewer)))
         elif viewer is None and e.turn in game.turn_summaries:
             if e.turn not in summarized:
                 summarized.add(e.turn)
@@ -190,63 +182,9 @@ def scene_history(game: GameState) -> str:
     return "\n".join(chapters + scenes) or "(this is the first scene)"
 
 
-def memory_denial(e: EventRecord) -> bool:
-    """An event in which a character (not the player) says it does not remember, or was never told, something."""
-    return e.source != "player" and bool(MEMORY_DENIAL.search(e.description))
-
-
-def _known(game: GameState, cid: str) -> tuple[list[EventRecord], set[str], list[EventRecord]]:
-    """(the events ``cid`` knows in ledger order, the ids always listed: seed events and reveals, the rest).
-
-    Memory denials from earlier scenes are left out: within its scene a denial is part of the conversation; carried
-    on, it makes the character keep denying what it was told.
-    """
-    known = set(game.knowledge.get(cid, []))
-    events = [
-        e
-        for e in game.ledger
-        if e.id in known and (e.scene == game.scene_index or not memory_denial(e))
-    ]
-    always = {e.id for e in events if e.source in ("seed", "reveal")}
-    return events, always, [e for e in events if e.id not in always]
-
-
-def _recent_window(rest: list[EventRecord], recent: int, chunk: int) -> int:
-    """How many of ``rest`` (oldest first) fall out of a recent window of ``recent`` events dropped ``chunk`` at a
-    time: the list only grows at its end between drops, so a server's prefix cache keeps matching."""
-    over = len(rest) - recent
-    return -(-over // chunk) * chunk if over > 0 else 0
-
-
-def _capped(rest: list[EventRecord], cid: str, s: GameSettings) -> list[EventRecord]:
-    """The non-seed events the [game] cap lists: the recent window plus the own-events tail."""
-    dropped = _recent_window(rest, s.actor_recent_events, s.actor_event_chunk)
-    own = [e for e in rest[:dropped] if cid in e.actor_ids]
-    tail = own[-s.actor_own_events :] if s.actor_own_events else []
-    return tail + rest[dropped:]
-
-
-def recall_candidates(
-    game: GameState,
-    cid: str,
-    settings: GameSettings | None = None,
-    nlp: NlpSettings | None = None,
-) -> tuple[list[EventRecord], int]:
-    """[nlp] memory: the older events ``cid`` knows that its recent window leaves out, and how many of them to recall.
-
-    The budget is the [game] cap's: the recalled events fill what the cap would have listed beyond the (shorter)
-    recent window, so the prompt stays the same size and only the selection changes.
-    """
-    s, n = settings or game_settings(), nlp or nlp_settings()
-    _, _, rest = _known(game, cid)
-    dropped = _recent_window(rest, n.memory_recent, n.memory_chunk)
-    budget = len(_capped(rest, cid, s))
-    return rest[:dropped], max(0, budget - (len(rest) - dropped))
-
-
 def memory_query(game: GameState, cid: str, action: PlayerAction) -> str:
     """What ``cid`` recalls by: who and where it is, and what it just perceived of the player."""
-    perceived = perceived_by(action, cid) or "(nothing)"
+    perceived = K.perceived_by(action, cid) or "(nothing)"
     return (
         f"{name_of(game, cid)} at {game.scene.location}. {game.player.name} says/does: {perceived}"
     )
@@ -255,32 +193,15 @@ def memory_query(game: GameState, cid: str, action: PlayerAction) -> str:
 def known_events(
     game: GameState,
     cid: str,
-    settings: GameSettings | None = None,
+    settings: GameSettings = DEFAULT_GAME,
     recalled: Sequence[EventRecord] | None = None,
+    *,
+    nlp: NlpSettings = DEFAULT_NLP,
 ) -> str:
-    """The ledger events a character knows, capped so the actor prompt stays bounded in long games.
-
-    Always kept: seed events (backstory knowledge) and reveals made to the character. Of the rest, the recent ones
-    (between actor_recent_events - actor_event_chunk + 1 and actor_recent_events of them: older events are dropped a
-    whole chunk at a time, so the list only grows at its end between drops and a server's prefix cache keeps
-    matching), plus the actor_own_events most recent dropped ones the character acted in itself. Order is kept.
-    Limits come from ``models.toml [game]``.
-
-    ``recalled`` (``[nlp] memory``; None: off): the recent window is ``memory_recent`` events instead, and the
-    ``recalled`` older events are listed separately by ``actor_user``.
-    """
-    s = settings or game_settings()
-    events, always, rest = _known(game, cid)
-    if recalled is None:
-        keep = always | {e.id for e in _capped(rest, cid, s)}
-    else:
-        n = nlp_settings()
-        dropped = _recent_window(rest, n.memory_recent, n.memory_chunk)
-        keep = always | {e.id for e in rest[dropped:]}
-    lines = [f"- [{e.id}] {e.description}" for e in events if e.id in keep]
-    omitted = len(events) - len(
-        lines
-    )  # recalled ones included: the count must not change the cached prefix
+    """The ledger events a character knows, capped so the actor prompt stays bounded in long games
+    (``K.listed_events``; the limits come from ``tavern.toml [game]``)."""
+    listed, omitted = K.listed_events(game, cid, settings, nlp, recalled)
+    lines = [f"- [{e.id}] {e.description}" for e in listed]
     if omitted:
         lines.insert(
             0,
@@ -291,12 +212,11 @@ def known_events(
 
 def who_knows(game: GameState) -> str:
     """The most recent private events and who knows them (for the omniscient roles, so they respect it)."""
-    private = [e for e in game.ledger if not e.public and e.source != "seed"][-WHO_KNOWS_EVENTS:]
     return (
         "\n".join(
             f"- [{e.id}] {e.description} — known only by: "
-            + ", ".join(name_of(game, c) for c in sorted({*e.witness_ids, *e.actor_ids}))
-            for e in private
+            + ", ".join(name_of(game, c) for c in K.knowers(e))
+            for e in K.private_events(game)
         )
         or "(nothing private yet)"
     )
@@ -308,7 +228,7 @@ def thread_list(game: GameState) -> list[dict]:
             "id": t.id,
             "title": t.title,
             "stakes": t.stakes,
-            "status": game.thread_status.get(t.id, "open"),
+            "status": game.thread_status.get(t.id, ThreadStatus.OPEN),
         }
         for t in game.threads
     ]
@@ -342,10 +262,10 @@ def pacing(game: GameState) -> str:
     if chapter:
         lines.append(
             "Pressure of the beats this chapter: "
-            + ", ".join(f"{chapter.count(k)} {k}" for k in ("low", "medium", "high"))
+            + ", ".join(f"{chapter.count(k)} {k}" for k in Pressure)
         )
-    flat = next((i for i, p in enumerate(reversed(chapter)) if p != "medium"), len(chapter))
-    if game.pressure_history[-1:] == ["high"]:
+    flat = next((i for i, p in enumerate(reversed(chapter)) if p != Pressure.MEDIUM), len(chapter))
+    if game.pressure_history[-1:] == [Pressure.HIGH]:
         lines.append("THE LAST BEAT WAS HIGH PRESSURE: let this one breathe (low or medium).")
     elif flat >= FLAT_PRESSURE_BEATS:
         lines.append(
@@ -483,7 +403,7 @@ def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
             "summary": m.summary,
             "preconditions": m.preconditions,
             "completion_condition": m.completion_condition,
-            "status": game.milestone_status.get(m.id, "pending"),
+            "status": game.milestone_status.get(m.id, MilestoneStatus.PENDING),
         }
         for m in arc.milestones
     ]
@@ -511,7 +431,7 @@ def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
         if game.current_beat
         else "(none yet)"
     )
-    finale = f"\n\n{FINALE_NOTE}" if game.arc_state == "finale" else ""
+    finale = f"\n\n{FINALE_NOTE}" if game.arc_state == ArcState.FINALE else ""
     if game.finale_ending:
         finale += f"\nThe finale is steering toward: {game.finale_ending}"
     if game.pending_ooc:
@@ -566,24 +486,10 @@ def actor_system(game: GameState, cid: str) -> str:
     )
 
 
-def perceived_by(action: PlayerAction, cid: str) -> str:
-    """What NPC ``cid`` perceives of the player's turn (empty: nothing). Never the raw input: it may hold whispers,
-    hidden actions, thoughts and OOC remarks."""
-    seen = action.observable_by_npcs.strip()
-    private = action.private_speech.strip()
-    if private and cid in action.private_to_ids:
-        return f"{seen} (privately, to you) {private}".strip()
-    if not seen and not private:
-        return (
-            action.summary
-        )  # the interpreter left it empty; the summary may hold a whisper, so only without one
-    return seen
-
-
 MOMENT = {
-    "low": "low pressure — a quiet moment; no need to press anyone, just be yourself in it",
-    "medium": "medium pressure — something is shifting; react to it in your own way",
-    "high": "high pressure — this is a moment that matters; act on what you want",
+    Pressure.LOW: "low pressure — a quiet moment; no need to press anyone, just be yourself in it",
+    Pressure.MEDIUM: "medium pressure — something is shifting; react to it in your own way",
+    Pressure.HIGH: "high pressure — this is a moment that matters; act on what you want",
 }
 
 
@@ -592,20 +498,23 @@ def actor_user(
     cid: str,
     action: PlayerAction,
     recalled: Sequence[EventRecord] | None = None,
+    *,
+    settings: GameSettings = DEFAULT_GAME,
+    nlp: NlpSettings = DEFAULT_NLP,
 ) -> str:
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
-    perceived = perceived_by(action, cid) or "(nothing you could make out)"
+    perceived = K.perceived_by(action, cid) or "(nothing you could make out)"
     state = (
         f"Mood: {rt.mood}\nCurrent intent: {rt.current_intent}\nStance toward {game.player.name}: {rt.stance_toward_player}"
         if rt
         else ""
     )
-    pressure = game.current_beat.pressure if game.current_beat else "medium"
-    if action.ooc_request == "end_chapter":
-        pressure = "low"
+    pressure = game.current_beat.pressure if game.current_beat else Pressure.MEDIUM
+    if action.ooc_request == OOCRequest.END_CHAPTER:
+        pressure = Pressure.LOW
     return (
-        f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid, recalled=recalled)}\n\n"  # append-only: grows at the end
+        f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid, settings, recalled, nlp=nlp)}\n\n"  # append-only: grows at the end
         f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\nWHAT YOU HAVE WITNESSED RECENTLY:\n{transcript(game, viewer=cid)}\n\n"
         f"YOUR CURRENT STATE:\n{state}\n\n"
         + (  # after the stable prefix: this list changes every beat
@@ -617,7 +526,7 @@ def actor_user(
         )
         + f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
         + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
-        + f"THE MOMENT: {MOMENT.get(pressure, MOMENT['medium'])}\n\n"
+        + f"THE MOMENT: {MOMENT[pressure]}\n\n"
         + "What do you do in this beat?"
     )
 
@@ -699,16 +608,16 @@ menus, no questions to the player.
 
 
 OOC_ADJUDICATOR = {
-    "end_chapter": (
+    OOCRequest.END_CHAPTER: (
         "\nTHE PLAYER ASKED (out of character) TO END THE CHAPTER HERE. Let this beat settle into a resting "
         "point consistent with what they did: no new complications, nobody pursues or interrupts the "
         "player, low pressure. Set scene_closed with a scene_summary.\n"
     ),
-    "end_scene": (
+    OOCRequest.END_SCENE: (
         "\nTHE PLAYER ASKED (out of character) TO WRAP UP THIS SCENE. Let this beat bring it to a natural end "
         "and set scene_closed with a scene_summary.\n"
     ),
-    "skip_time": (
+    OOCRequest.SKIP_TIME: (
         "\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
         "(scene_closed + scene_summary) and set scene_update.time (and location, if it changes) to where the "
         "skip lands. Nothing dramatic happens to the player during the skip unless already established.\n"
@@ -740,10 +649,10 @@ def adjudicator_user(
             "id": m.id,
             "title": m.title,
             "completion_condition": m.completion_condition,
-            "status": game.milestone_status.get(m.id, "pending"),
+            "status": game.milestone_status.get(m.id, MilestoneStatus.PENDING),
         }
         for m in game.arc.milestones
-        if game.milestone_status.get(m.id, "pending") in ("pending", "active")
+        if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     ]
     beat = (
         game.current_beat.model_dump(include={"description", "kind", "pressure", "thread_id"})
@@ -751,7 +660,7 @@ def adjudicator_user(
         else None
     )
     finale = ""
-    if game.arc_state == "finale":
+    if game.arc_state == ArcState.FINALE:
         finale = (
             f"\nTHIS IS THE CHAPTER FINALE (steering toward: {game.finale_ending or 'an ending that fits'}). "
             "Close the scene once the central question is resolved one way or another.\n"
@@ -780,52 +689,12 @@ def adjudicator_user(
     )
 
 
-def _words(text: str) -> set[str]:
-    return {w.lower().removesuffix("'s") for w in _WORD.findall(text)}
-
-
-def proposal_evidence(game: GameState, cid: str, proposal: ActorProposal) -> list[EventRecord]:
-    """The earlier player-established events ``cid`` knows that its proposal draws on, best first.
-
-    The adjudicator sees only summaries of earlier scenes; without these it rejected an NPC's correct recall of what
-    the player told it as "never established" (0.3.1 + NLP long games). Lexical: the words the proposal shares with
-    an event, weighted by their rarity among the NPC's known events, so names and coined terms count and "Mira says"
-    does not.
-    """
-    events = [e for e in _known(game, cid)[0] if PLAYER_ID in e.actor_ids and e.source != "seed"]
-    query = _words(
-        " ".join(
-            [
-                proposal.intent,
-                proposal.speech_intent,
-                proposal.key_phrase,
-                proposal.action,
-                *proposal.proposed_events,
-                *(r.fact for r in proposal.reveals),
-            ]
-        )
-    )
-    docs = [_words(e.description) for e in events]
-    df: dict[str, int] = {}
-    for d in docs:
-        for w in d:
-            df[w] = df.get(w, 0) + 1
-    scored = []
-    for e, d in zip(events, docs, strict=True):
-        score = sum(math.log((len(docs) + 1) / df[w]) for w in d & query)
-        if score >= EVIDENCE_MIN_SCORE:
-            scored.append((score, e))
-    scored.sort(key=lambda x: (-x[0], -x[1].turn))
-    floor = scored[0][0] * EVIDENCE_RELATIVE if scored else 0.0
-    return [e for score, e in scored[:EVIDENCE_EVENTS] if score >= floor]
-
-
 def npc_memory(game: GameState, proposals: dict[str, ActorProposal]) -> str:
     """NPC MEMORY for the adjudicator: per proposing NPC, the earlier events its proposal draws on."""
     return "\n".join(
         f"- {name_of(game, cid)} knows [{e.id}] (turn {e.turn}): {e.description}"
         for cid, p in proposals.items()
-        for e in proposal_evidence(game, cid, p)
+        for e in K.proposal_evidence(game, cid, p)
     )
 
 
@@ -916,21 +785,21 @@ scene implies it) is assumed = true, and the beat sheet never shows it.
 - Use ids exactly as listed; '{PLAYER_ID}' is the player."""
 
 PURPOSES = {
-    "opening": (
+    Purpose.OPENING: (
         (
             "Plan the opening beat of the story: establish the opening scene, adapted to the player integration, "
             "following the card's opening for situation and the primary character's entrance."
         ),
         ", inviting the player to act. No option menus, no questions to the player.",
     ),
-    "chapter": (
+    Purpose.CHAPTER: (
         (
             "Plan the opening beat of a new chapter: bridge the time skip, establish the new scene and make the "
             "new tension felt."
         ),
         ", inviting the player to act. No option menus, no questions to the player.",
     ),
-    "epilogue": (
+    Purpose.EPILOGUE: (
         (
             "Plan the epilogue that closes the story: show the consequences of how it ended for the world and for "
             "each important character, in a few moments. Length long."
@@ -940,7 +809,7 @@ PURPOSES = {
 }
 
 
-def narration_plan_system(game: GameState, purpose: str) -> str:
+def narration_plan_system(game: GameState, purpose: Purpose) -> str:
     text, hook = PURPOSES[purpose]
     return system(game, NARRATION_PLAN_SYSTEM.format(purpose=text, hook_rule=hook))
 
@@ -1020,9 +889,9 @@ def chapter_user(game: GameState) -> str:
     ]
     unfinished = [
         m.model_dump(include={"id", "title", "summary", "completion_condition"})
-        | {"status": game.milestone_status.get(m.id, "pending")}
+        | {"status": game.milestone_status.get(m.id, MilestoneStatus.PENDING)}
         for m in game.arc.milestones
-        if game.milestone_status.get(m.id, "pending") in ("pending", "active")
+        if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     ]
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"

@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime
 
 from pydantic import BaseModel
 
@@ -11,6 +12,16 @@ USER_PLACEHOLDER = "{{user}}"
 DECISION_VERBS = (
     r"(decides?|agrees?|chooses?|accepts?|refuses?|falls? in love|feels?|realizes?|wants?)"
 )
+
+
+def slugify(text: str, sep: str = "-") -> str:
+    """``text`` as lowercase ASCII letters and digits, runs of anything else as one ``sep``; may be empty."""
+    return re.sub(r"[^a-z0-9]+", sep, text.lower()).strip(sep)
+
+
+def local_time() -> str:
+    """Now, in local time without an offset: ``2026-11-06T14:25:30`` (what saves record as creation time)."""
+    return f"{datetime.now().astimezone():%Y-%m-%dT%H:%M:%S}"
 
 
 def substitute_player[M: BaseModel](model: M, player_name: str) -> M:

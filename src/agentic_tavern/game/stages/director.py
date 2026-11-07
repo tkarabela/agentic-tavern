@@ -1,0 +1,175 @@
+"""Director: runs only when warranted (``director_reason``) and picks the next beat, who enters, acts or leaves, and
+revises the arc when the player has gone their own way."""
+
+from typing import TYPE_CHECKING
+
+from agentic_tavern.game import prompts as P
+from agentic_tavern.game.enums import (
+    ArcState,
+    BeatStatus,
+    Materiality,
+    MilestoneStatus,
+    OOCRequest,
+    StepKind,
+    StepStatus,
+)
+from agentic_tavern.game.ids import resolve, resolve_one
+from agentic_tavern.game.llm_schemas import DirectorTurn
+from agentic_tavern.game.state import ArcRevision
+from agentic_tavern.game.steps import DirectorStep
+from agentic_tavern.game.transcript import step
+from agentic_tavern.game.world import CLOSING_REQUESTS, add_threads, apply_milestone_updates
+
+if TYPE_CHECKING:
+    from agentic_tavern.game.context import TurnContext
+    from agentic_tavern.game.llm_schemas import PlayerAction
+    from agentic_tavern.game.state import GameState
+
+    from . import Turn
+
+DIRECTOR_PERIOD = 6
+MIN_BEAT_TURNS = 2  # a landed beat brings in the director only after it has had this many turns
+STALL_DIRECTOR_GAP = 2  # min turns since the director last ran before a stall re-triggers it
+DRIFT_DIRECTOR_GAP = 3  # same, for arc drift
+STALL_TURNS = P.STALL_TURNS
+ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
+
+
+def director_reason(game: GameState, action: PlayerAction) -> str:
+    if game.arc_state == ArcState.FINALE and not game.finale_ending:
+        return "arc complete — stage the finale"
+    if game.force_director:
+        return "scene start" + (
+            f" (after the player asked to {game.pending_ooc})" if game.pending_ooc else ""
+        )
+    if action.ooc_request == OOCRequest.STEER:
+        return "player's out-of-character request"
+    if action.leaves_scene or action.materiality == Materiality.SCENE_CHANGE:
+        return "player changes the scene"
+    if game.beat_status == BeatStatus.BLOCKED or (
+        game.beat_status == BeatStatus.LANDED and game.turn - game.beat_turn >= MIN_BEAT_TURNS
+    ):  # beats span turns: a beat that "landed" on its first turn still gets a turn to unfold
+        return f"previous beat {game.beat_status}"
+    if game.turn - game.last_director_turn >= DIRECTOR_PERIOD:
+        return "periodic check"
+    if (
+        game.turn - game.last_advance_turn >= STALL_TURNS
+        and game.turn - game.last_director_turn >= STALL_DIRECTOR_GAP
+    ):
+        return f"story idling ({game.turn - game.last_advance_turn} turns without a consequential change)"
+    if (
+        game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
+        and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
+    ):
+        return f"the player is following their own path ({game.turn - game.last_arc_turn} turns away from the arc) — adapt the arc"
+    return ""
+
+
+def apply_director(
+    game: GameState, d: DirectorTurn
+) -> tuple[set[str], list[str], ArcRevision | None, list[str]]:
+    """Apply a director turn; returns (urgent NPCs, NPCs to leave, the arc revision if any, new thread ids)."""
+    if d.candidates:
+        game.current_beat = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
+        game.beat_history.append(game.current_beat.kind)
+        game.pressure_history.append(game.current_beat.pressure)
+        if (
+            game.current_beat.surprise_id
+            and game.current_beat.surprise_id not in game.used_surprise_ids
+        ):
+            game.used_surprise_ids.append(game.current_beat.surprise_id)
+        game.beat_status = BeatStatus.IN_PROGRESS
+        game.beat_turn = game.turn
+    if d.scene_goal:
+        game.scene.scene_goal = d.scene_goal
+    if game.arc_state == ArcState.FINALE and not game.finale_ending:
+        game.finale_ending = d.finale_ending or (
+            game.current_beat.description if game.current_beat else "the finale"
+        )
+        game.finale_turn = game.turn
+    game.actor_directions = {}
+    for ad in d.actor_directions:
+        cid = resolve_one(game, ad.character_id, allow_player=False)
+        if cid and ad.note:
+            game.actor_directions[cid] = ad.note
+    entering = [
+        c
+        for c in resolve(game, d.enter_character_ids, allow_player=False)
+        if c not in game.scene.present_character_ids
+    ]
+    game.scene.present_character_ids.extend(entering)
+    apply_milestone_updates(game, d.milestone_updates)
+
+    revision = None
+    if d.arc_revision_reason and d.new_milestones:
+        kept = [
+            m
+            for m in game.arc.milestones
+            if game.milestone_status.get(m.id) == MilestoneStatus.REACHED
+        ]
+        replaced = [m.id for m in game.arc.milestones if m not in kept]
+        taken = {m.id for m in kept}
+        for m in d.new_milestones:
+            if not m.id or m.id in taken or m.id in replaced:
+                m.id = f"r{game.turn}-{len(taken) + 1}"
+            taken.add(m.id)
+            game.milestone_status[m.id] = MilestoneStatus.PENDING
+        for mid in replaced:
+            game.milestone_status[mid] = MilestoneStatus.ABANDONED
+        game.arc.milestones = kept + d.new_milestones
+        revision = ArcRevision(
+            turn=game.turn, reason=d.arc_revision_reason, replaced_milestones=replaced
+        )
+        game.arc_revisions.append(revision)
+        if game.arc_state == ArcState.FINALE:  # a revised arc has open milestones again
+            game.arc_state, game.finale_ending = ArcState.ACTIVE, ""
+        game.last_arc_turn = game.turn
+
+    threads = add_threads(game, d.new_threads, prefix=f"p{game.turn}")
+    if threads:
+        game.last_arc_turn = game.turn  # the arc has adapted to the player's path
+
+    game.last_director_turn = game.turn
+    game.force_director = False
+    game.pending_ooc = ""
+    urgent = set(resolve(game, d.urgent_character_ids, allow_player=False)) | set(entering)
+    exits = resolve(game, d.exit_character_ids, allow_player=False)
+    return urgent, exits, revision, threads
+
+
+async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
+    action = turn.action
+    reason = director_reason(game, action)
+    async with step(game, StepKind.DIRECTOR) as st:
+        if action.ooc_request in CLOSING_REQUESTS:
+            st.status = StepStatus.SKIPPED
+            st.summary = f"skipped — the player asked to {CLOSING_REQUESTS[action.ooc_request]}"
+            st.data = DirectorStep(pacing=P.pacing(game)).model_dump()
+        elif not reason:
+            st.status = StepStatus.SKIPPED
+            beat = game.current_beat.description if game.current_beat else "(none)"
+            st.summary = f"skipped — beat still in progress: {beat}"
+            st.data = DirectorStep(pacing=P.pacing(game)).model_dump()
+        else:
+            direction = await ctx.planner.structured(
+                stage="director",
+                label="director turn",
+                system=P.system(game, P.DIRECTOR_SYSTEM),
+                user=P.director_user(game, action, reason),
+                output=DirectorTurn,
+                trace=st.calls,
+                temperature=0.8,
+                require=("candidates",),
+            )
+            turn.urgent, turn.exits, revision, threads = apply_director(game, direction)
+            beat = game.current_beat
+            if beat is None:  # apply_director always sets it
+                raise RuntimeError("director produced no current beat")
+            st.summary = (
+                f"{reason} → {beat.kind}/{beat.pressure}: {beat.description}"
+                + (" · ARC REVISED" if revision else "")
+                + (f" · new threads: {', '.join(threads)}" if threads else "")
+            )
+            st.data = DirectorStep(
+                **direction.model_dump(), reason=reason, pacing=P.pacing(game)
+            ).model_dump()

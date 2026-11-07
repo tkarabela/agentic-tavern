@@ -16,11 +16,12 @@ from agentic_tavern.cards import render_macros
 from agentic_tavern.models import PLAYER_ID
 
 from . import prompts as P
+from .enums import STORY_KINDS, EntryKind, ProseLength, Purpose
+from .ids import resolve_one
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from .models import BeatSheet, GameState
+    from .llm_schemas import BeatSheet
+    from .state import GameState
 
 WRITER_HISTORY_MIN = 3  # the writer always sees at least this many previous turns verbatim ...
 WRITER_HISTORY_CHUNK = (
@@ -28,11 +29,11 @@ WRITER_HISTORY_CHUNK = (
 )
 STORY_SO_FAR_TURNS = 8  # turn summaries shown just before the window
 FIRST_MES_SAMPLE_CHARS = 1500
-MAX_TOKENS = {"short": 300, "medium": 600, "long": 900}
+MAX_TOKENS = {ProseLength.SHORT: 300, ProseLength.MEDIUM: 600, ProseLength.LONG: 900}
 LENGTH_HINT = {
-    "short": "one paragraph",
-    "medium": "two or three paragraphs",
-    "long": "four or five paragraphs",
+    ProseLength.SHORT: "one paragraph",
+    ProseLength.MEDIUM: "two or three paragraphs",
+    ProseLength.LONG: "four or five paragraphs",
 }
 AVOID_LIMIT = 12
 
@@ -68,22 +69,10 @@ def sheet_speakers(game: GameState, sheet: BeatSheet) -> list[str]:
     chars = P.characters(game)
     out = []
     for m in sheet.moments:
-        cid = _resolve(game, m.who)
+        cid = resolve_one(game, m.who, allow_player=False)
         if cid in chars and cid not in out:
             out.append(cid)
     return out
-
-
-def _resolve(game: GameState, raw: str) -> str | None:
-    key = (raw or "").strip().lower()
-    for c in game.base.characters:
-        if key and key in (
-            c.id,
-            c.name.lower(),
-            c.name.lower().split()[0] if c.name.strip() else c.id,
-        ):
-            return c.id
-    return None
 
 
 def _label(game: GameState, raw: str) -> str:
@@ -193,7 +182,7 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
     if sheet.moments:
         lines.append("Then:")
         for m in sheet.moments:
-            cid = _resolve(game, m.who)
+            cid = resolve_one(game, m.who, allow_player=False)
             who = P.name_of(game, cid) if cid else _label(game, m.who)
             bits = [
                 f"{who}{f' ({m.tone})' if m.tone else ''}:"
@@ -213,7 +202,7 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
         lines.append(
             f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"
         )
-    lines.append(f"Length: {LENGTH_HINT.get(sheet.length, LENGTH_HINT['medium'])}.")
+    lines.append(f"Length: {LENGTH_HINT[sheet.length]}.")
     if correction:
         lines.append(f"Important: {correction}")
     return "[Narrator note — follow it, never mention it]\n" + "\n".join(lines)
@@ -235,11 +224,11 @@ def _history(game: GameState, start: int, before_turn: int) -> list[dict]:
 
     pending = ""
     for e in game.transcript:
-        if e.turn < start or e.turn >= before_turn or not e.text or e.kind not in P.STORY_KINDS:
+        if e.turn < start or e.turn >= before_turn or not e.text or e.kind not in STORY_KINDS:
             continue
-        if e.kind == "player":
+        if e.kind == EntryKind.PLAYER:
             pending = strip_ooc(e.text)
-        elif e.kind == "prose":
+        elif e.kind == EntryKind.PROSE:
             user = e.prompt or pending
             if user:
                 add("user", user)
@@ -252,7 +241,7 @@ def _history(game: GameState, start: int, before_turn: int) -> list[dict]:
             add(
                 "assistant",
                 f'{P.name_of(game, e.speaker_id)}: "{e.text.strip(chr(34))}"'
-                if e.kind == "dialogue"
+                if e.kind == EntryKind.DIALOGUE
                 else e.text,
             )
     if pending:  # that turn's prose failed
@@ -261,9 +250,13 @@ def _history(game: GameState, start: int, before_turn: int) -> list[dict]:
 
 
 def writer_messages(
-    game: GameState, player_text: str, sheet: BeatSheet, correction: str = "", purpose: str = "turn"
+    game: GameState,
+    player_text: str,
+    sheet: BeatSheet,
+    correction: str = "",
+    purpose: Purpose = Purpose.TURN,
 ) -> list[dict]:
-    before = game.turn if purpose == "turn" else game.turn + 1
+    before = game.turn if purpose == Purpose.TURN else game.turn + 1
     start = window_start(before)
     story = _story_so_far(game, start)
     system = writer_system(game) + (f"\n\n{story}" if story else "")
@@ -271,10 +264,10 @@ def writer_messages(
     if messages and messages[0]["role"] == "assistant":  # strict chat templates want user first
         messages.insert(0, {"role": "user", "content": "[Begin the story.]"})
     opener = {
-        "turn": player_text or f"[{game.player.name} continues.]",
-        "opening": "[Begin the story.]",
-        "chapter": "[Begin the next chapter.]",
-        "epilogue": "[Write the epilogue: the story ends here.]",
+        Purpose.TURN: player_text or f"[{game.player.name} continues.]",
+        Purpose.OPENING: "[Begin the story.]",
+        Purpose.CHAPTER: "[Begin the next chapter.]",
+        Purpose.EPILOGUE: "[Write the epilogue: the story ends here.]",
     }[purpose]
     final = f"{opener}\n\n{_note(sheet, game, correction)}"
     if messages and messages[-1]["role"] == "user":
@@ -286,198 +279,3 @@ def writer_messages(
 
 def writer_stops(game: GameState) -> tuple[str, ...]:
     return (f"\n{game.player.name}:", "\n[Narrator note", f"\n**{game.player.name}:**")
-
-
-# --- checks ----------------------------------------------------------------------------------
-
-_STRONG_VERBS = (
-    "say",
-    "said",
-    "reply",
-    "replie",
-    "answer",
-    "tell",
-    "told",
-    "ask",
-    "decide",
-    "agree",
-    "choose",
-    "chose",
-    "accept",
-    "refuse",
-    "realize",
-    "nod",
-    "smile",
-    "grin",
-    "laugh",
-    "shrug",
-    "sigh",
-    "kiss",
-    "promise",
-)
-_WEAK_VERBS = (
-    "reach",
-    "step",
-    "grab",
-    "walk",
-    "turn",
-    "lean",
-    "take",
-    "took",
-    "hand",
-    "give",
-    "gave",
-    "follow",
-    "draw",
-    "pull",
-    "want",
-    "feel",
-    "felt",
-)
-
-
-def agency_violations(
-    text: str, player_name: str, player_input: str, *, strong_only: bool = False
-) -> list[str]:
-    """Prose fragments where the player seems to act/speak/decide beyond what they typed."""
-    verbs = "|".join(_STRONG_VERBS if strong_only else _STRONG_VERBS + _WEAK_VERBS)
-    pattern = re.compile(
-        rf"\b(you|{re.escape(player_name)})\s+(?:\w+ly\s+)?((?:{verbs})\w*)", re.IGNORECASE
-    )
-    text = _QUOTES.sub(
-        '"…"', text
-    )  # what NPCs *say* ("you took the job") is not narration acting for the player
-    typed = player_input.lower()
-    hits = []
-    for m in pattern.finditer(text):
-        verb = m.group(2).lower()
-        if verb[:4] not in typed:
-            hits.append(text[max(0, m.start() - 30) : m.end() + 30].strip())
-    return hits
-
-
-_QUOTES = re.compile(r'"[^"\n]{2,}"|“[^”]{2,}”')
-
-
-def quote_issues(text: str, sheet: BeatSheet) -> list[str]:
-    issues = []
-    if text.count('"') % 2 or text.count("“") != text.count("”"):
-        issues.append("unbalanced quotation marks")
-    if any(m.says or m.key_phrase for m in sheet.moments) and not _QUOTES.search(text):
-        issues.append("characters speak in the beat, but the prose has no quoted speech")
-    return issues
-
-
-THIRD_PERSON = "third person"
-ECHO = "repeats the player's input"
-ECHO_WORDS = 8  # a run this long copied from the player's input is pasted, not narrated
-
-
-def _name_parts(name: str) -> list[str]:
-    parts = [name.strip(), *name.split()]
-    return list(dict.fromkeys(p for p in parts if len(p) >= MIN_NAME_PART))
-
-
-def pov_issues(text: str, player_name: str) -> list[str]:
-    """The narration names the player (outside quoted speech): it has slipped into the third person."""
-    narration = _QUOTES.sub('"…"', text)
-    for part in _name_parts(player_name):
-        m = re.search(rf"(?<!\w){re.escape(part)}(?!\w)", narration)
-        if m:
-            context = narration[max(0, m.start() - 30) : m.end() + 30].strip()
-            return [f"{THIRD_PERSON}: the narration calls {player_name} by name: “…{context}…”"]
-    return []
-
-
-def echoes_player(text: str, player_text: str) -> list[str]:
-    """A long run of the player's own input copied into the prose (a rewrite artefact)."""
-    runs = repeated_phrases(text, [player_text], n=ECHO_WORDS, limit=1) if player_text else []
-    return [f"{ECHO}: “{runs[0]}”"] if runs else []
-
-
-_APOSTROPHE = chr(0x2019)  # typographic apostrophe, normalised to '
-_TOKEN = re.compile(r"[\w'-]+")
-_SENTENCE = re.compile(r"(?<=[.!?…:;])\s+|\n+|[\"“”«»]")
-_NOT_NAMES = {"i", "i'm", "i'll", "i've", "i'd", "ok"}
-
-
-def proper_nouns(text: str, exclude: Iterable[str] = ()) -> list[str]:
-    """Capitalised words that are not at the start of a sentence (likely names), minus the ``exclude`` names.
-
-    A one-word name at a sentence start is missed; that is the price of not needing a dictionary.
-    """
-    text = text.replace(_APOSTROPHE, "'")
-    names = " ".join(exclude).replace(_APOSTROPHE, "'")
-    skip = _NOT_NAMES | {w.lower() for w in _TOKEN.findall(names)}
-    found: list[str] = []
-    for sentence in _SENTENCE.split(text):
-        words = _TOKEN.findall(sentence)
-        for w in words[1:]:
-            if w[0].isupper() and w.lower() not in skip and w not in found:
-                found.append(w)
-    return found
-
-
-def _words(text: str) -> list[str]:
-    return re.findall(r"[a-z']+", text.lower())
-
-
-def repeated_phrases(text: str, previous: list[str], n: int = 5, limit: int = 6) -> list[str]:
-    """n-word phrases in ``text`` that already appeared in earlier prose (merged into maximal runs)."""
-    seen = set()
-    for prev in previous:
-        w = _words(prev)
-        seen.update(tuple(w[i : i + n]) for i in range(len(w) - n + 1))
-    words = _words(text)
-    runs, start = [], None
-    for i in range(len(words) - n + 1):
-        hit = tuple(words[i : i + n]) in seen
-        if hit and start is None:
-            start = i
-        if not hit and start is not None:
-            runs.append(" ".join(words[start : i - 1 + n]))
-            start = None
-    if start is not None:
-        runs.append(" ".join(words[start:]))
-    return runs[:limit]
-
-
-MIN_NAME_PART = 3  # shorter name fragments ("al", "de") match too much
-
-
-_NAME_PART = re.compile(r"[^\s()\"“”]+")
-
-
-def _mentioned(name: str, text: str) -> bool:
-    """Any part of the name (first, last, a nickname in parentheses or quotes) appears as a word in the prose.
-
-    A part is split off only at spaces, parentheses and quotes, so "D.Va" counts as a whole; the letter runs inside
-    a part also count on their own ("Jean-Luc" is mentioned by "Jean").
-    """
-    low = text.lower()
-    words = set(_words(low))
-    for raw in _NAME_PART.findall(name.lower()):
-        part = raw.strip(".,;:!?'")
-        if sum(ch.isalnum() for ch in part) >= MIN_NAME_PART and re.search(
-            rf"(?<!\w){re.escape(part)}(?!\w)", low
-        ):
-            return True
-        if any(len(t) >= MIN_NAME_PART and t in words for t in re.findall(r"[a-z']+", part)):
-            return True
-    return False
-
-
-def missing_speakers(game: GameState, text: str, sheet: BeatSheet) -> list[str]:
-    return [
-        P.name_of(game, cid)
-        for cid in sheet_speakers(game, sheet)
-        if not _mentioned(P.name_of(game, cid), text)
-    ]
-
-
-def prose_speakers(game: GameState, text: str, sheet: BeatSheet) -> list[str]:
-    named = [c.id for c in game.base.characters if _mentioned(c.name, text)]
-    planned = sheet_speakers(game, sheet)
-    return [c for c in planned if c in named] + [
-        c for c in named if c not in planned and c in game.scene.present_character_ids
-    ]

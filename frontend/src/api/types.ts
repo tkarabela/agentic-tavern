@@ -1,0 +1,42 @@
+// Short names for the API's schemas (generated into schema.d.ts by `npm run gen:api`).
+import type { components } from "./schema";
+
+type Schemas = components["schemas"];
+
+export type CardSummary = Schemas["CardSummary"];
+export type CardDetail = Schemas["CardDetail"];
+export type CharacterRecord = Schemas["CharacterRecord"];
+export type GameSummary = Schemas["GameSummary"];
+export type Knowledge = Schemas["Knowledge"];
+export type LLMCall = Schemas["LLMCall"];
+export type ModelsStatus = Schemas["ModelsStatus"];
+export type PlayerEntry = Schemas["PlayerEntry"];
+export type PlayerProfile = Schemas["PlayerProfile-Output"];
+export type RoleStatus = Schemas["RoleStatus"];
+export type RunSummary = Schemas["RunSummary"];
+export type SessionState = Schemas["SessionState"];
+export type StageStatus = Schemas["StageStatus"];
+
+// the game view
+export type AcceptedEvent = Schemas["AcceptedEvent"];
+export type BaseView = Schemas["BaseView"];
+export type BeatSheet = Schemas["BeatSheet"];
+export type CarriedItem = Schemas["CarriedItem"];
+export type EntryView = Schemas["EntryView"];
+export type EventRecord = Schemas["EventRecord"];
+export type GameView = Schemas["GameView"];
+export type GameWorld = Schemas["GameWorld"];
+export type ModelInfo = Schemas["ModelInfo"];
+export type ModelsInfo = Schemas["ModelsInfo"];
+export type SceneUpdate = Schemas["SceneUpdate"];
+export type StepView = Schemas["StepView"];
+/** A step's record; `kind` tells which step wrote it. */
+export type StepData = StepView["data"];
+/** The record of the steps of kind `K` (one model may serve several kinds: the narration plans). */
+export type StepOf<K extends StepData["kind"]> = StepData extends infer S
+  ? S extends { kind: infer SK }
+    ? K extends SK
+      ? S
+      : never
+    : never
+  : never;

@@ -9,11 +9,13 @@ import openai
 import pytest
 from pydantic import BaseModel
 
-from agentic_tavern.config import LLMConfig
-from agentic_tavern.llm import LLMClient, LLMConfigError, LLMError, Models
+from agentic_tavern.game.enums import Pressure, ProseLength
+from agentic_tavern.llm.client import LLMClient, LLMConfigError, LLMError, schema_hint
+from agentic_tavern.llm.models import Models
+from agentic_tavern.settings import LLMConfig
 
 if TYPE_CHECKING:
-    from agentic_tavern.models import LLMCall
+    from agentic_tavern.llm.trace import LLMCall
 
 
 class Answer(BaseModel):
@@ -29,7 +31,7 @@ def client_raising(exc: Exception, *, role: str = "planner") -> tuple[LLMClient,
     """An LLMClient whose every request raises ``exc``; the list counts the requests."""
     llm = LLMClient(
         LLMConfig(
-            base_url="http://llm.test/v1", api_key="k", model="m", role=role, source="models.toml"
+            base_url="http://llm.test/v1", api_key="k", model="m", role=role, source="tavern.toml"
         )
     )
     calls: list[int] = []
@@ -67,7 +69,7 @@ def test_configuration_errors_are_not_retried(cls, code, problem):
         )
     assert len(calls) == 1 and len(trace) == 1 and not trace[0].ok
     message = str(err.value)
-    assert problem in message and "models.toml" in message and "http://llm.test/v1" in message
+    assert problem in message and "tavern.toml" in message and "http://llm.test/v1" in message
     with pytest.raises(LLMConfigError):
         asyncio.run(llm.prose(stage="s", label="l", messages=[], trace=[]))
     assert len(calls) == 2
@@ -113,3 +115,104 @@ def test_online_check_reports_ok_and_is_cached():
     assert checks == [1]  # cached
     asyncio.run(models.status(refresh=True))
     assert checks == [1, 1]
+
+
+# --- structured(): what each kind of bad answer makes it ask next ---
+
+
+class Reply(BaseModel):
+    text: str = ""
+    count: int = 0
+
+
+def client_answering(*answers: tuple[str, str]) -> tuple[LLMClient, list[list[dict]]]:
+    """An LLMClient whose requests get ``answers`` in order, as (content, finish_reason); the list holds the messages
+    of each request."""
+    llm, _ = client_raising(RuntimeError("unused"))
+    queue = list(answers)
+    sent: list[list[dict]] = []
+
+    async def create(*, messages: list[dict], **_kw: object) -> SimpleNamespace:
+        sent.append(messages)
+        content, finish = queue.pop(0)
+        message = SimpleNamespace(content=content)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=message, finish_reason=finish)], usage=None
+        )
+
+    llm._client = SimpleNamespace(  # type: ignore[assignment]  # a stub in place of AsyncOpenAI
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return llm, sent
+
+
+def ask(llm: LLMClient, trace: list[LLMCall], require: tuple[str, ...] = ()) -> Reply:
+    return asyncio.run(
+        llm.structured(
+            stage="s",
+            label="l",
+            system="SYS",
+            user="USER",
+            output=Reply,
+            trace=trace,
+            require=require,
+        )
+    )
+
+
+def test_a_fenced_answer_with_chatter_is_parsed():
+    llm, sent = client_answering(('Sure!\n```json\n{"text": "hi", "count": 2}\n```', "stop"))
+    trace: list[LLMCall] = []
+    assert ask(llm, trace) == Reply(text="hi", count=2)
+    assert len(sent) == 1 and trace[0].ok
+    system, user, nudge = sent[0]
+    assert system["role"] == "system" and '"text": "string"' in system["content"]
+    assert user["content"] == "USER" and nudge["content"].startswith("Use exactly the field names")
+
+
+def test_an_invalid_answer_is_shown_back_with_the_error():
+    llm, sent = client_answering(('{"count": "many"}', "stop"), ('{"count": 3}', "stop"))
+    trace: list[LLMCall] = []
+    assert ask(llm, trace).count == 3
+    assert not trace[0].ok and "count" in trace[0].error and trace[1].ok
+    repair = sent[1]
+    assert repair[2] == {"role": "assistant", "content": '{"count": "many"}'}
+    assert repair[3]["content"].startswith("That output failed validation")
+
+
+def test_a_truncated_answer_asks_for_a_shorter_one():
+    llm, sent = client_answering(('{"text": "a very lo', "length"), ('{"text": "short"}', "stop"))
+    trace: list[LLMCall] = []
+    assert ask(llm, trace).text == "short"
+    assert "truncated" in trace[0].error
+    assert (
+        len(sent[1]) == 3 and "too long" in sent[1][2]["content"]
+    )  # the cut answer is not fed back
+
+
+def test_empty_required_fields_are_asked_again_without_the_answer():
+    llm, sent = client_answering(('{"txt": "hi"}', "stop"), ('{"text": "hi"}', "stop"))
+    trace: list[LLMCall] = []
+    assert ask(llm, trace, require=("text",)).text == "hi"
+    assert trace[0].error == "required fields empty: text"
+    assert len(sent[1]) == 3 and "wrong or empty keys" in sent[1][2]["content"]
+
+
+def test_empty_answers_are_retried_until_the_attempts_run_out():
+    llm, sent = client_answering(("", "stop"), ("  ", "stop"), ("", "stop"))
+    trace: list[LLMCall] = []
+    with pytest.raises(LLMError, match="failed after 3 attempts: empty response"):
+        ask(llm, trace)
+    assert len(sent) == 3 and [c.attempt for c in trace] == [1, 2, 3]
+    assert sent[1] == sent[0]  # nothing to repair: the same request again
+
+
+def test_the_planner_sees_an_enum_as_its_values():
+    class Pick(BaseModel):
+        length: ProseLength = ProseLength.MEDIUM
+        pressure: Pressure | None = None
+
+    hint = schema_hint(Pick)
+    assert '"length": "short" | "medium" | "long"' in hint
+    assert '"pressure": "low" | "medium" | "high"' in hint
+    assert Pick.model_validate_json('{"length": "long"}').length == ProseLength.LONG == "long"

@@ -1,0 +1,6943 @@
+{
+  "components": {
+    "schemas": {
+      "Accepted": {
+        "description": "The work was started in the background; poll the game to follow it.",
+        "properties": {
+          "accepted": {
+            "const": true,
+            "default": true,
+            "title": "Accepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "title": "Accepted",
+        "type": "object"
+      },
+      "AcceptedEvent": {
+        "properties": {
+          "actor_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Actor Ids",
+            "type": "array"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "public": {
+            "default": true,
+            "description": "true if everyone present could perceive it",
+            "title": "Public",
+            "type": "boolean"
+          },
+          "witness_ids": {
+            "description": "ids who perceived it first-hand (include 'player' if the player did)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Witness Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "actor_ids",
+          "witness_ids",
+          "public"
+        ],
+        "title": "AcceptedEvent",
+        "type": "object"
+      },
+      "ActionKind": {
+        "description": "What produced a turn (``LastAction``, replayed by a swipe).",
+        "enum": [
+          "turn",
+          "chapter"
+        ],
+        "title": "ActionKind",
+        "type": "string"
+      },
+      "ActorDirection": {
+        "properties": {
+          "character_id": {
+            "default": "",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "Private nudge for this NPC: what they want or will try now. Never a script of their lines.",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "character_id",
+          "note"
+        ],
+        "title": "ActorDirection",
+        "type": "object"
+      },
+      "ActorStep": {
+        "properties": {
+          "action": {
+            "default": "",
+            "description": "What you physically do (may be empty)",
+            "title": "Action",
+            "type": "string"
+          },
+          "inner_thought": {
+            "default": "",
+            "description": "Private thought (never shown to others)",
+            "title": "Inner Thought",
+            "type": "string"
+          },
+          "intent": {
+            "default": "",
+            "description": "What you are trying to achieve right now",
+            "title": "Intent",
+            "type": "string"
+          },
+          "key_phrase": {
+            "default": "",
+            "description": "A short exact phrase that must be said verbatim (a name, a promise, a password), else empty",
+            "title": "Key Phrase",
+            "type": "string"
+          },
+          "kind": {
+            "const": "actor",
+            "default": "actor",
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mood": {
+            "default": "",
+            "description": "One or two words",
+            "title": "Mood",
+            "type": "string"
+          },
+          "perception": {
+            "default": "",
+            "description": "What you noticed this beat",
+            "title": "Perception",
+            "type": "string"
+          },
+          "proposed_events": {
+            "description": "World changes you attempt (the Game Master decides outcomes)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed Events",
+            "type": "array"
+          },
+          "reveals": {
+            "description": "Private facts/secrets you deliberately disclose in this beat, and to whom",
+            "items": {
+              "$ref": "#/components/schemas/Reveal"
+            },
+            "title": "Reveals",
+            "type": "array"
+          },
+          "speech_intent": {
+            "default": "",
+            "description": "What you want to say aloud, as a plain gist - a writer will voice it in your style (empty if silent)",
+            "title": "Speech Intent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "perception",
+          "inner_thought",
+          "intent",
+          "speech_intent",
+          "key_phrase",
+          "action",
+          "proposed_events",
+          "reveals",
+          "mood",
+          "kind",
+          "memory"
+        ],
+        "title": "ActorStep",
+        "type": "object"
+      },
+      "AdjudicatorStep": {
+        "properties": {
+          "accepted_events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AcceptedEvent"
+            },
+            "title": "Accepted Events",
+            "type": "array"
+          },
+          "beat_sheet": {
+            "$ref": "#/components/schemas/BeatSheet"
+          },
+          "beat_status": {
+            "$ref": "#/components/schemas/BeatStatus",
+            "default": "in_progress",
+            "description": "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress"
+          },
+          "kind": {
+            "const": "adjudicator",
+            "default": "adjudicator",
+            "title": "Kind",
+            "type": "string"
+          },
+          "milestone_updates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MilestoneUpdate"
+            },
+            "title": "Milestone Updates",
+            "type": "array"
+          },
+          "npc_updates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NPCUpdate"
+            },
+            "title": "Npc Updates",
+            "type": "array"
+          },
+          "objects_added": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Objects Added",
+            "type": "array"
+          },
+          "objects_removed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Objects Removed",
+            "type": "array"
+          },
+          "rejected": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Rejection"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "scene_closed": {
+            "default": false,
+            "description": "true if this beat ends the scene (location/time jump or scene goal resolved)",
+            "title": "Scene Closed",
+            "type": "boolean"
+          },
+          "scene_summary": {
+            "default": "",
+            "description": "If scene_closed: 2-4 sentence factual summary of the scene",
+            "title": "Scene Summary",
+            "type": "string"
+          },
+          "scene_update": {
+            "$ref": "#/components/schemas/SceneUpdate"
+          },
+          "story_moved": {
+            "default": true,
+            "description": "true if something consequential changed this turn - a relationship, a plan, information, a location, a possession - whether or not it concerns the planned arc; false if the turn only repeated or idled",
+            "title": "Story Moved",
+            "type": "boolean"
+          },
+          "story_moved_recorded": {
+            "default": true,
+            "title": "Story Moved Recorded",
+            "type": "boolean"
+          },
+          "thread_updates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ThreadUpdate"
+            },
+            "title": "Thread Updates",
+            "type": "array"
+          },
+          "turn_summary": {
+            "default": "",
+            "description": "1-2 factual sentences: what happened this turn (for the story log)",
+            "title": "Turn Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted_events",
+          "rejected",
+          "scene_update",
+          "thread_updates",
+          "milestone_updates",
+          "npc_updates",
+          "beat_status",
+          "scene_closed",
+          "scene_summary",
+          "turn_summary",
+          "story_moved",
+          "beat_sheet",
+          "kind",
+          "story_moved_recorded",
+          "objects_added",
+          "objects_removed"
+        ],
+        "title": "AdjudicatorStep",
+        "type": "object"
+      },
+      "ArcPlannerStep": {
+        "properties": {
+          "arc": {
+            "$ref": "#/components/schemas/DirectorArc"
+          },
+          "carried_over": {
+            "description": "Unfinished milestones/threads of the ended chapter that the new arc picks up (title + how)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Carried Over",
+            "type": "array"
+          },
+          "dropped": {
+            "description": "Unfinished milestones of the ended chapter that no longer matter (title + why)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped",
+            "type": "array"
+          },
+          "kind": {
+            "const": "arc_planner",
+            "default": "arc_planner",
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_threads": {
+            "description": "1-3 new threads seeded by the ending (ids must not reuse existing ones)",
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "title": "New Threads",
+            "type": "array"
+          },
+          "previous_summary": {
+            "default": "",
+            "description": "3-5 sentence summary of the chapter that just ended",
+            "title": "Previous Summary",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/SceneSnapshot"
+          },
+          "time_skip": {
+            "default": "",
+            "description": "How much time passes before the new chapter (may be 'none')",
+            "title": "Time Skip",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "Title of the new chapter",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "previous_summary",
+          "carried_over",
+          "dropped",
+          "time_skip",
+          "scene",
+          "new_threads",
+          "arc",
+          "kind"
+        ],
+        "title": "ArcPlannerStep",
+        "type": "object"
+      },
+      "ArcRevision": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "replaced_milestones": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Replaced Milestones",
+            "type": "array"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "reason",
+          "replaced_milestones"
+        ],
+        "title": "ArcRevision",
+        "type": "object"
+      },
+      "ArcState": {
+        "enum": [
+          "active",
+          "finale",
+          "awaiting_choice",
+          "ended"
+        ],
+        "title": "ArcState",
+        "type": "string"
+      },
+      "BaseView": {
+        "description": "The parts of the ingested session the game view shows.",
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "card_name": {
+            "title": "Card Name",
+            "type": "string"
+          },
+          "characters": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CharacterRecord"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "player_integration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerIntegration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "threads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "title": "Threads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_id",
+          "card_name",
+          "analysis",
+          "characters",
+          "player_integration",
+          "threads"
+        ],
+        "title": "BaseView",
+        "type": "object"
+      },
+      "BeatCandidate": {
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "What should happen in the world next (not prose, not player actions)",
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BeatKind",
+            "default": "advance"
+          },
+          "pressure": {
+            "$ref": "#/components/schemas/Pressure",
+            "default": "medium",
+            "description": "high = forces the player to choose or act right now (a dilemma, a threat, an ultimatum); medium = something shifts and invites a response; low = texture, character, relationship, room to breathe or explore"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "scores": {
+            "$ref": "#/components/schemas/BeatScores"
+          },
+          "surprise_id": {
+            "default": "",
+            "description": "planned surprise id if this realises one, else empty",
+            "title": "Surprise Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "default": "",
+            "description": "thread it acts on",
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "kind",
+          "pressure",
+          "thread_id",
+          "surprise_id",
+          "scores",
+          "rationale"
+        ],
+        "title": "BeatCandidate",
+        "type": "object"
+      },
+      "BeatKind": {
+        "enum": [
+          "advance",
+          "complicate",
+          "surprise",
+          "breather"
+        ],
+        "title": "BeatKind",
+        "type": "string"
+      },
+      "BeatScores": {
+        "properties": {
+          "npc_motive": {
+            "default": 0,
+            "description": "0-3: driven by an NPC's own goals",
+            "title": "Npc Motive",
+            "type": "integer"
+          },
+          "payoff": {
+            "default": 0,
+            "description": "0-3: pays off or advances an established thread",
+            "title": "Payoff",
+            "type": "integer"
+          },
+          "plausibility": {
+            "default": 0,
+            "description": "0-3: follows from established facts",
+            "title": "Plausibility",
+            "type": "integer"
+          },
+          "player_fit": {
+            "default": 0,
+            "description": "0-3: builds on what the player is doing and cares about right now",
+            "title": "Player Fit",
+            "type": "integer"
+          },
+          "reversibility": {
+            "default": 0,
+            "description": "0-3: leaves room to recover / change course",
+            "title": "Reversibility",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "payoff",
+          "plausibility",
+          "npc_motive",
+          "reversibility",
+          "player_fit"
+        ],
+        "title": "BeatScores",
+        "type": "object"
+      },
+      "BeatSheet": {
+        "properties": {
+          "closing_hook": {
+            "default": "",
+            "description": "The final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'). Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap.",
+            "title": "Closing Hook",
+            "type": "string"
+          },
+          "length": {
+            "$ref": "#/components/schemas/ProseLength",
+            "default": "medium",
+            "description": "short = 1 paragraph, medium = 2-3, long = 4-5"
+          },
+          "may_state": {
+            "description": "Facts the prose may state openly now (things the player perceives or learns)",
+            "items": {
+              "type": "string"
+            },
+            "title": "May State",
+            "type": "array"
+          },
+          "moments": {
+            "description": "What happens in this beat, in order",
+            "items": {
+              "$ref": "#/components/schemas/Moment"
+            },
+            "title": "Moments",
+            "type": "array"
+          },
+          "outcome": {
+            "default": "",
+            "description": "How the player's attempts turn out, as observable facts. Never the player's feelings, words or new actions.",
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "moments",
+          "may_state",
+          "closing_hook",
+          "length"
+        ],
+        "title": "BeatSheet",
+        "type": "object"
+      },
+      "BeatStatus": {
+        "enum": [
+          "in_progress",
+          "landed",
+          "blocked"
+        ],
+        "title": "BeatStatus",
+        "type": "string"
+      },
+      "CandidateRecord": {
+        "description": "A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded).",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BeatKind",
+            "default": "advance"
+          },
+          "pressure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pressure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Scores",
+            "type": "object"
+          },
+          "surprise_id": {
+            "default": "",
+            "title": "Surprise Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "default": "",
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "kind",
+          "pressure",
+          "thread_id",
+          "surprise_id",
+          "scores",
+          "rationale"
+        ],
+        "title": "CandidateRecord",
+        "type": "object"
+      },
+      "CardAnalysis": {
+        "properties": {
+          "canon_facts": {
+            "description": "Concrete, story-relevant facts the card establishes (places, events, factions, items)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Canon Facts",
+            "type": "array"
+          },
+          "card_kind": {
+            "$ref": "#/components/schemas/CardKind",
+            "default": "single_character",
+            "description": "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person"
+          },
+          "cast": {
+            "description": "Every named character the card defines or mentions (do NOT include {{user}})",
+            "items": {
+              "$ref": "#/components/schemas/CastEntry"
+            },
+            "title": "Cast",
+            "type": "array"
+          },
+          "content_notes": {
+            "description": "Mature themes or sensitive content present in the card that the director should handle deliberately",
+            "items": {
+              "type": "string"
+            },
+            "title": "Content Notes",
+            "type": "array"
+          },
+          "implied_player_role": {
+            "default": "",
+            "description": "What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.",
+            "title": "Implied Player Role",
+            "type": "string"
+          },
+          "opening_situation": {
+            "default": "",
+            "description": "The situation established by the card's first message / scenario, in neutral summary form",
+            "title": "Opening Situation",
+            "type": "string"
+          },
+          "setting": {
+            "$ref": "#/components/schemas/Setting"
+          },
+          "style_directives": {
+            "description": "Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Style Directives",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_kind",
+          "setting",
+          "cast",
+          "canon_facts",
+          "style_directives",
+          "opening_situation",
+          "implied_player_role",
+          "content_notes"
+        ],
+        "title": "CardAnalysis",
+        "type": "object"
+      },
+      "CardDetail": {
+        "properties": {
+          "alternate_greetings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternate Greetings",
+            "type": "array"
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "char_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Char Counts",
+            "type": "object"
+          },
+          "character_book": {
+            "items": {
+              "$ref": "#/components/schemas/LoreEntry"
+            },
+            "title": "Character Book",
+            "type": "array"
+          },
+          "creator": {
+            "default": "",
+            "title": "Creator",
+            "type": "string"
+          },
+          "creator_notes": {
+            "default": "",
+            "title": "Creator Notes",
+            "type": "string"
+          },
+          "depth_prompt": {
+            "default": "",
+            "title": "Depth Prompt",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "first_mes": {
+            "default": "",
+            "title": "First Mes",
+            "type": "string"
+          },
+          "mes_example": {
+            "default": "",
+            "title": "Mes Example",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "personality": {
+            "default": "",
+            "title": "Personality",
+            "type": "string"
+          },
+          "post_history_instructions": {
+            "default": "",
+            "title": "Post History Instructions",
+            "type": "string"
+          },
+          "scenario": {
+            "default": "",
+            "title": "Scenario",
+            "type": "string"
+          },
+          "source_file": {
+            "title": "Source File",
+            "type": "string"
+          },
+          "spec": {
+            "title": "Spec",
+            "type": "string"
+          },
+          "system_prompt": {
+            "default": "",
+            "title": "System Prompt",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_id",
+          "source_file",
+          "spec",
+          "name",
+          "description",
+          "personality",
+          "scenario",
+          "first_mes",
+          "alternate_greetings",
+          "mes_example",
+          "system_prompt",
+          "post_history_instructions",
+          "creator_notes",
+          "creator",
+          "tags",
+          "character_book",
+          "depth_prompt",
+          "char_counts"
+        ],
+        "title": "CardDetail",
+        "type": "object"
+      },
+      "CardKind": {
+        "enum": [
+          "single_character",
+          "multi_character",
+          "scenario_narrator"
+        ],
+        "title": "CardKind",
+        "type": "string"
+      },
+      "CardList": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CardSummary"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "object"
+          }
+        },
+        "required": [
+          "cards",
+          "errors"
+        ],
+        "title": "CardList",
+        "type": "object"
+      },
+      "CardSummary": {
+        "properties": {
+          "avatar": {
+            "title": "Avatar",
+            "type": "boolean"
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "greetings": {
+            "title": "Greetings",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_file": {
+            "title": "Source File",
+            "type": "string"
+          },
+          "spec": {
+            "title": "Spec",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "total_chars": {
+            "title": "Total Chars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "card_id",
+          "name",
+          "source_file",
+          "spec",
+          "tags",
+          "total_chars",
+          "avatar",
+          "greetings"
+        ],
+        "title": "CardSummary",
+        "type": "object"
+      },
+      "CarriedItem": {
+        "description": "Something the player carries; NPCs only see the items that are not concealed.",
+        "properties": {
+          "assumed": {
+            "default": false,
+            "description": "Openings only: true if the player never said they carry it (the card or the scene merely implies it); only the player can confirm or deny an assumed item",
+            "title": "Assumed",
+            "type": "boolean"
+          },
+          "concealed": {
+            "default": false,
+            "description": "true if it is hidden on the player (tucked in a boot, under a coat) so others cannot see it",
+            "title": "Concealed",
+            "type": "boolean"
+          },
+          "name": {
+            "default": "",
+            "description": "The item, with its state (e.g. 'a folded chart, water-stained')",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "concealed",
+          "assumed"
+        ],
+        "title": "CarriedItem",
+        "type": "object"
+      },
+      "CastEntry": {
+        "properties": {
+          "name": {
+            "default": "",
+            "description": "Character name as used in the card",
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/CastRole",
+            "default": "mentioned",
+            "description": "primary = a character this card is meant to portray; secondary = NPC with real characterization in the card (own personality/description) or who is present in the opening scene; mentioned = name-only / listed as an associate"
+          },
+          "summary": {
+            "default": "",
+            "description": "One-sentence summary",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "summary"
+        ],
+        "title": "CastEntry",
+        "type": "object"
+      },
+      "CastRole": {
+        "enum": [
+          "primary",
+          "secondary",
+          "mentioned"
+        ],
+        "title": "CastRole",
+        "type": "string"
+      },
+      "Chapter": {
+        "properties": {
+          "arc": {
+            "$ref": "#/components/schemas/DirectorArc"
+          },
+          "ending": {
+            "default": "",
+            "title": "Ending",
+            "type": "string"
+          },
+          "milestone_status": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MilestoneStatus"
+            },
+            "default": {},
+            "title": "Milestone Status",
+            "type": "object"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "summary",
+          "ending",
+          "arc",
+          "milestone_status"
+        ],
+        "title": "Chapter",
+        "type": "object"
+      },
+      "ChapterChoice": {
+        "enum": [
+          "end",
+          "continue"
+        ],
+        "title": "ChapterChoice",
+        "type": "string"
+      },
+      "ChapterRequest": {
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/ChapterChoice"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "ChapterRequest",
+        "type": "object"
+      },
+      "CharacterRecord": {
+        "properties": {
+          "appearance": {
+            "default": "",
+            "title": "Appearance",
+            "type": "string"
+          },
+          "backstory": {
+            "default": "",
+            "description": "Concise backstory (what shaped them)",
+            "title": "Backstory",
+            "type": "string"
+          },
+          "beliefs_about_player": {
+            "items": {
+              "$ref": "#/components/schemas/Knowledge"
+            },
+            "title": "Beliefs About Player",
+            "type": "array"
+          },
+          "boundaries": {
+            "description": "Things this character would never do / behavioural constraints for faithful portrayal",
+            "items": {
+              "type": "string"
+            },
+            "title": "Boundaries",
+            "type": "array"
+          },
+          "fears": {
+            "description": "Fears, wounds, vulnerabilities",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fears",
+            "type": "array"
+          },
+          "goals": {
+            "$ref": "#/components/schemas/Goals"
+          },
+          "history_with_player": {
+            "default": "",
+            "title": "History With Player",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "knowledge": {
+            "description": "What this character knows about the world/plot. provenance=card if stated, inferred otherwise",
+            "items": {
+              "$ref": "#/components/schemas/Knowledge"
+            },
+            "title": "Knowledge",
+            "type": "array"
+          },
+          "knowledge_limits": {
+            "description": "Important things this character does NOT know or is wrong about",
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Limits",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "relationships": {
+            "description": "Relationships to other named characters",
+            "items": {
+              "$ref": "#/components/schemas/Relationship"
+            },
+            "title": "Relationships",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/CastRole",
+            "default": "secondary"
+          },
+          "secrets": {
+            "description": "Things they hide from others (including from {{user}})",
+            "items": {
+              "type": "string"
+            },
+            "title": "Secrets",
+            "type": "array"
+          },
+          "source_card_id": {
+            "title": "Source Card Id",
+            "type": "string"
+          },
+          "stance_toward_player": {
+            "default": "",
+            "title": "Stance Toward Player",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "description": "2-sentence summary of who they are",
+            "title": "Summary",
+            "type": "string"
+          },
+          "traits": {
+            "description": "Core personality traits",
+            "items": {
+              "type": "string"
+            },
+            "title": "Traits",
+            "type": "array"
+          },
+          "voice": {
+            "$ref": "#/components/schemas/Voice"
+          }
+        },
+        "required": [
+          "name",
+          "summary",
+          "appearance",
+          "traits",
+          "voice",
+          "backstory",
+          "goals",
+          "fears",
+          "secrets",
+          "knowledge",
+          "knowledge_limits",
+          "relationships",
+          "boundaries",
+          "id",
+          "source_card_id",
+          "role",
+          "stance_toward_player",
+          "history_with_player",
+          "beliefs_about_player"
+        ],
+        "title": "CharacterRecord",
+        "type": "object"
+      },
+      "CommitStep": {
+        "description": "What a turn changed, as readable lines.",
+        "properties": {
+          "arc": {
+            "default": "",
+            "title": "Arc",
+            "type": "string"
+          },
+          "beat": {
+            "default": "",
+            "title": "Beat",
+            "type": "string"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "kind": {
+            "const": "commit",
+            "default": "commit",
+            "title": "Kind",
+            "type": "string"
+          },
+          "milestones": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
+          "nlp_names": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Nlp Names",
+            "type": "object"
+          },
+          "planned_exits": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Planned Exits",
+            "type": "array"
+          },
+          "reveals": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reveals",
+            "type": "array"
+          },
+          "scene": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Scene",
+            "type": "array"
+          },
+          "scene_closed": {
+            "default": "",
+            "title": "Scene Closed",
+            "type": "string"
+          },
+          "threads": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Threads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "events",
+          "reveals",
+          "scene",
+          "threads",
+          "milestones",
+          "planned_exits",
+          "beat",
+          "scene_closed",
+          "arc",
+          "nlp_names"
+        ],
+        "title": "CommitStep",
+        "type": "object"
+      },
+      "ContinuityIssue": {
+        "properties": {
+          "fix": {
+            "default": "",
+            "description": "A concrete instruction for the writer to fix it",
+            "title": "Fix",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IssueKind",
+            "default": "other"
+          },
+          "problem": {
+            "default": "",
+            "description": "What is wrong, in one sentence",
+            "title": "Problem",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "description": "A short exact quote from the prose where the problem is",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "quote",
+          "problem",
+          "fix"
+        ],
+        "title": "ContinuityIssue",
+        "type": "object"
+      },
+      "ContinuityStep": {
+        "properties": {
+          "checks": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "final": {
+            "default": false,
+            "title": "Final",
+            "type": "boolean"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContinuityIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "kind": {
+            "const": "continuity",
+            "default": "continuity",
+            "title": "Kind",
+            "type": "string"
+          },
+          "llm": {
+            "default": true,
+            "title": "Llm",
+            "type": "boolean"
+          },
+          "nlp": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Nlp",
+            "type": "object"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "rewrite": {
+            "default": false,
+            "title": "Rewrite",
+            "type": "boolean"
+          },
+          "rewrite_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewMode"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Rewrite On"
+          },
+          "suspects": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Suspects",
+            "type": "array"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict",
+            "default": "ok"
+          }
+        },
+        "required": [
+          "kind",
+          "verdict",
+          "issues",
+          "checks",
+          "suspects",
+          "rewrite",
+          "notes",
+          "final",
+          "rewrite_on",
+          "llm",
+          "nlp"
+        ],
+        "title": "ContinuityStep",
+        "type": "object"
+      },
+      "DirectorArc": {
+        "properties": {
+          "central_question": {
+            "default": "",
+            "description": "The central dramatic question of the story",
+            "title": "Central Question",
+            "type": "string"
+          },
+          "milestones": {
+            "description": "4-6 possible milestones, roughly ordered, none requiring a specific player decision",
+            "items": {
+              "$ref": "#/components/schemas/Milestone"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
+          "open_questions": {
+            "description": "Unresolved mysteries the story can pay off",
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "pacing_notes": {
+            "default": "",
+            "title": "Pacing Notes",
+            "type": "string"
+          },
+          "possible_endings": {
+            "description": "2-4 divergent endings - none is the 'correct' one",
+            "items": {
+              "$ref": "#/components/schemas/Ending"
+            },
+            "title": "Possible Endings",
+            "type": "array"
+          },
+          "premise": {
+            "default": "",
+            "title": "Premise",
+            "type": "string"
+          },
+          "replan_triggers": {
+            "description": "Player actions/world changes that should force the arc to be replanned",
+            "items": {
+              "type": "string"
+            },
+            "title": "Replan Triggers",
+            "type": "array"
+          },
+          "surprises": {
+            "description": "2-4 causally grounded surprise candidates",
+            "items": {
+              "$ref": "#/components/schemas/Surprise"
+            },
+            "title": "Surprises",
+            "type": "array"
+          },
+          "themes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Themes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "premise",
+          "themes",
+          "central_question",
+          "open_questions",
+          "milestones",
+          "surprises",
+          "possible_endings",
+          "replan_triggers",
+          "pacing_notes"
+        ],
+        "title": "DirectorArc",
+        "type": "object"
+      },
+      "DirectorStep": {
+        "description": "A director call (``DirectorTurn`` and why it ran); when it was skipped only ``pacing`` is filled.",
+        "properties": {
+          "actor_directions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ActorDirection"
+            },
+            "title": "Actor Directions",
+            "type": "array"
+          },
+          "arc_revision_reason": {
+            "default": "",
+            "title": "Arc Revision Reason",
+            "type": "string"
+          },
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CandidateRecord"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "chosen_index": {
+            "default": 0,
+            "title": "Chosen Index",
+            "type": "integer"
+          },
+          "enter_character_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Enter Character Ids",
+            "type": "array"
+          },
+          "exit_character_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Character Ids",
+            "type": "array"
+          },
+          "finale_ending": {
+            "default": "",
+            "title": "Finale Ending",
+            "type": "string"
+          },
+          "kind": {
+            "const": "director",
+            "default": "director",
+            "title": "Kind",
+            "type": "string"
+          },
+          "milestone_updates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MilestoneUpdate"
+            },
+            "title": "Milestone Updates",
+            "type": "array"
+          },
+          "new_milestones": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Milestone"
+            },
+            "title": "New Milestones",
+            "type": "array"
+          },
+          "new_threads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "title": "New Threads",
+            "type": "array"
+          },
+          "pacing": {
+            "default": "",
+            "title": "Pacing",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "scene_goal": {
+            "default": "",
+            "title": "Scene Goal",
+            "type": "string"
+          },
+          "urgent_character_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Urgent Character Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "reason",
+          "pacing",
+          "candidates",
+          "chosen_index",
+          "scene_goal",
+          "actor_directions",
+          "enter_character_ids",
+          "exit_character_ids",
+          "urgent_character_ids",
+          "milestone_updates",
+          "arc_revision_reason",
+          "new_milestones",
+          "new_threads",
+          "finale_ending"
+        ],
+        "title": "DirectorStep",
+        "type": "object"
+      },
+      "EmptyStep": {
+        "description": "A step that recorded nothing (yet): still running, failed, or one with nothing to show.",
+        "properties": {
+          "kind": {
+            "const": "empty",
+            "default": "empty",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "EmptyStep",
+        "type": "object"
+      },
+      "Ending": {
+        "properties": {
+          "conditions": {
+            "default": "",
+            "description": "What player choices / world states would lead here",
+            "title": "Conditions",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "conditions"
+        ],
+        "title": "Ending",
+        "type": "object"
+      },
+      "EntryView": {
+        "description": "One transcript entry. 0.1.0's narration and dialogue entries come as prose.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "player",
+              "prose",
+              "chapter",
+              "system",
+              "step"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "speaker_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Speaker Ids",
+            "type": "array"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "streaming": {
+            "title": "Streaming",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "turn",
+          "kind",
+          "text",
+          "speaker_ids",
+          "streaming",
+          "step"
+        ],
+        "title": "EntryView",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "EventOrigin": {
+        "description": "Where a seed event comes from.",
+        "enum": [
+          "card",
+          "derived"
+        ],
+        "title": "EventOrigin",
+        "type": "string"
+      },
+      "EventRecord": {
+        "properties": {
+          "actor_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Actor Ids",
+            "type": "array"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "title": "Location",
+            "type": "string"
+          },
+          "public": {
+            "default": true,
+            "title": "Public",
+            "type": "boolean"
+          },
+          "scene": {
+            "default": 0,
+            "title": "Scene",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EventSource",
+            "default": "gm"
+          },
+          "turn": {
+            "default": 0,
+            "title": "Turn",
+            "type": "integer"
+          },
+          "witness_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Witness Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "turn",
+          "scene",
+          "location",
+          "actor_ids",
+          "description",
+          "witness_ids",
+          "public",
+          "source"
+        ],
+        "title": "EventRecord",
+        "type": "object"
+      },
+      "EventSource": {
+        "description": "Who put an event in the ledger.",
+        "enum": [
+          "seed",
+          "player",
+          "npc",
+          "gm",
+          "reveal"
+        ],
+        "title": "EventSource",
+        "type": "string"
+      },
+      "FactSource": {
+        "description": "Where a character's knowledge comes from.",
+        "enum": [
+          "card",
+          "inferred"
+        ],
+        "title": "FactSource",
+        "type": "string"
+      },
+      "Feasibility": {
+        "enum": [
+          "ok",
+          "questionable",
+          "impossible"
+        ],
+        "title": "Feasibility",
+        "type": "string"
+      },
+      "ForkRequest": {
+        "properties": {
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
+          }
+        },
+        "title": "ForkRequest",
+        "type": "object"
+      },
+      "ForkResult": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_id",
+          "turn"
+        ],
+        "title": "ForkResult",
+        "type": "object"
+      },
+      "GameCreated": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id"
+        ],
+        "title": "GameCreated",
+        "type": "object"
+      },
+      "GameSummary": {
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "player_name": {
+            "title": "Player Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "game_id",
+          "title",
+          "card_id",
+          "player_name",
+          "turn",
+          "created_at",
+          "updated"
+        ],
+        "title": "GameSummary",
+        "type": "object"
+      },
+      "GameView": {
+        "description": "A game as it changed since ``since``: the entries changed since then (all of them when ``full``).\n\n``GET /api/games/{id}`` returns one; ``GET /api/games/{id}/events`` streams one per change.",
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaseView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "busy": {
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "current_step": {
+            "title": "Current Step",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryView"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "full": {
+            "title": "Full",
+            "type": "boolean"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "models": {
+            "$ref": "#/components/schemas/ModelsInfo"
+          },
+          "opening_missing": {
+            "title": "Opening Missing",
+            "type": "boolean"
+          },
+          "player_portrait": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Portrait"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "world": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GameWorld"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "game_id",
+          "epoch",
+          "seq",
+          "busy",
+          "current_step",
+          "full",
+          "opening_missing",
+          "entries",
+          "models",
+          "world",
+          "base",
+          "player_portrait"
+        ],
+        "title": "GameView",
+        "type": "object"
+      },
+      "GameWorld": {
+        "description": "Everything about a game except its ingested base and its transcript: what clients see as its world.",
+        "properties": {
+          "actor_directions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Actor Directions",
+            "type": "object"
+          },
+          "arc": {
+            "$ref": "#/components/schemas/DirectorArc"
+          },
+          "arc_revisions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArcRevision"
+            },
+            "title": "Arc Revisions",
+            "type": "array"
+          },
+          "arc_state": {
+            "$ref": "#/components/schemas/ArcState",
+            "default": "active"
+          },
+          "avoid_phrases": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Avoid Phrases",
+            "type": "array"
+          },
+          "beat_history": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BeatKind"
+            },
+            "title": "Beat History",
+            "type": "array"
+          },
+          "beat_status": {
+            "$ref": "#/components/schemas/BeatStatus",
+            "default": "in_progress"
+          },
+          "beat_turn": {
+            "default": 0,
+            "title": "Beat Turn",
+            "type": "integer"
+          },
+          "busy": {
+            "default": false,
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "card_first_mes": {
+            "default": "",
+            "title": "Card First Mes",
+            "type": "string"
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "chapter": {
+            "default": 1,
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "chapter_first_beat": {
+            "default": 0,
+            "title": "Chapter First Beat",
+            "type": "integer"
+          },
+          "chapter_first_scene": {
+            "default": 0,
+            "title": "Chapter First Scene",
+            "type": "integer"
+          },
+          "chapter_title": {
+            "default": "",
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "chapters": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Chapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_beat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BeatCandidate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current_step": {
+            "default": "",
+            "title": "Current Step",
+            "type": "string"
+          },
+          "epoch": {
+            "default": 0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "finale_ending": {
+            "default": "",
+            "title": "Finale Ending",
+            "type": "string"
+          },
+          "finale_turn": {
+            "default": 0,
+            "title": "Finale Turn",
+            "type": "integer"
+          },
+          "force_director": {
+            "default": true,
+            "title": "Force Director",
+            "type": "boolean"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "greeting": {
+            "default": 0,
+            "title": "Greeting",
+            "type": "integer"
+          },
+          "inventory": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CarriedItem"
+            },
+            "title": "Inventory",
+            "type": "array"
+          },
+          "knowledge": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Knowledge",
+            "type": "object"
+          },
+          "last_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_advance_turn": {
+            "default": 0,
+            "title": "Last Advance Turn",
+            "type": "integer"
+          },
+          "last_arc_turn": {
+            "default": 0,
+            "title": "Last Arc Turn",
+            "type": "integer"
+          },
+          "last_director_turn": {
+            "default": -100,
+            "title": "Last Director Turn",
+            "type": "integer"
+          },
+          "last_milestone_turn": {
+            "default": 0,
+            "title": "Last Milestone Turn",
+            "type": "integer"
+          },
+          "ledger": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EventRecord"
+            },
+            "title": "Ledger",
+            "type": "array"
+          },
+          "milestone_status": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MilestoneStatus"
+            },
+            "default": {},
+            "title": "Milestone Status",
+            "type": "object"
+          },
+          "npc_state": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NPCRuntime"
+            },
+            "default": {},
+            "title": "Npc State",
+            "type": "object"
+          },
+          "ooc_notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ooc Notes",
+            "type": "array"
+          },
+          "pending_ooc": {
+            "default": "",
+            "title": "Pending Ooc",
+            "type": "string"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "pressure_history": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Pressure"
+            },
+            "title": "Pressure History",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/SceneSnapshot"
+          },
+          "scene_index": {
+            "default": 0,
+            "title": "Scene Index",
+            "type": "integer"
+          },
+          "scene_start_turn": {
+            "default": 0,
+            "title": "Scene Start Turn",
+            "type": "integer"
+          },
+          "scene_summaries": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Scene Summaries",
+            "type": "array"
+          },
+          "seq": {
+            "default": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "swipe_count": {
+            "default": 1,
+            "title": "Swipe Count",
+            "type": "integer"
+          },
+          "swipe_index": {
+            "default": 0,
+            "title": "Swipe Index",
+            "type": "integer"
+          },
+          "thread_status": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ThreadStatus"
+            },
+            "default": {},
+            "title": "Thread Status",
+            "type": "object"
+          },
+          "threads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "turn": {
+            "default": 0,
+            "title": "Turn",
+            "type": "integer"
+          },
+          "turn_summaries": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Turn Summaries",
+            "type": "object"
+          },
+          "used_surprise_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Used Surprise Ids",
+            "type": "array"
+          },
+          "version": {
+            "default": "0.4.0",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "title",
+          "created_at",
+          "card_id",
+          "run_id",
+          "player",
+          "card_first_mes",
+          "greeting",
+          "epoch",
+          "turn",
+          "seq",
+          "scene",
+          "scene_index",
+          "scene_summaries",
+          "thread_status",
+          "milestone_status",
+          "arc",
+          "arc_revisions",
+          "current_beat",
+          "actor_directions",
+          "ledger",
+          "knowledge",
+          "npc_state",
+          "force_director",
+          "last_director_turn",
+          "last_milestone_turn",
+          "version",
+          "threads",
+          "turn_summaries",
+          "scene_start_turn",
+          "last_advance_turn",
+          "beat_status",
+          "beat_history",
+          "used_surprise_ids",
+          "avoid_phrases",
+          "chapter",
+          "chapter_title",
+          "chapters",
+          "arc_state",
+          "finale_ending",
+          "finale_turn",
+          "chapter_first_scene",
+          "pressure_history",
+          "last_arc_turn",
+          "ooc_notes",
+          "pending_ooc",
+          "inventory",
+          "last_action",
+          "swipe_index",
+          "swipe_count",
+          "busy",
+          "current_step",
+          "beat_turn",
+          "chapter_first_beat"
+        ],
+        "title": "GameWorld",
+        "type": "object"
+      },
+      "Goals": {
+        "properties": {
+          "immediate": {
+            "description": "What they want right now / in the opening scene",
+            "items": {
+              "type": "string"
+            },
+            "title": "Immediate",
+            "type": "array"
+          },
+          "long_term": {
+            "description": "Deeper ambitions or needs",
+            "items": {
+              "type": "string"
+            },
+            "title": "Long Term",
+            "type": "array"
+          }
+        },
+        "required": [
+          "immediate",
+          "long_term"
+        ],
+        "title": "Goals",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "IngestRequest": {
+        "properties": {
+          "card_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Ids"
+          },
+          "force_refresh": {
+            "default": false,
+            "title": "Force Refresh",
+            "type": "boolean"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerProfile-Input"
+          },
+          "player_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Slug"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "player"
+        ],
+        "title": "IngestRequest",
+        "type": "object"
+      },
+      "IngestStage": {
+        "description": "The ingestion pipeline's stages, in order (``analyze`` and ``characters`` are cached per card).",
+        "enum": [
+          "parse",
+          "analyze",
+          "characters",
+          "player",
+          "director",
+          "validate"
+        ],
+        "title": "IngestStage",
+        "type": "string"
+      },
+      "IngestStarted": {
+        "properties": {
+          "added_to_run": {
+            "title": "Added To Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "run_id",
+          "added_to_run"
+        ],
+        "title": "IngestStarted",
+        "type": "object"
+      },
+      "IngestStatus": {
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "cached",
+          "error",
+          "skipped"
+        ],
+        "title": "IngestStatus",
+        "type": "string"
+      },
+      "InterpreterStep": {
+        "properties": {
+          "addressed_character_ids": {
+            "description": "ids of characters the player speaks to directly",
+            "items": {
+              "type": "string"
+            },
+            "title": "Addressed Character Ids",
+            "type": "array"
+          },
+          "bluffs": {
+            "description": "Claims the player makes in their spoken words about their own character (what they carry, who they are, their past) that contradict what the player has established: the player profile, what they stated or did earlier, or what this input establishes outside their spoken words (an action, a hidden action, a thought, an OOC note). What the narrator or NPCs said about the player, and unconfirmed items, establish nothing. Each as 'claims ... — the truth: ...'. Empty if none.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Bluffs",
+            "type": "array"
+          },
+          "kind": {
+            "const": "interpreter",
+            "default": "interpreter",
+            "title": "Kind",
+            "type": "string"
+          },
+          "leaves_scene": {
+            "default": false,
+            "title": "Leaves Scene",
+            "type": "boolean"
+          },
+          "materiality": {
+            "$ref": "#/components/schemas/Materiality",
+            "default": "minor",
+            "description": "minor = small talk / small gesture; material = changes relationships, plans, resources or a thread; scene_change = leaves, travels or skips time"
+          },
+          "observable_by_npcs": {
+            "default": "",
+            "description": "What EVERY present character can perceive: speech said aloud verbatim + visible actions; exclude whispers, hidden actions and thoughts",
+            "title": "Observable By Npcs",
+            "type": "string"
+          },
+          "ooc_note": {
+            "default": "",
+            "description": "Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty",
+            "title": "Ooc Note",
+            "type": "string"
+          },
+          "ooc_request": {
+            "$ref": "#/components/schemas/OOCRequest",
+            "default": "none",
+            "description": "What the OOC remark asks for: end_chapter = finish the chapter/arc here; end_scene = wrap up this scene; skip_time = jump ahead in time; steer = any other wish about the story; none = no OOC remark"
+          },
+          "physical_actions": {
+            "description": "Actions the player attempts, as stated",
+            "items": {
+              "type": "string"
+            },
+            "title": "Physical Actions",
+            "type": "array"
+          },
+          "private_speech": {
+            "default": "",
+            "description": "Words the player whispers, writes or shows privately to someone, verbatim (only private_to_ids perceive them; others at most see that something was whispered, in observable_by_npcs). Empty if none.",
+            "title": "Private Speech",
+            "type": "string"
+          },
+          "private_to_ids": {
+            "description": "ids of the characters who perceive private_speech",
+            "items": {
+              "type": "string"
+            },
+            "title": "Private To Ids",
+            "type": "array"
+          },
+          "proposed_events": {
+            "description": "World changes the player attempts, each judged for feasibility",
+            "items": {
+              "$ref": "#/components/schemas/ProposedEvent"
+            },
+            "title": "Proposed Events",
+            "type": "array"
+          },
+          "speech": {
+            "default": "",
+            "description": "What the player says aloud for everyone present, verbatim (empty if nothing; whispers go to private_speech)",
+            "title": "Speech",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "description": "One-sentence neutral summary of what the player does/says",
+            "title": "Summary",
+            "type": "string"
+          },
+          "target_ids": {
+            "description": "ids of characters the player's actions are aimed at",
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "summary",
+          "speech",
+          "physical_actions",
+          "observable_by_npcs",
+          "private_speech",
+          "private_to_ids",
+          "addressed_character_ids",
+          "target_ids",
+          "proposed_events",
+          "bluffs",
+          "materiality",
+          "leaves_scene",
+          "ooc_note",
+          "ooc_request",
+          "kind"
+        ],
+        "title": "InterpreterStep",
+        "type": "object"
+      },
+      "IssueKind": {
+        "description": "A continuity problem the editor found in the prose.",
+        "enum": [
+          "invented_fact",
+          "contradiction",
+          "player_agency",
+          "secret_leak",
+          "missing_moment",
+          "wrong_speaker",
+          "pov_leak",
+          "other"
+        ],
+        "title": "IssueKind",
+        "type": "string"
+      },
+      "JobStatus": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/SessionState"
+            },
+            "title": "States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_id",
+          "run_id",
+          "done",
+          "error",
+          "states"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "Knowledge": {
+        "properties": {
+          "fact": {
+            "default": "",
+            "title": "Fact",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/FactSource",
+            "default": "card"
+          }
+        },
+        "required": [
+          "fact",
+          "provenance"
+        ],
+        "title": "Knowledge",
+        "type": "object"
+      },
+      "LLMCall": {
+        "properties": {
+          "attempt": {
+            "default": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "cached": {
+            "default": false,
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "context_warning": {
+            "default": "",
+            "title": "Context Warning",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "first_token_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Token S"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "latency_s": {
+            "default": 0.0,
+            "title": "Latency S",
+            "type": "number"
+          },
+          "messages": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "mode": {
+            "default": "",
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "ok": {
+            "default": false,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Params",
+            "type": "object"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "raw_response": {
+            "default": "",
+            "title": "Raw Response",
+            "type": "string"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          },
+          "role": {
+            "default": "",
+            "title": "Role",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "attempt",
+          "model",
+          "role",
+          "mode",
+          "messages",
+          "raw_response",
+          "first_token_s",
+          "ok",
+          "error",
+          "latency_s",
+          "prompt_tokens",
+          "completion_tokens",
+          "cached_tokens",
+          "params",
+          "reasoning_tokens",
+          "cached",
+          "context_warning"
+        ],
+        "title": "LLMCall",
+        "type": "object"
+      },
+      "LastAction": {
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterChoice"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Choice"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActionKind",
+            "default": "turn"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "choice"
+        ],
+        "title": "LastAction",
+        "type": "object"
+      },
+      "LoreEntry": {
+        "properties": {
+          "constant": {
+            "default": false,
+            "title": "Constant",
+            "type": "boolean"
+          },
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "content",
+          "name",
+          "enabled",
+          "constant"
+        ],
+        "title": "LoreEntry",
+        "type": "object"
+      },
+      "Materiality": {
+        "enum": [
+          "minor",
+          "material",
+          "scene_change"
+        ],
+        "title": "Materiality",
+        "type": "string"
+      },
+      "MemoryTrace": {
+        "description": "[nlp] memory: the older events recalled for an actor.",
+        "properties": {
+          "candidates": {
+            "default": 0,
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "ms": {
+            "default": 0,
+            "title": "Ms",
+            "type": "number"
+          },
+          "recalled": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Recalled",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recalled",
+          "candidates",
+          "ms"
+        ],
+        "title": "MemoryTrace",
+        "type": "object"
+      },
+      "Milestone": {
+        "properties": {
+          "completion_condition": {
+            "default": "",
+            "description": "Observable condition that marks it reached",
+            "title": "Completion Condition",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "description": "short id, e.g. 'm1'",
+            "title": "Id",
+            "type": "string"
+          },
+          "involved_character_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Involved Character Ids",
+            "type": "array"
+          },
+          "preconditions": {
+            "description": "State that must hold before this milestone can happen",
+            "items": {
+              "type": "string"
+            },
+            "title": "Preconditions",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "thread_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Thread Ids",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "preconditions",
+          "completion_condition",
+          "involved_character_ids",
+          "thread_ids"
+        ],
+        "title": "Milestone",
+        "type": "object"
+      },
+      "MilestoneStatus": {
+        "enum": [
+          "pending",
+          "active",
+          "reached",
+          "abandoned"
+        ],
+        "title": "MilestoneStatus",
+        "type": "string"
+      },
+      "MilestoneUpdate": {
+        "properties": {
+          "milestone_id": {
+            "default": "",
+            "title": "Milestone Id",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MilestoneStatus",
+            "default": "active"
+          }
+        },
+        "required": [
+          "milestone_id",
+          "status",
+          "note"
+        ],
+        "title": "MilestoneUpdate",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "description": "One role's model as shown in the GUI (``LLMClient.describe``).",
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "context_low": {
+            "title": "Context Low",
+            "type": "boolean"
+          },
+          "context_source": {
+            "title": "Context Source",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "recommended_context": {
+            "title": "Recommended Context",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "source",
+          "context",
+          "context_source",
+          "context_low",
+          "recommended_context"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "ModelsInfo": {
+        "properties": {
+          "planner": {
+            "$ref": "#/components/schemas/ModelInfo"
+          },
+          "single_model": {
+            "title": "Single Model",
+            "type": "boolean"
+          },
+          "writer": {
+            "$ref": "#/components/schemas/ModelInfo"
+          }
+        },
+        "required": [
+          "planner",
+          "writer",
+          "single_model"
+        ],
+        "title": "ModelsInfo",
+        "type": "object"
+      },
+      "ModelsStatus": {
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/ModelsInfo"
+          },
+          "roles": {
+            "$ref": "#/components/schemas/RolesStatus"
+          }
+        },
+        "required": [
+          "roles",
+          "models"
+        ],
+        "title": "ModelsStatus",
+        "type": "object"
+      },
+      "Moment": {
+        "properties": {
+          "does": {
+            "default": "",
+            "description": "What visibly happens or what they do - observable only",
+            "title": "Does",
+            "type": "string"
+          },
+          "key_phrase": {
+            "default": "",
+            "description": "Exact short phrase that must appear verbatim, else empty",
+            "title": "Key Phrase",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "description": "Gist of what they say, in plain words (the writer voices it); empty if silent",
+            "title": "Says",
+            "type": "string"
+          },
+          "tone": {
+            "default": "",
+            "description": "How it comes across (one or two words)",
+            "title": "Tone",
+            "type": "string"
+          },
+          "who": {
+            "default": "",
+            "description": "character id; for someone outside the cast a short label ('the archivist'); empty for the world / environment",
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "does",
+          "says",
+          "key_phrase",
+          "tone"
+        ],
+        "title": "Moment",
+        "type": "object"
+      },
+      "NPCRuntime": {
+        "properties": {
+          "current_intent": {
+            "default": "",
+            "title": "Current Intent",
+            "type": "string"
+          },
+          "last_spoke_turn": {
+            "default": -1,
+            "title": "Last Spoke Turn",
+            "type": "integer"
+          },
+          "mood": {
+            "default": "",
+            "title": "Mood",
+            "type": "string"
+          },
+          "stance_toward_player": {
+            "default": "",
+            "title": "Stance Toward Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mood",
+          "current_intent",
+          "stance_toward_player",
+          "last_spoke_turn"
+        ],
+        "title": "NPCRuntime",
+        "type": "object"
+      },
+      "NPCUpdate": {
+        "properties": {
+          "character_id": {
+            "default": "",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "mood": {
+            "default": "",
+            "title": "Mood",
+            "type": "string"
+          },
+          "stance_toward_player": {
+            "default": "",
+            "title": "Stance Toward Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "character_id",
+          "mood",
+          "stance_toward_player"
+        ],
+        "title": "NPCUpdate",
+        "type": "object"
+      },
+      "NPCView": {
+        "properties": {
+          "beliefs": {
+            "description": "What this character knows or believes about the player. Only what they could plausibly know.",
+            "items": {
+              "$ref": "#/components/schemas/Knowledge"
+            },
+            "title": "Beliefs",
+            "type": "array"
+          },
+          "character_id": {
+            "default": "",
+            "description": "id of the character (from the provided list)",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "history_with_player": {
+            "default": "",
+            "description": "Shared history, if any ('strangers' is valid)",
+            "title": "History With Player",
+            "type": "string"
+          },
+          "stance": {
+            "default": "",
+            "description": "Initial attitude toward the player at story start",
+            "title": "Stance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "character_id",
+          "history_with_player",
+          "stance",
+          "beliefs"
+        ],
+        "title": "NPCView",
+        "type": "object"
+      },
+      "NarrationStep": {
+        "description": "The plan for a passage without a player turn: the opening, a chapter's opening, the epilogue.",
+        "properties": {
+          "beat_sheet": {
+            "$ref": "#/components/schemas/BeatSheet"
+          },
+          "kind": {
+            "default": "opening",
+            "enum": [
+              "opening",
+              "chapter_opening",
+              "epilogue"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "npc_updates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NPCUpdate"
+            },
+            "title": "Npc Updates",
+            "type": "array"
+          },
+          "player_carries": {
+            "description": "Openings only: what the player has on them (assumed = true for what only the card or scene implies)",
+            "items": {
+              "$ref": "#/components/schemas/CarriedItem"
+            },
+            "title": "Player Carries",
+            "type": "array"
+          },
+          "scene_objects": {
+            "description": "Openings only: the notable things in this place now, with their state (not what the player carries)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scene Objects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "beat_sheet",
+          "npc_updates",
+          "scene_objects",
+          "player_carries",
+          "kind"
+        ],
+        "title": "NarrationStep",
+        "type": "object"
+      },
+      "NewGame": {
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "greeting": {
+            "default": 0,
+            "title": "Greeting",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "card_id"
+        ],
+        "title": "NewGame",
+        "type": "object"
+      },
+      "OOCRequest": {
+        "description": "What a player's out-of-character remark asks for.",
+        "enum": [
+          "none",
+          "end_chapter",
+          "end_scene",
+          "skip_time",
+          "steer"
+        ],
+        "title": "OOCRequest",
+        "type": "string"
+      },
+      "OnlineStatus": {
+        "enum": [
+          "ok",
+          "auth_error",
+          "unreachable",
+          "error"
+        ],
+        "title": "OnlineStatus",
+        "type": "string"
+      },
+      "PlayerDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "PlayerDeleted",
+        "type": "object"
+      },
+      "PlayerEntry": {
+        "properties": {
+          "portrait": {
+            "title": "Portrait",
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slug",
+          "profile",
+          "updated",
+          "portrait"
+        ],
+        "title": "PlayerEntry",
+        "type": "object"
+      },
+      "PlayerIntegration": {
+        "properties": {
+          "adapted_background": {
+            "default": "",
+            "description": "The player's background translated into this setting's terms",
+            "title": "Adapted Background",
+            "type": "string"
+          },
+          "friction_points": {
+            "description": "Where the player profile clashes with the setting or card, and how it was reconciled",
+            "items": {
+              "type": "string"
+            },
+            "title": "Friction Points",
+            "type": "array"
+          },
+          "hooks": {
+            "description": "Opportunities the world offers the player, phrased as situations - never as decisions the player makes",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hooks",
+            "type": "array"
+          },
+          "in_world_role": {
+            "default": "",
+            "description": "Who the player is in this setting",
+            "title": "In World Role",
+            "type": "string"
+          },
+          "npc_views": {
+            "description": "One entry per character",
+            "items": {
+              "$ref": "#/components/schemas/NPCView"
+            },
+            "title": "Npc Views",
+            "type": "array"
+          },
+          "reason_present": {
+            "default": "",
+            "description": "Why the player is in the opening situation",
+            "title": "Reason Present",
+            "type": "string"
+          },
+          "undecided_player_intent": {
+            "description": "Things about the player's intentions that must stay undecided until the player acts",
+            "items": {
+              "type": "string"
+            },
+            "title": "Undecided Player Intent",
+            "type": "array"
+          }
+        },
+        "required": [
+          "in_world_role",
+          "adapted_background",
+          "reason_present",
+          "npc_views",
+          "hooks",
+          "friction_points",
+          "undecided_player_intent"
+        ],
+        "title": "PlayerIntegration",
+        "type": "object"
+      },
+      "PlayerProfile-Input": {
+        "properties": {
+          "appearance": {
+            "default": "",
+            "title": "Appearance",
+            "type": "string"
+          },
+          "background": {
+            "default": "",
+            "title": "Background",
+            "type": "string"
+          },
+          "content_boundaries": {
+            "default": "",
+            "title": "Content Boundaries",
+            "type": "string"
+          },
+          "motivations": {
+            "default": "",
+            "title": "Motivations",
+            "type": "string"
+          },
+          "name": {
+            "default": "Traveler",
+            "title": "Name",
+            "type": "string"
+          },
+          "personality": {
+            "default": "",
+            "title": "Personality",
+            "type": "string"
+          },
+          "pronouns": {
+            "default": "they/them",
+            "title": "Pronouns",
+            "type": "string"
+          },
+          "tone_preferences": {
+            "default": "",
+            "title": "Tone Preferences",
+            "type": "string"
+          }
+        },
+        "title": "PlayerProfile",
+        "type": "object"
+      },
+      "PlayerProfile-Output": {
+        "properties": {
+          "appearance": {
+            "default": "",
+            "title": "Appearance",
+            "type": "string"
+          },
+          "background": {
+            "default": "",
+            "title": "Background",
+            "type": "string"
+          },
+          "content_boundaries": {
+            "default": "",
+            "title": "Content Boundaries",
+            "type": "string"
+          },
+          "motivations": {
+            "default": "",
+            "title": "Motivations",
+            "type": "string"
+          },
+          "name": {
+            "default": "Traveler",
+            "title": "Name",
+            "type": "string"
+          },
+          "personality": {
+            "default": "",
+            "title": "Personality",
+            "type": "string"
+          },
+          "pronouns": {
+            "default": "they/them",
+            "title": "Pronouns",
+            "type": "string"
+          },
+          "tone_preferences": {
+            "default": "",
+            "title": "Tone Preferences",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pronouns",
+          "appearance",
+          "background",
+          "personality",
+          "motivations",
+          "tone_preferences",
+          "content_boundaries"
+        ],
+        "title": "PlayerProfile",
+        "type": "object"
+      },
+      "PlayerSaved": {
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "title": "PlayerSaved",
+        "type": "object"
+      },
+      "PortraitSaved": {
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "title": "PortraitSaved",
+        "type": "object"
+      },
+      "Pressure": {
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "Pressure",
+        "type": "string"
+      },
+      "ProposedEvent": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "feasibility": {
+            "$ref": "#/components/schemas/Feasibility",
+            "default": "ok"
+          },
+          "reason": {
+            "default": "",
+            "description": "Why it is questionable/impossible given the scene and world rules (empty if ok)",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "feasibility",
+          "reason"
+        ],
+        "title": "ProposedEvent",
+        "type": "object"
+      },
+      "ProseLength": {
+        "enum": [
+          "short",
+          "medium",
+          "long"
+        ],
+        "title": "ProseLength",
+        "type": "string"
+      },
+      "Purpose": {
+        "description": "What a passage of prose is for.",
+        "enum": [
+          "turn",
+          "opening",
+          "chapter",
+          "epilogue"
+        ],
+        "title": "Purpose",
+        "type": "string"
+      },
+      "RawStep": {
+        "description": "A record that fits no model (a save older than its reader expects): shown as JSON.",
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Data",
+            "type": "object"
+          },
+          "kind": {
+            "const": "raw",
+            "default": "raw",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "data"
+        ],
+        "title": "RawStep",
+        "type": "object"
+      },
+      "Rejection": {
+        "properties": {
+          "proposal": {
+            "default": "",
+            "title": "Proposal",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "description": "'player' or a character id",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "proposal",
+          "reason"
+        ],
+        "title": "Rejection",
+        "type": "object"
+      },
+      "Relationship": {
+        "properties": {
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "stance": {
+            "default": "",
+            "description": "How this character feels about them",
+            "title": "Stance",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "description": "Name of the other character (not {{user}})",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "stance",
+          "notes"
+        ],
+        "title": "Relationship",
+        "type": "object"
+      },
+      "RerollAccepted": {
+        "properties": {
+          "accepted": {
+            "const": true,
+            "default": true,
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "variant": {
+            "title": "Variant",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "variant"
+        ],
+        "title": "RerollAccepted",
+        "type": "object"
+      },
+      "Reveal": {
+        "properties": {
+          "fact": {
+            "default": "",
+            "title": "Fact",
+            "type": "string"
+          },
+          "recipient_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipient Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fact",
+          "recipient_ids"
+        ],
+        "title": "Reveal",
+        "type": "object"
+      },
+      "ReviewMode": {
+        "description": "When a continuity review may ask for a rewrite, in the order the reviews run.",
+        "enum": [
+          "any",
+          "editor",
+          "none"
+        ],
+        "title": "ReviewMode",
+        "type": "string"
+      },
+      "RoleStatus": {
+        "description": "Result of an online check (``LLMClient.check_status``).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OnlineStatus"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "RoleStatus",
+        "type": "object"
+      },
+      "RolesStatus": {
+        "properties": {
+          "planner": {
+            "$ref": "#/components/schemas/RoleStatus"
+          },
+          "writer": {
+            "$ref": "#/components/schemas/RoleStatus"
+          }
+        },
+        "required": [
+          "planner",
+          "writer"
+        ],
+        "title": "RolesStatus",
+        "type": "object"
+      },
+      "RunDetail": {
+        "properties": {
+          "player": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/SessionState"
+            },
+            "title": "States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "player",
+          "states"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunSummary": {
+        "properties": {
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "player_name": {
+            "title": "Player Name",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "player_name",
+          "player",
+          "cards"
+        ],
+        "title": "RunSummary",
+        "type": "object"
+      },
+      "SceneSnapshot": {
+        "properties": {
+          "active_thread_ids": {
+            "description": "thread ids live in this scene",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Thread Ids",
+            "type": "array"
+          },
+          "atmosphere": {
+            "default": "",
+            "title": "Atmosphere",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "title": "Location",
+            "type": "string"
+          },
+          "notable_objects": {
+            "description": "Objects that matter or could matter",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notable Objects",
+            "type": "array"
+          },
+          "present_character_ids": {
+            "description": "character ids present at the opening (may include 'player')",
+            "items": {
+              "type": "string"
+            },
+            "title": "Present Character Ids",
+            "type": "array"
+          },
+          "scene_goal": {
+            "default": "",
+            "description": "What the opening scene is trying to establish dramatically (not what the player does)",
+            "title": "Scene Goal",
+            "type": "string"
+          },
+          "time": {
+            "default": "",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "time",
+          "atmosphere",
+          "present_character_ids",
+          "notable_objects",
+          "active_thread_ids",
+          "scene_goal"
+        ],
+        "title": "SceneSnapshot",
+        "type": "object"
+      },
+      "SceneUpdate": {
+        "properties": {
+          "add_present_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Add Present Ids",
+            "type": "array"
+          },
+          "atmosphere": {
+            "default": "",
+            "description": "new atmosphere, only if it changed",
+            "title": "Atmosphere",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "description": "new location, only if it changed",
+            "title": "Location",
+            "type": "string"
+          },
+          "objects": {
+            "description": "Only if the notable objects in this place changed: the complete new list of what is here now, with its state (e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Objects",
+            "type": "array"
+          },
+          "player_gains": {
+            "description": "Things the player now carries on them (took, was given, bought), or the new version of a carried item whose state or visibility changed (the old one goes to player_loses)",
+            "items": {
+              "$ref": "#/components/schemas/CarriedItem"
+            },
+            "title": "Player Gains",
+            "type": "array"
+          },
+          "player_loses": {
+            "description": "Things the player no longer carries (gave away, dropped, used up)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Player Loses",
+            "type": "array"
+          },
+          "remove_present_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Remove Present Ids",
+            "type": "array"
+          },
+          "time": {
+            "default": "",
+            "description": "new time, only if it changed meaningfully",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "time",
+          "atmosphere",
+          "add_present_ids",
+          "remove_present_ids",
+          "objects",
+          "player_gains",
+          "player_loses"
+        ],
+        "title": "SceneUpdate",
+        "type": "object"
+      },
+      "ScheduleScore": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Parts",
+            "type": "object"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "score",
+          "parts"
+        ],
+        "title": "ScheduleScore",
+        "type": "object"
+      },
+      "SchedulerStep": {
+        "properties": {
+          "kind": {
+            "const": "scheduler",
+            "default": "scheduler",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_actors": {
+            "default": 0,
+            "title": "Max Actors",
+            "type": "integer"
+          },
+          "picked": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Picked",
+            "type": "array"
+          },
+          "scores": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ScheduleScore"
+            },
+            "title": "Scores",
+            "type": "array"
+          },
+          "threshold": {
+            "default": 0,
+            "title": "Threshold",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "scores",
+          "picked",
+          "threshold",
+          "max_actors"
+        ],
+        "title": "SchedulerStep",
+        "type": "object"
+      },
+      "SeedEvent": {
+        "properties": {
+          "actor_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Actor Ids",
+            "type": "array"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "title": "Id",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/EventOrigin",
+            "default": "card"
+          },
+          "when": {
+            "default": "",
+            "description": "'backstory', 'opening', or a relative time",
+            "title": "When",
+            "type": "string"
+          },
+          "where": {
+            "default": "",
+            "title": "Where",
+            "type": "string"
+          },
+          "witness_ids": {
+            "description": "characters who know about this event first-hand",
+            "items": {
+              "type": "string"
+            },
+            "title": "Witness Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "when",
+          "where",
+          "actor_ids",
+          "description",
+          "witness_ids",
+          "provenance"
+        ],
+        "title": "SeedEvent",
+        "type": "object"
+      },
+      "SeedStep": {
+        "properties": {
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EventRecord"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "kind": {
+            "const": "seed",
+            "default": "seed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "knowledge": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Knowledge",
+            "type": "object"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelsInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "npc_state": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NPCRuntime"
+            },
+            "default": {},
+            "title": "Npc State",
+            "type": "object"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/SceneSnapshot"
+          }
+        },
+        "required": [
+          "kind",
+          "events",
+          "knowledge",
+          "scene",
+          "npc_state",
+          "models"
+        ],
+        "title": "SeedStep",
+        "type": "object"
+      },
+      "SessionState": {
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "arc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectorArc"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "card_name": {
+            "title": "Card Name",
+            "type": "string"
+          },
+          "characters": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CharacterRecord"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SeedEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "greeting": {
+            "default": 0,
+            "title": "Greeting",
+            "type": "integer"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "player_integration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerIntegration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "default": "",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "scene": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_file": {
+            "title": "Source File",
+            "type": "string"
+          },
+          "stages": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StageStatus"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/IngestStage"
+            },
+            "title": "Stages",
+            "type": "object"
+          },
+          "threads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "trace": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LLMCall"
+            },
+            "title": "Trace",
+            "type": "array"
+          },
+          "validation_warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Validation Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_id",
+          "card_name",
+          "source_file",
+          "run_id",
+          "player",
+          "greeting",
+          "stages",
+          "analysis",
+          "characters",
+          "player_integration",
+          "threads",
+          "scene",
+          "arc",
+          "events",
+          "validation_warnings",
+          "trace",
+          "error"
+        ],
+        "title": "SessionState",
+        "type": "object"
+      },
+      "Setting": {
+        "properties": {
+          "era": {
+            "default": "",
+            "description": "Era / technology level / time period",
+            "title": "Era",
+            "type": "string"
+          },
+          "genre": {
+            "default": "",
+            "description": "Genre(s)",
+            "title": "Genre",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "Name of the world/setting, e.g. 'Night City' or 'Forgotten Realms - Amn'",
+            "title": "Name",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "description": "3-5 sentence summary of the world as it matters to this story",
+            "title": "Summary",
+            "type": "string"
+          },
+          "tone": {
+            "default": "",
+            "description": "Dominant tone of the fiction",
+            "title": "Tone",
+            "type": "string"
+          },
+          "world_rules": {
+            "description": "Hard constraints of the world (magic, tech, politics, physics) that the story must respect",
+            "items": {
+              "type": "string"
+            },
+            "title": "World Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "genre",
+          "era",
+          "tone",
+          "summary",
+          "world_rules"
+        ],
+        "title": "Setting",
+        "type": "object"
+      },
+      "StageStatus": {
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IngestStatus",
+            "default": "pending"
+          }
+        },
+        "required": [
+          "status",
+          "detail",
+          "seconds"
+        ],
+        "title": "StageStatus",
+        "type": "object"
+      },
+      "StepStatus": {
+        "enum": [
+          "running",
+          "done",
+          "skipped",
+          "error"
+        ],
+        "title": "StepStatus",
+        "type": "string"
+      },
+      "StepView": {
+        "description": "A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.\n\nThe calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``.",
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "data": {
+            "discriminator": {
+              "mapping": {
+                "actor": "#/components/schemas/ActorStep",
+                "adjudicator": "#/components/schemas/AdjudicatorStep",
+                "arc_planner": "#/components/schemas/ArcPlannerStep",
+                "chapter_opening": "#/components/schemas/NarrationStep",
+                "commit": "#/components/schemas/CommitStep",
+                "continuity": "#/components/schemas/ContinuityStep",
+                "director": "#/components/schemas/DirectorStep",
+                "empty": "#/components/schemas/EmptyStep",
+                "epilogue": "#/components/schemas/NarrationStep",
+                "interpreter": "#/components/schemas/InterpreterStep",
+                "opening": "#/components/schemas/NarrationStep",
+                "raw": "#/components/schemas/RawStep",
+                "scheduler": "#/components/schemas/SchedulerStep",
+                "seed": "#/components/schemas/SeedStep",
+                "validate": "#/components/schemas/ValidateStep",
+                "writer": "#/components/schemas/WriterStep"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeedStep"
+              },
+              {
+                "$ref": "#/components/schemas/NarrationStep"
+              },
+              {
+                "$ref": "#/components/schemas/ArcPlannerStep"
+              },
+              {
+                "$ref": "#/components/schemas/InterpreterStep"
+              },
+              {
+                "$ref": "#/components/schemas/DirectorStep"
+              },
+              {
+                "$ref": "#/components/schemas/SchedulerStep"
+              },
+              {
+                "$ref": "#/components/schemas/ActorStep"
+              },
+              {
+                "$ref": "#/components/schemas/AdjudicatorStep"
+              },
+              {
+                "$ref": "#/components/schemas/CommitStep"
+              },
+              {
+                "$ref": "#/components/schemas/WriterStep"
+              },
+              {
+                "$ref": "#/components/schemas/ContinuityStep"
+              },
+              {
+                "$ref": "#/components/schemas/ValidateStep"
+              },
+              {
+                "$ref": "#/components/schemas/EmptyStep"
+              },
+              {
+                "$ref": "#/components/schemas/RawStep"
+              }
+            ],
+            "title": "Data"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StepStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "status",
+          "summary",
+          "seconds",
+          "data",
+          "call_count"
+        ],
+        "title": "StepView",
+        "type": "object"
+      },
+      "Surprise": {
+        "properties": {
+          "affected_thread_id": {
+            "default": "",
+            "description": "thread id this alters",
+            "title": "Affected Thread Id",
+            "type": "string"
+          },
+          "cause_foreshadowing": {
+            "default": "",
+            "description": "Existing fact/motive that makes it plausible, and how to foreshadow it",
+            "title": "Cause Foreshadowing",
+            "type": "string"
+          },
+          "cost": {
+            "default": "",
+            "description": "What it costs someone",
+            "title": "Cost",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "description": "short id, e.g. 's1'",
+            "title": "Id",
+            "type": "string"
+          },
+          "npc_motive": {
+            "default": "",
+            "description": "Which NPC drives it and why",
+            "title": "Npc Motive",
+            "type": "string"
+          },
+          "observable_consequence": {
+            "default": "",
+            "description": "What visibly changes in the world",
+            "title": "Observable Consequence",
+            "type": "string"
+          },
+          "player_choice_offered": {
+            "default": "",
+            "description": "The meaningful choice it opens for the player",
+            "title": "Player Choice Offered",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "cause_foreshadowing",
+          "npc_motive",
+          "cost",
+          "observable_consequence",
+          "affected_thread_id",
+          "player_choice_offered"
+        ],
+        "title": "Surprise",
+        "type": "object"
+      },
+      "SwipeRequest": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "SwipeRequest",
+        "type": "object"
+      },
+      "SwipeResult": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "count"
+        ],
+        "title": "SwipeResult",
+        "type": "object"
+      },
+      "Thread": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "description": "short id, e.g. 't1'",
+            "title": "Id",
+            "type": "string"
+          },
+          "involved_character_ids": {
+            "description": "character ids, or 'player'",
+            "items": {
+              "type": "string"
+            },
+            "title": "Involved Character Ids",
+            "type": "array"
+          },
+          "stakes": {
+            "default": "",
+            "description": "What is at risk / what changes depending on how it resolves",
+            "title": "Stakes",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "stakes",
+          "involved_character_ids"
+        ],
+        "title": "Thread",
+        "type": "object"
+      },
+      "ThreadStatus": {
+        "enum": [
+          "open",
+          "advanced",
+          "resolved",
+          "dropped"
+        ],
+        "title": "ThreadStatus",
+        "type": "string"
+      },
+      "ThreadUpdate": {
+        "properties": {
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ThreadStatus",
+            "default": "advanced"
+          },
+          "thread_id": {
+            "default": "",
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "status",
+          "note"
+        ],
+        "title": "ThreadUpdate",
+        "type": "object"
+      },
+      "TurnAccepted": {
+        "properties": {
+          "accepted": {
+            "const": true,
+            "default": true,
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "turn"
+        ],
+        "title": "TurnAccepted",
+        "type": "object"
+      },
+      "TurnRequest": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TurnRequest",
+        "type": "object"
+      },
+      "UndoResult": {
+        "properties": {
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "UndoResult",
+        "type": "object"
+      },
+      "ValidateStep": {
+        "properties": {
+          "kind": {
+            "const": "validate",
+            "default": "validate",
+            "title": "Kind",
+            "type": "string"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "warnings"
+        ],
+        "title": "ValidateStep",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Verdict": {
+        "enum": [
+          "ok",
+          "minor",
+          "rewrite"
+        ],
+        "title": "Verdict",
+        "type": "string"
+      },
+      "Voice": {
+        "properties": {
+          "sample_lines": {
+            "description": "2-3 short lines of dialogue in this character's voice, preferably quoted from the card's examples",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample Lines",
+            "type": "array"
+          },
+          "speech_patterns": {
+            "description": "Distinctive speech habits, verbal tics, register",
+            "items": {
+              "type": "string"
+            },
+            "title": "Speech Patterns",
+            "type": "array"
+          },
+          "vocabulary": {
+            "default": "",
+            "description": "Word choice / dialect / jargon notes",
+            "title": "Vocabulary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "speech_patterns",
+          "vocabulary",
+          "sample_lines"
+        ],
+        "title": "Voice",
+        "type": "object"
+      },
+      "WriterStep": {
+        "properties": {
+          "beat_sheet": {
+            "$ref": "#/components/schemas/BeatSheet"
+          },
+          "correction": {
+            "default": "",
+            "title": "Correction",
+            "type": "string"
+          },
+          "kind": {
+            "const": "writer",
+            "default": "writer",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Purpose"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Purpose"
+          },
+          "retry_reason": {
+            "default": "",
+            "title": "Retry Reason",
+            "type": "string"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "beat_sheet",
+          "model",
+          "purpose",
+          "correction",
+          "retry_reason",
+          "warnings"
+        ],
+        "title": "WriterStep",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Agentic Tavern",
+    "version": "0.4.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/cards": {
+      "get": {
+        "operationId": "list_cards",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "List Cards"
+      }
+    },
+    "/api/cards/{card_id}": {
+      "get": {
+        "operationId": "get_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Card"
+      }
+    },
+    "/api/cards/{card_id}/avatar": {
+      "get": {
+        "operationId": "get_card_avatar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "The card image"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Card Avatar"
+      }
+    },
+    "/api/games": {
+      "get": {
+        "operationId": "list_games",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GameSummary"
+                  },
+                  "title": "Response List Games",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "List Games"
+      },
+      "post": {
+        "operationId": "create_game",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGame"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Create Game"
+      }
+    },
+    "/api/games/{game_id}": {
+      "get": {
+        "description": "The game's state, with the transcript entries changed since ``since`` (everything after an epoch change).",
+        "operationId": "get_game",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "epoch",
+            "required": false,
+            "schema": {
+              "default": -1,
+              "title": "Epoch",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Get Game"
+      }
+    },
+    "/api/games/{game_id}/chapter": {
+      "post": {
+        "operationId": "chapter_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Chapter Choice"
+      }
+    },
+    "/api/games/{game_id}/entries/{entry_id}/calls": {
+      "get": {
+        "description": "The LLM calls of a step entry, prompts and responses included (its ``StepView`` only counts them).",
+        "operationId": "step_calls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LLMCall"
+                  },
+                  "title": "Response Step Calls",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Step Calls"
+      }
+    },
+    "/api/games/{game_id}/events": {
+      "get": {
+        "description": "The game as it changes: an event per change, each a ``GameView`` of what changed since the previous one.\n\nThe first event answers ``since`` and ``epoch`` as ``GET /api/games/{game_id}`` would; a client that\nreconnects passes the last event's ``seq`` and ``epoch``. ``world`` is left out while it has not changed.\nThe stream ends when the server stops.",
+        "operationId": "game_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "epoch",
+            "required": false,
+            "schema": {
+              "default": -1,
+              "title": "Epoch",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "contentMediaType": "application/json",
+                      "contentSchema": {
+                        "$ref": "#/components/schemas/GameView"
+                      },
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Game Events"
+      }
+    },
+    "/api/games/{game_id}/fork": {
+      "post": {
+        "operationId": "fork_game",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForkResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Fork Game"
+      }
+    },
+    "/api/games/{game_id}/portrait": {
+      "get": {
+        "description": "The player's portrait as it was when the game started.",
+        "operationId": "get_game_portrait",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "The image"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Get Game Portrait"
+      }
+    },
+    "/api/games/{game_id}/reroll": {
+      "post": {
+        "description": "Swipe: run the latest turn again from its pre-turn snapshot, keeping the current outcome as a variant.",
+        "operationId": "reroll",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RerollAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Reroll"
+      }
+    },
+    "/api/games/{game_id}/retry-start": {
+      "post": {
+        "description": "Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over cleanly.",
+        "operationId": "retry_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Retry Start"
+      }
+    },
+    "/api/games/{game_id}/swipe": {
+      "post": {
+        "description": "Switch the latest turn to another of its variants; the chosen one becomes the canonical state.",
+        "operationId": "swipe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwipeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwipeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Swipe"
+      }
+    },
+    "/api/games/{game_id}/turn": {
+      "post": {
+        "operationId": "take_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Take Turn"
+      }
+    },
+    "/api/games/{game_id}/undo": {
+      "post": {
+        "operationId": "undo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Undo"
+      }
+    },
+    "/api/ingest": {
+      "post": {
+        "operationId": "start_ingest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start Ingest"
+      }
+    },
+    "/api/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job"
+      }
+    },
+    "/api/models/status": {
+      "get": {
+        "description": "Are the planner and writer endpoints online and accepting our credentials? (cached for a few seconds)",
+        "operationId": "get_models_status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get Models Status"
+      }
+    },
+    "/api/players": {
+      "get": {
+        "operationId": "list_players",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlayerEntry"
+                  },
+                  "title": "Response List Players",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "List Players"
+      }
+    },
+    "/api/players/{slug}": {
+      "delete": {
+        "operationId": "delete_player",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Player"
+      },
+      "put": {
+        "operationId": "put_player",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayerProfile-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Player"
+      }
+    },
+    "/api/players/{slug}/portrait": {
+      "delete": {
+        "operationId": "delete_portrait",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortraitSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Portrait"
+      },
+      "get": {
+        "operationId": "get_portrait",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "The image"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Portrait"
+      },
+      "put": {
+        "description": "Set the player's portrait: the request body is the image itself (PNG, JPEG or WebP).",
+        "operationId": "put_portrait",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortraitSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Portrait"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "operationId": "list_runs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunSummary"
+                  },
+                  "title": "Response List Runs",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "List Runs"
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run"
+      }
+    }
+  }
+}

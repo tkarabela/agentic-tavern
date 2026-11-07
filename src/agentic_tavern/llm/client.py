@@ -1,0 +1,460 @@
+"""One model role's client: structured JSON calls (planner) and streamed prose calls (writer) against an
+OpenAI-compatible endpoint, with retries and trace capture; its online check and context size."""
+
+import asyncio
+import json
+import re
+import time
+import types
+import typing
+from enum import Enum
+from typing import Any, Literal, cast, get_args, get_origin
+
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    AsyncOpenAI,
+    AuthenticationError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from pydantic import BaseModel, ValidationError
+
+from .context import (
+    RECOMMENDED_CONTEXT,
+    ContextInfo,
+    cut_warning,
+    estimate_tokens,
+    is_overflow_error,
+    probe_context,
+)
+from .status import OnlineStatus
+from .trace import LLMCall
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from openai.types import CompletionUsage
+    from openai.types.chat import ChatCompletionMessageParam
+
+    from agentic_tavern.settings import LLMConfig
+
+    from .status import ModelInfo, RoleStatus
+
+MAX_TOKENS = 16000
+TIMEOUT_S = 240
+STATUS_TIMEOUT_S = 5.0  # the online check (GET /models)
+LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
+
+
+def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
+    """Render a pydantic model as a commented JSON skeleton the LLM can fill in."""
+    pad = "  " * (indent + 1)
+    lines = ["{"]
+    items = list(model.model_fields.items())
+    for i, (name, field) in enumerate(items):
+        value = _type_hint(field.annotation, indent + 1)
+        comma = "," if i < len(items) - 1 else ""
+        comment = f"  // {field.description}" if field.description else ""
+        lines.append(f'{pad}"{name}": {value}{comma}{comment}')
+    lines.append("  " * indent + "}")
+    return "\n".join(lines)
+
+
+def _type_hint(annotation: object, indent: int) -> str:
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return " | ".join(json.dumps(a) for a in get_args(annotation))
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        return " | ".join(json.dumps(m.value) for m in annotation)
+    if origin in (list, list):
+        (inner,) = get_args(annotation)
+        return f"[{_type_hint(inner, indent)}, ...]"
+    if origin in (typing.Union, types.UnionType):
+        args = [a for a in get_args(annotation) if a is not type(None)]
+        return _type_hint(args[0], indent)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return schema_hint(annotation, indent)
+    scalars: dict[object, str] = {
+        str: '"string"',
+        int: "integer",
+        float: "number",
+        bool: "boolean",
+    }
+    return scalars.get(annotation, '"string"')
+
+
+_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+
+
+def _extract_json(text: str) -> str:
+    text = _FENCE.sub("", text.strip())
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end > start:
+        return text[start : end + 1]
+    return text
+
+
+def _lookup(model: BaseModel, path: str) -> object:
+    value: object = model
+    for part in path.split("."):
+        value = getattr(value, part, None)
+    return value
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+class LLMConfigError(LLMError):
+    """The endpoint refused the request in a way retrying cannot fix (bad credentials, unknown model or URL)."""
+
+
+# Status errors that mean the configuration is wrong: retrying only burns time (0.3.2 feedback).
+_CONFIG_ERRORS = (AuthenticationError, PermissionDeniedError, NotFoundError)
+_CONFIG_PROBLEM = {
+    401: "authentication failed",
+    403: "access denied",
+    404: "model or URL not found",
+}
+
+
+JSON_NUDGE = "Use exactly the field names from the structure above and fill every field. Respond with the JSON object now."
+
+
+def _record_usage(call: LLMCall, usage: CompletionUsage | None) -> None:
+    if not usage:
+        return
+    call.prompt_tokens = usage.prompt_tokens
+    call.completion_tokens = usage.completion_tokens
+    details = getattr(usage, "prompt_tokens_details", None)
+    call.cached_tokens = getattr(details, "cached_tokens", None) if details else None
+    reasoning = getattr(getattr(usage, "completion_tokens_details", None), "reasoning_tokens", None)
+    call.reasoning_tokens = reasoning
+
+
+_LABEL = re.compile(
+    r"^\s*(?:\*\*)?(?:narrator|narration|gm|game master)(?:\*\*)?\s*:\s*", re.IGNORECASE
+)
+_SENTENCE_END = re.compile(r"""[.!?…*"”')\]](?=\s|$)""")
+
+
+def clean_prose(text: str, *, truncated: bool = False) -> str:
+    """Tidy writer output: drop a leading speaker label, trim a sentence cut off by max_tokens."""
+    text = _LABEL.sub("", text.strip()).strip()
+    if truncated:
+        ends = list(_SENTENCE_END.finditer(text))
+        if ends and ends[-1].end() > len(text) * 0.5:
+            text = text[: ends[-1].end()]
+    return text.strip()
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = dict(base)
+    for k, v in override.items():
+        out[k] = (
+            _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+        )
+    return out
+
+
+def _error_text(exc: Exception) -> str:
+    text = f"{type(exc).__name__}: {exc}"
+    return f"prompt too long for the model's context - {text}" if is_overflow_error(text) else text
+
+
+class LLMClient:
+    def __init__(self, config: LLMConfig) -> None:
+        self.config = config
+        self._client = AsyncOpenAI(
+            api_key=config.api_key, base_url=config.base_url, timeout=config.timeout or TIMEOUT_S
+        )
+        self.context: ContextInfo | None = (
+            ContextInfo(config.context, "tavern.toml") if config.context else None
+        )
+        self._probed = config.context is not None
+        self._probe_lock = asyncio.Lock()
+
+    async def detect_context(self) -> ContextInfo | None:
+        """The server's context size, asked once per process (tavern.toml ``context`` skips the question)."""
+        async with self._probe_lock:
+            if not self._probed:
+                cfg = self.config
+                self.context = await asyncio.to_thread(
+                    probe_context, cfg.base_url, cfg.api_key, cfg.model
+                )
+                self._probed = True
+        return self.context
+
+    def _check_cut(
+        self, call: LLMCall, messages: Sequence[Mapping[str, object]], max_tokens: int
+    ) -> None:
+        call.context_warning = cut_warning(
+            prompt_tokens=call.prompt_tokens,
+            max_tokens=max_tokens,
+            estimate=estimate_tokens(messages),
+            context=self.context.tokens if self.context else None,
+        )
+
+    def config_error(self, exc: APIStatusError) -> LLMConfigError:
+        """A readable error naming the role, endpoint and config source that refused the request."""
+        cfg = self.config
+        problem = _CONFIG_PROBLEM.get(exc.status_code, "request refused")
+        return LLMConfigError(
+            f"{cfg.role} ({cfg.model} @ {cfg.base_url}, from {cfg.source or 'config'}): {problem} "
+            f"({exc.status_code}) — check the {cfg.role} settings; {type(exc).__name__}: {exc}"[
+                :1000
+            ]
+        )
+
+    async def check_status(self) -> RoleStatus:
+        """Is the endpoint online and does it accept our key? One cheap GET /models, no retries.
+
+        status: ok | auth_error | unreachable | error.
+        """
+        client = self._client.with_options(timeout=STATUS_TIMEOUT_S, max_retries=0)
+        try:
+            page = await client.models.list()
+        except (AuthenticationError, PermissionDeniedError) as exc:
+            return {"status": OnlineStatus.AUTH_ERROR, "message": self.config_error(exc).args[0]}
+        except NotFoundError:
+            return {"status": OnlineStatus.OK, "message": "reachable (the server lists no models)"}
+        except APIConnectionError as exc:  # includes timeouts
+            return {
+                "status": OnlineStatus.UNREACHABLE,
+                "message": f"{self.config.base_url}: {type(exc).__name__}: {exc}",
+            }
+        except Exception as exc:  # noqa: BLE001 - any other failure is reported, not raised
+            return {"status": OnlineStatus.ERROR, "message": f"{type(exc).__name__}: {exc}"[:500]}
+        ids = {m.id for m in page.data}
+        if ids and self.config.model not in ids:
+            listed = ", ".join(sorted(ids)[:LISTED_MODELS]) + (
+                " …" if len(ids) > LISTED_MODELS else ""
+            )
+            return {
+                "status": OnlineStatus.OK,
+                "message": f"online; the server lists {listed}, not '{self.config.model}' "
+                "(fine for a server that runs a single model)",
+            }
+        return {"status": OnlineStatus.OK, "message": "online"}
+
+    def describe(self) -> ModelInfo:
+        ctx = self.context
+        return {
+            "model": self.config.model,
+            "source": self.config.source,
+            "context": ctx.tokens if ctx else None,
+            "context_source": ctx.source if ctx else "",
+            "context_low": bool(ctx and ctx.tokens < RECOMMENDED_CONTEXT),
+            "recommended_context": RECOMMENDED_CONTEXT,
+        }
+
+    @property
+    def label(self) -> str:
+        return f"{self.config.role}: {self.config.model}"
+
+    def params(self, stage: str, temperature: float, max_tokens: int) -> dict[str, Any]:
+        """Request parameters for ``stage``: caller defaults < model config < per-role overrides."""
+        cfg = self.config
+        role = cfg.roles.get(stage) or {}
+        extra = _deep_merge(cfg.extra, role.get("extra") or {})
+        return {
+            "temperature": role.get("temperature", temperature),
+            "max_tokens": role.get("max_tokens") or cfg.max_tokens or max_tokens,
+            **({"extra_body": extra} if extra else {}),
+        }
+
+    async def prose(
+        self,
+        *,
+        stage: str,
+        label: str,
+        messages: list[dict],
+        trace: list[LLMCall],
+        on_delta: Callable[[str], None] | None = None,
+        temperature: float = 0.9,
+        max_tokens: int = 700,
+        stop: tuple[str, ...] = (),
+        retries: int = 1,
+    ) -> str:
+        """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive."""
+        cfg = self.config
+        stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
+        params = self.params(
+            stage, cfg.temperature if cfg.temperature is not None else temperature, max_tokens
+        )
+        last_error = ""
+        for attempt in range(1, retries + 2):
+            call = LLMCall(
+                stage=stage,
+                label=label,
+                attempt=attempt,
+                model=cfg.model,
+                role=cfg.role,
+                mode="prose",
+                messages=list(messages),
+                params=params,
+            )
+            trace.append(call)
+            started = time.perf_counter()
+            text, finish = "", None
+            try:
+                stream = await self._client.chat.completions.create(
+                    model=cfg.model,
+                    # Callers build plain role/content dicts, which is exactly the OpenAI message shape.
+                    messages=cast("list[ChatCompletionMessageParam]", messages),
+                    stop=stops or None,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                    **params,
+                )
+                async for chunk in stream:
+                    if chunk.usage:
+                        _record_usage(call, chunk.usage)
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta.content or ""
+                    if delta:
+                        if call.first_token_s is None:
+                            call.first_token_s = round(time.perf_counter() - started, 2)
+                        text += delta
+                        if on_delta:
+                            on_delta(text)
+                    finish = chunk.choices[0].finish_reason or finish
+            except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
+                call.latency_s = round(time.perf_counter() - started, 2)
+                call.raw_response = text
+                call.error = _error_text(exc)
+                last_error = call.error
+                if isinstance(exc, _CONFIG_ERRORS):
+                    raise self.config_error(exc) from exc
+                continue
+            call.latency_s = round(time.perf_counter() - started, 2)
+            call.raw_response = text
+            self._check_cut(call, messages, params["max_tokens"])
+            cleaned = clean_prose(text, truncated=finish == "length")
+            if not cleaned:
+                call.error = "empty response"
+                last_error = call.error
+                continue
+            if finish == "length":
+                call.error = "truncated at max_tokens (trimmed to last full sentence)"
+            call.ok = True
+            if on_delta:
+                on_delta(cleaned)
+            return cleaned
+        raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")
+
+    async def structured[T: BaseModel](
+        self,
+        *,
+        stage: str,
+        label: str,
+        system: str,
+        user: str,
+        output: type[T],
+        trace: list[LLMCall],
+        temperature: float = 0.4,
+        retries: int = 2,
+        require: tuple[str, ...] = (),
+    ) -> T:
+        """Call the model and parse its JSON into ``output``.
+
+        ``require`` lists dotted field paths that must be non-empty for the answer to count.
+        """
+        system = (
+            f"{system}\n\nRespond with a single JSON object only, matching this structure "
+            f"(comments describe the fields; do not include comments in your output):\n{schema_hint(output)}"
+        )
+        # The final, separate user message matters: with DeepSeek Flash (a reasoning model, via OpenRouter) a lone
+        # user turn produced blank-key JSON on almost every adjudicator call, while the same request with this short
+        # extra turn succeeded every time. Appending the same words to the user message did not help.
+        base: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        messages: list[ChatCompletionMessageParam] = [
+            *base,
+            {"role": "user", "content": JSON_NUDGE},
+        ]
+        params = self.params(stage, temperature, MAX_TOKENS)
+        last_error = ""
+        for attempt in range(1, retries + 2):
+            call = LLMCall(
+                stage=stage,
+                label=label,
+                attempt=attempt,
+                model=self.config.model,
+                role=self.config.role,
+                mode="json",
+                messages=list(messages),
+                params=params,
+            )
+            trace.append(call)
+            started = time.perf_counter()
+            try:
+                response = await self._client.chat.completions.create(
+                    model=self.config.model,
+                    messages=messages,
+                    response_format={"type": "json_object"},
+                    **params,
+                )
+            except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
+                call.latency_s = round(time.perf_counter() - started, 2)
+                call.error = _error_text(exc)
+                last_error = call.error
+                if isinstance(exc, _CONFIG_ERRORS):
+                    raise self.config_error(exc) from exc
+                continue
+            call.latency_s = round(time.perf_counter() - started, 2)
+            choice = response.choices[0]
+            content = choice.message.content or ""
+            call.raw_response = content
+            _record_usage(call, response.usage)
+            self._check_cut(call, messages, params["max_tokens"])
+            if choice.finish_reason == "length":
+                call.error = f"output truncated at max_tokens={params['max_tokens']}"
+                last_error = call.error
+                messages = [
+                    *base,
+                    {
+                        "role": "user",
+                        "content": "Your previous answer was too long and got cut off. Return the same JSON structure, but noticeably more concise.",
+                    },
+                ]
+                continue
+            if not content.strip():
+                call.error = "empty response"
+                last_error = call.error
+                continue
+            try:
+                result = output.model_validate_json(_extract_json(content))
+            except ValidationError as exc:
+                call.error = str(exc)[:2000]
+                last_error = call.error
+                messages = [
+                    *base,
+                    {"role": "assistant", "content": content},
+                    {
+                        "role": "user",
+                        "content": f"That output failed validation:\n{call.error}\nReturn the corrected, complete JSON object only.",
+                    },
+                ]
+                continue
+            empty = [path for path in require if not _lookup(result, path)]
+            if empty:
+                # Usually degenerate output (wrong/blank keys); don't feed it back, just re-ask.
+                call.error = f"required fields empty: {', '.join(empty)}"
+                last_error = call.error
+                messages = [
+                    *base,
+                    {
+                        "role": "user",
+                        "content": "Your answer used wrong or empty keys. " + JSON_NUDGE,
+                    },
+                ]
+                continue
+            call.ok = True
+            return result
+        raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")

@@ -1,0 +1,38 @@
+<script setup lang="ts">
+// A step's record, shown by the view for its kind. The v-if chain narrows `data` for each view's props.
+import type { StepData } from "@/api/types";
+
+import ActorStep from "./steps/ActorStep.vue";
+import AdjudicatorStep from "./steps/AdjudicatorStep.vue";
+import ArcPlannerStep from "./steps/ArcPlannerStep.vue";
+import CommitStep from "./steps/CommitStep.vue";
+import ContinuityStep from "./steps/ContinuityStep.vue";
+import DirectorStep from "./steps/DirectorStep.vue";
+import InterpreterStep from "./steps/InterpreterStep.vue";
+import NarrationStep from "./steps/NarrationStep.vue";
+import SchedulerStep from "./steps/SchedulerStep.vue";
+import SeedStep from "./steps/SeedStep.vue";
+import ValidateStep from "./steps/ValidateStep.vue";
+import WriterStep from "./steps/WriterStep.vue";
+
+defineProps<{ data: StepData }>();
+</script>
+
+<template>
+  <SeedStep v-if="data.kind === 'seed'" :data="data" />
+  <NarrationStep
+    v-else-if="data.kind === 'opening' || data.kind === 'chapter_opening' || data.kind === 'epilogue'"
+    :data="data"
+  />
+  <ArcPlannerStep v-else-if="data.kind === 'arc_planner'" :data="data" />
+  <InterpreterStep v-else-if="data.kind === 'interpreter'" :data="data" />
+  <DirectorStep v-else-if="data.kind === 'director'" :data="data" />
+  <SchedulerStep v-else-if="data.kind === 'scheduler'" :data="data" />
+  <ActorStep v-else-if="data.kind === 'actor'" :data="data" />
+  <AdjudicatorStep v-else-if="data.kind === 'adjudicator'" :data="data" />
+  <CommitStep v-else-if="data.kind === 'commit'" :data="data" />
+  <WriterStep v-else-if="data.kind === 'writer'" :data="data" />
+  <ContinuityStep v-else-if="data.kind === 'continuity'" :data="data" />
+  <ValidateStep v-else-if="data.kind === 'validate'" :data="data" />
+  <pre v-else-if="data.kind === 'raw'">{{ JSON.stringify(data.data, null, 2) }}</pre>
+</template>

@@ -1,0 +1,405 @@
+"""Settings: ``tavern.toml`` is their one source (``tavern.example.toml`` documents every key).
+
+Sections:
+
+- ``[planner]`` the rational model: ingestion and every JSON / decision role in the game loop (required).
+- ``[writer]``  the artistic model that writes the story prose as plain text (optional: else the planner writes).
+- ``[game]``    engine knobs; ``[nlp]`` the optional local-model checks; ``[server]`` where ``agentic-tavern`` listens.
+
+Environment variables only say where things are: ``TAVERN_CONFIG`` (the settings file), ``TAVERN_DATA_DIR`` (the
+user's data: ``cards/``, ``players/``, ``games/``, ``runs/``, ``cache/``), each of those folders on its own
+(``TAVERN_CARDS_DIR``, ``TAVERN_PLAYERS_DIR``, ``TAVERN_GAMES_DIR``, ``TAVERN_RUNS_DIR``, ``TAVERN_CACHE_DIR``),
+``TAVERN_DEFAULTS_DIR`` (the shipped cards and players) and ``TAVERN_FRONTEND_DIR``. A model's key can come from an
+env var that ``api_key_env`` names.
+"""
+
+import dataclasses
+import os
+import tomllib
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+CONFIG_NAME = "tavern.toml"
+_PACKAGE = Path(__file__).resolve().parent
+_SOURCE = _PACKAGE.parents[1]  # the checkout, when running from one
+
+
+class SettingsError(RuntimeError):
+    """``tavern.toml`` is invalid, or names no usable planner."""
+
+
+def _root(source: Path) -> Path:
+    """Where the data folders and tavern.toml live by default: next to the code in a source checkout, in the
+    directory the server is started from when the package is installed."""
+    return source if (source / "pyproject.toml").exists() else Path.cwd()
+
+
+def _defaults(package: Path, source: Path) -> Path:
+    """The shipped cards and players: inside an installed package (see hatch_build.py), else ``default/``."""
+    packaged = package / "default"
+    return packaged if packaged.is_dir() else source / "default"
+
+
+def _frontend(package: Path, source: Path) -> Path:
+    """The built GUI: inside an installed package (see hatch_build.py), else ``frontend/dist`` of the checkout."""
+    packaged = package / "frontend"
+    return packaged if (packaged / "index.html").exists() else source / "frontend" / "dist"
+
+
+PROJECT_ROOT = _root(_SOURCE)
+
+
+@dataclass(frozen=True)
+class Paths:
+    """Where the settings file, the cards and the saved data live."""
+
+    config: Path  # tavern.toml
+    cards: Path  # character cards
+    runs: Path  # ingestion runs
+    cache: Path  # player-independent ingestion stages, NLP embeddings
+    games: Path
+    players: Path  # saved player identities
+    defaults: (
+        Path  # the cards and players that ship with the program, copied into a new data folder
+    )
+    frontend: Path  # the built Vue GUI, served at /
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None, root: Path | None = None) -> Paths:
+        env = os.environ if env is None else env
+        root = root or PROJECT_ROOT
+
+        def where(name: str, default: Path) -> Path:
+            return Path(env[name]) if env.get(name) else default
+
+        data = where("TAVERN_DATA_DIR", root / "data")
+        return cls(
+            config=where("TAVERN_CONFIG", root / CONFIG_NAME),
+            cards=where("TAVERN_CARDS_DIR", data / "cards"),
+            runs=where("TAVERN_RUNS_DIR", data / "runs"),
+            cache=where("TAVERN_CACHE_DIR", data / "cache"),
+            games=where("TAVERN_GAMES_DIR", data / "games"),
+            players=where("TAVERN_PLAYERS_DIR", data / "players"),
+            defaults=where("TAVERN_DEFAULTS_DIR", _defaults(_PACKAGE, _SOURCE)),
+            frontend=where("TAVERN_FRONTEND_DIR", _frontend(_PACKAGE, _SOURCE)),
+        )
+
+    @classmethod
+    def under(cls, root: Path) -> Paths:
+        """Everything in one folder (tests, scratch copies), the shipped defaults included (``root/default``)."""
+        return replace(cls.from_env({}, root), defaults=root / "default")
+
+
+# --- models -----------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LLMConfig:
+    base_url: str
+    api_key: str
+    model: str
+    role: str = "planner"
+    source: str = ""  # where the config came from, for display
+    temperature: float | None = None  # None = use the caller's default
+    max_tokens: int | None = None
+    stop: tuple[str, ...] = ()
+    extra: dict = field(default_factory=dict)  # sent as extra_body (backend-specific samplers)
+    timeout: float | None = (
+        None  # seconds without data before a request fails; None = llm.client.TIMEOUT_S (240)
+    )
+    context: int | None = (
+        None  # the server's context size in tokens; None = ask the server (llm/context.py)
+    )
+    # Per-stage overrides, e.g. {"interpreter": {"extra": {"reasoning": {"effort": "low"}}, "temperature": 0.2}}.
+    # Keys are LLM stage names (interpreter, director, actor, adjudicator, continuity, ...); "extra" is deep-merged.
+    roles: dict = field(default_factory=dict)
+
+
+_LLM_KEYS = {
+    "base_url",
+    "api_key",
+    "api_key_env",
+    "model",
+    "temperature",
+    "max_tokens",
+    "stop",
+    "extra",
+    "timeout",
+    "context",
+    "roles",
+}
+
+
+def _normalize_url(url: str) -> str:
+    url = url.rstrip("/")
+    return url if url.endswith("/v1") else url + "/v1"
+
+
+def _timeout(section: dict, name: str) -> float | None:
+    """A section's timeout applies to its own endpoint or to the planner's it falls back to (like its roles)."""
+    value = section.get("timeout")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: timeout must be a number of seconds > 0, got {value!r}"
+        )
+    return float(value)
+
+
+def _context(section: dict, name: str) -> int | None:
+    """``context = N`` overrides what the server reports (or stands in when it reports nothing), like timeout."""
+    value = section.get("context")
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: context must be a whole number of tokens > 0, got {value!r}"
+        )
+    return value
+
+
+def _llm(section: dict, role: str) -> LLMConfig | None:
+    """The endpoint a ``[planner]`` / ``[writer]`` section names; None without ``base_url`` and ``model``."""
+    unknown = sorted(set(section) - _LLM_KEYS)
+    if unknown:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{role}]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(_LLM_KEYS))}"
+        )
+    base_url, model = section.get("base_url"), section.get("model")
+    if not (base_url and model):
+        return None
+    key_env = section.get("api_key_env")
+    api_key = section.get("api_key") or (os.environ.get(key_env, "") if key_env else "")
+    return LLMConfig(
+        base_url=_normalize_url(base_url),
+        api_key=api_key or "none",  # local servers usually accept anything
+        model=model,
+        role=role,
+        source=CONFIG_NAME,
+        temperature=section.get("temperature"),
+        max_tokens=section.get("max_tokens"),
+        stop=tuple(section.get("stop") or ()),
+        extra=dict(section.get("extra") or {}),
+        timeout=_timeout(section, role),
+        context=_context(section, role),
+        roles=dict(section.get("roles") or {}),
+    )
+
+
+def _writer(section: dict, planner: LLMConfig | None) -> LLMConfig | None:
+    """The ``[writer]`` endpoint, else the planner (keeping its timeout and context unless ``[writer]`` sets them;
+    ``[writer.roles]`` apply either way)."""
+    own = _llm(section, "writer")
+    timeout, context = (
+        _timeout(section, "writer"),
+        _context(section, "writer"),
+    )  # checked either way
+    if own is not None or planner is None:
+        return own
+    return replace(
+        planner,
+        role="writer",
+        source=f"planner fallback ({planner.source})",
+        roles=dict(section.get("roles") or {}),
+        timeout=timeout or planner.timeout,
+        context=context or planner.context,
+    )
+
+
+# --- engine, NLP, server ---------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GameSettings:
+    """Engine knobs from ``[game]`` (see tavern.example.toml for what they cost in context)."""
+
+    actor_recent_events: int = (
+        80  # an actor sees at most this many of the most recent events it knows ...
+    )
+    actor_event_chunk: int = (
+        20  # ... older ones are dropped this many at a time (keeps the prompt prefix cacheable) ...
+    )
+    actor_own_events: int = 20  # ... plus this many dropped events it took part in itself
+    continuity_check: bool = (
+        True  # the planner checks each writer draft against what was decided (design doc §11.1)
+    )
+
+    def __post_init__(self) -> None:
+        if (
+            self.actor_recent_events < 1
+            or not 1 <= self.actor_event_chunk <= self.actor_recent_events
+        ):
+            msg = "need actor_recent_events >= 1 and 1 <= actor_event_chunk <= actor_recent_events"
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class NlpSettings:
+    """Optional local-model checks from ``[nlp]`` (need ``uv sync --extra nlp``; all off by default).
+
+    See devel/docs/experiments/classic-nlp-offline.md (offline) and 0.3.1-nlp-long-games.md (live A/B): ``memory`` paid off
+    clearly; ``names``, ``agency`` and ``moments`` did not, and stay experimental.
+    """
+
+    memory: bool = (
+        False  # actors: the recent events, plus older ones retrieved by similarity (same budget)
+    )
+    names: bool = (
+        False  # the player's coined names: NER in addition to the capitalised-word heuristic
+    )
+    agency: bool = (
+        False  # editor suspects: a dependency-parse rule in addition to the verb keywords
+    )
+    moments: bool = (
+        False  # editor hints: beat-sheet moments an NLI model finds missing from the prose
+    )
+    memory_recent: int = (
+        30  # of the [game] budget, this many most recent events (chunked); the rest is retrieved
+    )
+    memory_chunk: int = 10
+    embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    ner_model: str = "en_core_web_trf"
+    nli_model: str = "dleemiller/finecat-nli-v2-m"
+    nli_int8: bool = True  # dynamic INT8 on CPU: ~3x faster, same accuracy (offline benchmark)
+    moment_threshold: float = (
+        0.8  # "missing" score (1 - entailment) above which a moment is reported
+    )
+    threads: int = 0  # torch CPU threads (0: torch's default)
+
+    def __post_init__(self) -> None:
+        if self.memory_chunk < 1 or not 0.0 <= self.moment_threshold <= 1.0:
+            msg = "need memory_chunk >= 1 and 0 <= moment_threshold <= 1"
+            raise ValueError(msg)
+
+    @property
+    def enabled(self) -> bool:
+        return self.memory or self.names or self.agency or self.moments
+
+
+@dataclass(frozen=True)
+class ServerSettings:
+    """``[server]``: where ``agentic-tavern`` listens (read at startup)."""
+
+    host: str = "127.0.0.1"
+    port: int = 8000
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.port <= 65535:  # noqa: PLR2004 - the TCP port range
+            msg = f"port must be between 1 and 65535, got {self.port}"
+            raise ValueError(msg)
+
+
+def _section[T](table: dict, name: str, cls: type[T]) -> T:
+    """``[name]`` as a ``cls``: known keys only, each of its default's type (an int passes for a float), ints >= 0."""
+    values = dict(table.get(name) or {})
+    fields = {f.name: f for f in dataclasses.fields(cls)}  # pyrefly: ignore[bad-argument-type] - cls is a dataclass
+    unknown = sorted(set(values) - set(fields))
+    if unknown:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(fields))}"
+        )
+    defaults = cls()
+    for key, given in values.items():
+        want = type(getattr(defaults, key))
+        value = given
+        if want is float and isinstance(given, int) and not isinstance(given, bool):
+            value = values[key] = float(given)
+        if not isinstance(value, want) or (want is not bool and isinstance(value, bool)):
+            raise SettingsError(
+                f"{CONFIG_NAME} [{name}]: {key} must be a {want.__name__}, got {value!r}"
+            )
+        if want is int and value < 0:
+            raise SettingsError(f"{CONFIG_NAME} [{name}]: {key} must be >= 0, got {value!r}")
+    try:
+        return cls(**values)
+    except ValueError as exc:
+        raise SettingsError(f"{CONFIG_NAME} [{name}]: {exc}") from exc
+
+
+# --- all of it --------------------------------------------------------------------------------------------------
+
+_SECTIONS = ("planner", "writer", "game", "nlp", "server")
+
+
+@dataclass(frozen=True)
+class Settings:
+    paths: Paths
+    planner: LLMConfig | None = None  # None: tavern.toml names no planner (``models`` explains)
+    writer: LLMConfig | None = None  # the planner itself without a [writer] endpoint
+    game: GameSettings = field(default_factory=GameSettings)
+    nlp: NlpSettings = field(default_factory=NlpSettings)
+    server: ServerSettings = field(default_factory=ServerSettings)
+
+    def models(self) -> tuple[LLMConfig, LLMConfig]:
+        """The planner and writer endpoints; SettingsError if no planner is configured."""
+        if self.planner is None or self.writer is None:
+            raise SettingsError(
+                f"no planner model: add [planner] with base_url and model to {self.paths.config} "
+                "(see tavern.example.toml)"
+            )
+        return self.planner, self.writer
+
+
+def _read(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f)
+    except tomllib.TOMLDecodeError as exc:
+        raise SettingsError(f"{path}: {exc}") from exc
+
+
+def load_settings(paths: Paths | None = None) -> Settings:
+    """Read and check ``tavern.toml`` (a missing file gives the defaults, without models)."""
+    paths = paths or Paths.from_env()
+    table = _read(paths.config)
+    unknown = sorted(set(table) - set(_SECTIONS))
+    if unknown:
+        raise SettingsError(
+            f"{CONFIG_NAME}: unknown section(s) {', '.join(unknown)}; known: {', '.join(_SECTIONS)}"
+        )
+    planner = _llm(table.get("planner") or {}, "planner")
+    return Settings(
+        paths=paths,
+        planner=planner,
+        writer=_writer(table.get("writer") or {}, planner),
+        game=_section(table, "game", GameSettings),
+        nlp=_section(table, "nlp", NlpSettings),
+        server=_section(table, "server", ServerSettings),
+    )
+
+
+def fingerprint(path: Path) -> tuple[int, int] | None:
+    """Changes whenever the file does."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+class SettingsSource:
+    """The current settings, read again whenever ``tavern.toml`` changes (fixed settings apply without a restart;
+    ``[server]`` only at the next start). ``fixed``: always these (tests)."""
+
+    def __init__(self, paths: Paths | None = None, *, fixed: Settings | None = None) -> None:
+        self.paths = fixed.paths if fixed else paths or Paths.from_env()
+        self._settings = fixed
+        self._fixed = fixed is not None
+        self._seen: tuple[int, int] | None = None
+
+    def get(self) -> Settings:
+        """SettingsError if the file is invalid."""
+        if self._fixed and self._settings is not None:
+            return self._settings
+        seen = fingerprint(self.paths.config)
+        if self._settings is None or seen != self._seen:
+            self._settings = load_settings(self.paths)
+            self._seen = seen
+        return self._settings

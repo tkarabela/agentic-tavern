@@ -1,15 +1,16 @@
-"""Optional local NLP models on the CPU, for the checks switched on in ``models.toml [nlp]``.
+"""Optional local NLP models on the CPU, for the checks switched on in ``tavern.toml [nlp]``.
 
 - memory: Qwen3-Embedding ranks an NPC's older events by similarity to the current beat.
 - names: spaCy NER finds the names the player coins.
 - agency: a spaCy dependency rule finds sentences where the narration acts for the player.
 - moments: an NLI cross-encoder (finecat) scores whether each beat-sheet moment made it into the prose.
 
-The offline evaluation is in docs/experiments/classic-nlp-offline.md.
+The offline evaluation is in devel/docs/experiments/classic-nlp-offline.md.
 
 The heavy imports are lazy (``uv sync --extra nlp`` installs them). Models load on first use in a single worker
 thread, and every inference call runs on that same thread. The event loop never blocks, and concurrent actors do not
-oversubscribe the CPU. The functions are pure: they take strings and return results, and never touch the game state.
+oversubscribe the CPU. The functions are pure: they take the [nlp] settings and strings and return results, and never
+touch the game state.
 When a model cannot be loaded or used, the function returns ``None`` and the caller falls back to the engine's
 heuristics.
 """
@@ -24,10 +25,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from agentic_tavern import config
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+    from agentic_tavern.settings import NlpSettings
 
 log = logging.getLogger(__name__)
 
@@ -70,14 +72,13 @@ async def run[T](fn: Callable[..., T], /, *args: object) -> tuple[T, int]:
     return result, round((time.perf_counter() - t0) * 1000)
 
 
-def _model(key: str, factory: Callable[[], object]) -> Any:  # noqa: ANN401 - each caller knows its model's type
+def _model(key: str, factory: Callable[[], object], threads: int) -> Any:  # noqa: ANN401 - each caller knows its model's type
     """The cached model ``key``, built on first use; None (and never retried) if building it failed."""
     with _LOCK:
         if key in _failed:
             return None
         if key not in _models:
             try:
-                threads = config.nlp_settings().threads
                 if threads:
                     import torch  # noqa: PLC0415 - optional dependency
 
@@ -132,7 +133,7 @@ def _quoted_spans(sentence: str) -> list[tuple[int, int]]:
 
 
 class _Embedder:
-    def __init__(self, model_id: str) -> None:
+    def __init__(self, model_id: str, cache: Path) -> None:
         import numpy as np  # noqa: PLC0415 - optional dependency
         import torch  # noqa: PLC0415
         from sentence_transformers import SentenceTransformer  # noqa: PLC0415
@@ -140,7 +141,7 @@ class _Embedder:
         self.np = np
         self.m = SentenceTransformer(model_id, device="cpu", model_kwargs={"dtype": torch.float32})
         slug = re.sub(r"\W+", "-", model_id).strip("-")
-        self.path = config.CACHE_DIR / "embeddings" / f"{slug}.npz"
+        self.path = cache / "embeddings" / f"{slug}.npz"
         self.cache: dict[str, Any] = {}
         if self.path.exists():
             with np.load(self.path) as data:
@@ -172,10 +173,12 @@ class _Embedder:
         return self._encode([text], prompt=f"Instruct: {INSTRUCT}\nQuery:")[0]
 
 
-def rank(query: str, docs: Sequence[str]) -> list[float] | None:
-    """Cosine similarity of each document to the query (higher = more relevant); None if the model is unavailable."""
-    s = config.nlp_settings()
-    emb: _Embedder | None = _model(f"embed:{s.embed_model}", lambda: _Embedder(s.embed_model))
+def rank(s: NlpSettings, cache: Path, query: str, docs: Sequence[str]) -> list[float] | None:
+    """Cosine similarity of each document to the query (higher = more relevant); None if the model is unavailable.
+    ``cache``: where the document embeddings are kept between runs."""
+    emb: _Embedder | None = _model(
+        f"embed:{s.embed_model}", lambda: _Embedder(s.embed_model, cache), s.threads
+    )
     if emb is None or not docs:
         return None if emb is None else []
     return [float(x) for x in emb.docs(docs) @ emb.query(query)]
@@ -184,8 +187,7 @@ def rank(query: str, docs: Sequence[str]) -> list[float] | None:
 # --- names and agency: spaCy ---------------------------------------------------------------------
 
 
-def _spacy() -> Any:  # noqa: ANN401 - a spaCy Language
-    s = config.nlp_settings()
+def _spacy(s: NlpSettings) -> Any:  # noqa: ANN401 - a spaCy Language
 
     def load() -> object:
         import spacy  # noqa: PLC0415 - optional dependency
@@ -193,12 +195,12 @@ def _spacy() -> Any:  # noqa: ANN401 - a spaCy Language
         spacy.require_cpu()
         return spacy.load(s.ner_model)
 
-    return _model(f"spacy:{s.ner_model}", load)
+    return _model(f"spacy:{s.ner_model}", load, s.threads)
 
 
-def names(text: str) -> list[str] | None:
+def names(s: NlpSettings, text: str) -> list[str] | None:
     """Named entities in ``text`` (people, places, organisations, things), minus dates, numbers and the like."""
-    nlp = _spacy()
+    nlp = _spacy(s)
     if nlp is None:
         return None
     out: list[str] = []
@@ -212,13 +214,13 @@ def names(text: str) -> list[str] | None:
     return out
 
 
-def agency(text: str, player: str, player_input: str) -> list[str] | None:
+def agency(s: NlpSettings, text: str, player: str, player_input: str) -> list[str] | None:
     """Sentences of the narration in which the player does something they did not write.
 
     The rule: a finite verb outside quoted speech whose subject is "you" or the player's name (also through "and"),
     which is not a perception verb and whose lemma does not occur in the player's own input.
     """
-    nlp = _spacy()
+    nlp = _spacy(s)
     if nlp is None:
         return None
     typed = {t.lemma_.lower() for t in nlp(player_input)} if player_input.strip() else set()
@@ -301,12 +303,13 @@ def moment_hypotheses(who: str, does: str, says: str, key_phrase: str, player: s
 
 
 def moment_scores(
-    prose: str, player: str, hypotheses: Sequence[Sequence[str]]
+    s: NlpSettings, prose: str, player: str, hypotheses: Sequence[Sequence[str]]
 ) -> list[float | None] | None:
     """For each moment (its hypotheses), how likely it is missing from the prose: 1 - the lowest entailment of its
     parts. None for a moment with nothing to check; None overall if the model is unavailable."""
-    s = config.nlp_settings()
-    nli: _Nli | None = _model(f"nli:{s.nli_model}", lambda: _Nli(s.nli_model, int8=s.nli_int8))
+    nli: _Nli | None = _model(
+        f"nli:{s.nli_model}", lambda: _Nli(s.nli_model, int8=s.nli_int8), s.threads
+    )
     if nli is None:
         return None
     premise = third_person(prose, player)

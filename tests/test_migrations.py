@@ -1,0 +1,55 @@
+"""Older saves load, upgraded to the current shape (game.migrations)."""
+
+import copy
+
+from agentic_tavern.game import writer as W
+from agentic_tavern.game.llm_schemas import (
+    CarriedItem,
+)
+from agentic_tavern.game.migrations import load_game, upgrade_game
+from tests.fakes import sheet
+
+
+def test_old_saves_still_load(game):
+    data = game.model_dump(exclude={"threads", "version", "turn_summaries", "arc_state", "chapter"})
+    data["turn"] = 1
+    data["transcript"] = [
+        {"id": 0, "seq": 1, "turn": 0, "kind": "dialogue", "speaker_id": "lucy", "text": "Hi."}
+    ]
+    old = load_game(data)
+    assert (
+        [t.id for t in old.threads] == ["t1", "t2"]
+        and old.arc_state == "active"
+        and old.version == "0.1.0"
+    )
+    history = [
+        m["content"] for m in W.writer_messages(old, "x", sheet()) if m["role"] == "assistant"
+    ]
+    assert history == ['Lucy Kushinada: "Hi."']
+
+
+def test_old_saves_get_an_arc_clock(game):
+    data = game.model_dump()
+    data.update(version="0.2.0", last_advance_turn=4, last_arc_turn=0)
+    assert load_game(data).last_arc_turn == 4
+
+
+def test_upgrades_leave_current_saves_alone_and_run_once(game):
+    data = game.model_dump() | {"last_advance_turn": 4, "last_arc_turn": 0}
+    assert load_game(dict(data)).last_arc_turn == 0  # 0.3.0+ keeps its own arc clock
+    old = upgrade_game(data | {"version": "0.2.0"})
+    assert old["last_arc_turn"] == 4 and old["version"] == "0.2.0"
+    assert upgrade_game(copy.deepcopy(old)) == old
+
+
+def test_old_saves_with_string_inventory_load(game):
+    data = game.model_dump() | {"inventory": ["a map case"]}
+    assert load_game(data).inventory == [CarriedItem(name="a map case")]
+
+
+def test_old_saves_have_no_assumed_items_and_the_first_opening(game):
+    raw = game.model_dump()
+    raw.pop("greeting")
+    raw["inventory"] = [{"name": "a map case", "concealed": False}]
+    old = load_game(raw)
+    assert old.greeting == 0 and old.inventory == [CarriedItem(name="a map case")]

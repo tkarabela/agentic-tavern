@@ -1,0 +1,4830 @@
+// Generated from ../openapi.json by `npm run gen:api` (scripts/gen-api.ts). Do not edit.
+
+export interface paths {
+  "/api/cards": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Cards */
+    get: operations["list_cards"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Card */
+    get: operations["get_card"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/avatar": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Card Avatar */
+    get: operations["get_card_avatar"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Games */
+    get: operations["list_games"];
+    put?: never;
+    /** Create Game */
+    post: operations["create_game"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Game
+     * @description The game's state, with the transcript entries changed since ``since`` (everything after an epoch change).
+     */
+    get: operations["get_game"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/chapter": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Chapter Choice */
+    post: operations["chapter_choice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/entries/{entry_id}/calls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Step Calls
+     * @description The LLM calls of a step entry, prompts and responses included (its ``StepView`` only counts them).
+     */
+    get: operations["step_calls"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Game Events
+     * @description The game as it changes: an event per change, each a ``GameView`` of what changed since the previous one.
+     *
+     *     The first event answers ``since`` and ``epoch`` as ``GET /api/games/{game_id}`` would; a client that
+     *     reconnects passes the last event's ``seq`` and ``epoch``. ``world`` is left out while it has not changed.
+     *     The stream ends when the server stops.
+     */
+    get: operations["game_events"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/fork": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Fork Game */
+    post: operations["fork_game"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/portrait": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Game Portrait
+     * @description The player's portrait as it was when the game started.
+     */
+    get: operations["get_game_portrait"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/reroll": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reroll
+     * @description Swipe: run the latest turn again from its pre-turn snapshot, keeping the current outcome as a variant.
+     */
+    post: operations["reroll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/retry-start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Retry Start
+     * @description Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over cleanly.
+     */
+    post: operations["retry_start"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/swipe": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Swipe
+     * @description Switch the latest turn to another of its variants; the chosen one becomes the canonical state.
+     */
+    post: operations["swipe"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/turn": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Take Turn */
+    post: operations["take_turn"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undo */
+    post: operations["undo"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/ingest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Ingest */
+    post: operations["start_ingest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/jobs/{job_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Job */
+    get: operations["get_job"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/models/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Models Status
+     * @description Are the planner and writer endpoints online and accepting our credentials? (cached for a few seconds)
+     */
+    get: operations["get_models_status"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/players": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Players */
+    get: operations["list_players"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/players/{slug}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Put Player */
+    put: operations["put_player"];
+    post?: never;
+    /** Delete Player */
+    delete: operations["delete_player"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/players/{slug}/portrait": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Portrait */
+    get: operations["get_portrait"];
+    /**
+     * Put Portrait
+     * @description Set the player's portrait: the request body is the image itself (PNG, JPEG or WebP).
+     */
+    put: operations["put_portrait"];
+    post?: never;
+    /** Delete Portrait */
+    delete: operations["delete_portrait"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Runs */
+    get: operations["list_runs"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Run */
+    get: operations["get_run"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+  schemas: {
+    /**
+     * Accepted
+     * @description The work was started in the background; poll the game to follow it.
+     */
+    Accepted: {
+      /**
+       * Accepted
+       * @default true
+       * @constant
+       */
+      accepted: true;
+    };
+    /** AcceptedEvent */
+    AcceptedEvent: {
+      /**
+       * Actor Ids
+       * @default []
+       */
+      actor_ids: string[];
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Public
+       * @description true if everyone present could perceive it
+       * @default true
+       */
+      public: boolean;
+      /**
+       * Witness Ids
+       * @description ids who perceived it first-hand (include 'player' if the player did)
+       */
+      witness_ids: string[];
+    };
+    /**
+     * ActionKind
+     * @description What produced a turn (``LastAction``, replayed by a swipe).
+     * @enum {string}
+     */
+    ActionKind: "turn" | "chapter";
+    /** ActorDirection */
+    ActorDirection: {
+      /**
+       * Character Id
+       * @default
+       */
+      character_id: string;
+      /**
+       * Note
+       * @description Private nudge for this NPC: what they want or will try now. Never a script of their lines.
+       * @default
+       */
+      note: string;
+    };
+    /** ActorStep */
+    ActorStep: {
+      /**
+       * Action
+       * @description What you physically do (may be empty)
+       * @default
+       */
+      action: string;
+      /**
+       * Inner Thought
+       * @description Private thought (never shown to others)
+       * @default
+       */
+      inner_thought: string;
+      /**
+       * Intent
+       * @description What you are trying to achieve right now
+       * @default
+       */
+      intent: string;
+      /**
+       * Key Phrase
+       * @description A short exact phrase that must be said verbatim (a name, a promise, a password), else empty
+       * @default
+       */
+      key_phrase: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "actor";
+      memory: components["schemas"]["MemoryTrace"] | null;
+      /**
+       * Mood
+       * @description One or two words
+       * @default
+       */
+      mood: string;
+      /**
+       * Perception
+       * @description What you noticed this beat
+       * @default
+       */
+      perception: string;
+      /**
+       * Proposed Events
+       * @description World changes you attempt (the Game Master decides outcomes)
+       */
+      proposed_events: string[];
+      /**
+       * Reveals
+       * @description Private facts/secrets you deliberately disclose in this beat, and to whom
+       */
+      reveals: components["schemas"]["Reveal"][];
+      /**
+       * Speech Intent
+       * @description What you want to say aloud, as a plain gist - a writer will voice it in your style (empty if silent)
+       * @default
+       */
+      speech_intent: string;
+    };
+    /** AdjudicatorStep */
+    AdjudicatorStep: {
+      /**
+       * Accepted Events
+       * @default []
+       */
+      accepted_events: components["schemas"]["AcceptedEvent"][];
+      beat_sheet: components["schemas"]["BeatSheet"];
+      /**
+       * @description landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress
+       * @default in_progress
+       */
+      beat_status: components["schemas"]["BeatStatus"];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "adjudicator";
+      /**
+       * Milestone Updates
+       * @default []
+       */
+      milestone_updates: components["schemas"]["MilestoneUpdate"][];
+      /**
+       * Npc Updates
+       * @default []
+       */
+      npc_updates: components["schemas"]["NPCUpdate"][];
+      /**
+       * Objects Added
+       * @default []
+       */
+      objects_added: string[];
+      /**
+       * Objects Removed
+       * @default []
+       */
+      objects_removed: string[];
+      /**
+       * Rejected
+       * @default []
+       */
+      rejected: components["schemas"]["Rejection"][];
+      /**
+       * Scene Closed
+       * @description true if this beat ends the scene (location/time jump or scene goal resolved)
+       * @default false
+       */
+      scene_closed: boolean;
+      /**
+       * Scene Summary
+       * @description If scene_closed: 2-4 sentence factual summary of the scene
+       * @default
+       */
+      scene_summary: string;
+      scene_update: components["schemas"]["SceneUpdate"];
+      /**
+       * Story Moved
+       * @description true if something consequential changed this turn - a relationship, a plan, information, a location, a possession - whether or not it concerns the planned arc; false if the turn only repeated or idled
+       * @default true
+       */
+      story_moved: boolean;
+      /**
+       * Story Moved Recorded
+       * @default true
+       */
+      story_moved_recorded: boolean;
+      /**
+       * Thread Updates
+       * @default []
+       */
+      thread_updates: components["schemas"]["ThreadUpdate"][];
+      /**
+       * Turn Summary
+       * @description 1-2 factual sentences: what happened this turn (for the story log)
+       * @default
+       */
+      turn_summary: string;
+    };
+    /** ArcPlannerStep */
+    ArcPlannerStep: {
+      arc: components["schemas"]["DirectorArc"];
+      /**
+       * Carried Over
+       * @description Unfinished milestones/threads of the ended chapter that the new arc picks up (title + how)
+       */
+      carried_over: string[];
+      /**
+       * Dropped
+       * @description Unfinished milestones of the ended chapter that no longer matter (title + why)
+       */
+      dropped: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "arc_planner";
+      /**
+       * New Threads
+       * @description 1-3 new threads seeded by the ending (ids must not reuse existing ones)
+       */
+      new_threads: components["schemas"]["Thread"][];
+      /**
+       * Previous Summary
+       * @description 3-5 sentence summary of the chapter that just ended
+       * @default
+       */
+      previous_summary: string;
+      scene: components["schemas"]["SceneSnapshot"];
+      /**
+       * Time Skip
+       * @description How much time passes before the new chapter (may be 'none')
+       * @default
+       */
+      time_skip: string;
+      /**
+       * Title
+       * @description Title of the new chapter
+       * @default
+       */
+      title: string;
+    };
+    /** ArcRevision */
+    ArcRevision: {
+      /** Reason */
+      reason: string;
+      /**
+       * Replaced Milestones
+       * @default []
+       */
+      replaced_milestones: string[];
+      /** Turn */
+      turn: number;
+    };
+    /**
+     * ArcState
+     * @enum {string}
+     */
+    ArcState: "active" | "finale" | "awaiting_choice" | "ended";
+    /**
+     * BaseView
+     * @description The parts of the ingested session the game view shows.
+     */
+    BaseView: {
+      analysis: components["schemas"]["CardAnalysis"] | null;
+      /** Card Id */
+      card_id: string;
+      /** Card Name */
+      card_name: string;
+      /**
+       * Characters
+       * @default []
+       */
+      characters: components["schemas"]["CharacterRecord"][];
+      player_integration: components["schemas"]["PlayerIntegration"] | null;
+      /**
+       * Threads
+       * @default []
+       */
+      threads: components["schemas"]["Thread"][];
+    };
+    /** BeatCandidate */
+    BeatCandidate: {
+      /**
+       * Description
+       * @description What should happen in the world next (not prose, not player actions)
+       * @default
+       */
+      description: string;
+      /** @default advance */
+      kind: components["schemas"]["BeatKind"];
+      /**
+       * @description high = forces the player to choose or act right now (a dilemma, a threat, an ultimatum); medium = something shifts and invites a response; low = texture, character, relationship, room to breathe or explore
+       * @default medium
+       */
+      pressure: components["schemas"]["Pressure"];
+      /**
+       * Rationale
+       * @default
+       */
+      rationale: string;
+      scores: components["schemas"]["BeatScores"];
+      /**
+       * Surprise Id
+       * @description planned surprise id if this realises one, else empty
+       * @default
+       */
+      surprise_id: string;
+      /**
+       * Thread Id
+       * @description thread it acts on
+       * @default
+       */
+      thread_id: string;
+    };
+    /**
+     * BeatKind
+     * @enum {string}
+     */
+    BeatKind: "advance" | "complicate" | "surprise" | "breather";
+    /** BeatScores */
+    BeatScores: {
+      /**
+       * Npc Motive
+       * @description 0-3: driven by an NPC's own goals
+       * @default 0
+       */
+      npc_motive: number;
+      /**
+       * Payoff
+       * @description 0-3: pays off or advances an established thread
+       * @default 0
+       */
+      payoff: number;
+      /**
+       * Plausibility
+       * @description 0-3: follows from established facts
+       * @default 0
+       */
+      plausibility: number;
+      /**
+       * Player Fit
+       * @description 0-3: builds on what the player is doing and cares about right now
+       * @default 0
+       */
+      player_fit: number;
+      /**
+       * Reversibility
+       * @description 0-3: leaves room to recover / change course
+       * @default 0
+       */
+      reversibility: number;
+    };
+    /** BeatSheet */
+    BeatSheet: {
+      /**
+       * Closing Hook
+       * @description The final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'). Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap.
+       * @default
+       */
+      closing_hook: string;
+      /**
+       * @description short = 1 paragraph, medium = 2-3, long = 4-5
+       * @default medium
+       */
+      length: components["schemas"]["ProseLength"];
+      /**
+       * May State
+       * @description Facts the prose may state openly now (things the player perceives or learns)
+       */
+      may_state: string[];
+      /**
+       * Moments
+       * @description What happens in this beat, in order
+       */
+      moments: components["schemas"]["Moment"][];
+      /**
+       * Outcome
+       * @description How the player's attempts turn out, as observable facts. Never the player's feelings, words or new actions.
+       * @default
+       */
+      outcome: string;
+    };
+    /**
+     * BeatStatus
+     * @enum {string}
+     */
+    BeatStatus: "in_progress" | "landed" | "blocked";
+    /**
+     * CandidateRecord
+     * @description A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded).
+     */
+    CandidateRecord: {
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /** @default advance */
+      kind: components["schemas"]["BeatKind"];
+      pressure: components["schemas"]["Pressure"] | null;
+      /**
+       * Rationale
+       * @default
+       */
+      rationale: string;
+      /**
+       * Scores
+       * @default {}
+       */
+      scores: {
+        [key: string]: number;
+      };
+      /**
+       * Surprise Id
+       * @default
+       */
+      surprise_id: string;
+      /**
+       * Thread Id
+       * @default
+       */
+      thread_id: string;
+    };
+    /** CardAnalysis */
+    CardAnalysis: {
+      /**
+       * Canon Facts
+       * @description Concrete, story-relevant facts the card establishes (places, events, factions, items)
+       */
+      canon_facts: string[];
+      /**
+       * @description single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person
+       * @default single_character
+       */
+      card_kind: components["schemas"]["CardKind"];
+      /**
+       * Cast
+       * @description Every named character the card defines or mentions (do NOT include {{user}})
+       */
+      cast: components["schemas"]["CastEntry"][];
+      /**
+       * Content Notes
+       * @description Mature themes or sensitive content present in the card that the director should handle deliberately
+       */
+      content_notes: string[];
+      /**
+       * Implied Player Role
+       * @description What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.
+       * @default
+       */
+      implied_player_role: string;
+      /**
+       * Opening Situation
+       * @description The situation established by the card's first message / scenario, in neutral summary form
+       * @default
+       */
+      opening_situation: string;
+      setting: components["schemas"]["Setting"];
+      /**
+       * Style Directives
+       * @description Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.
+       */
+      style_directives: string[];
+    };
+    /** CardDetail */
+    CardDetail: {
+      /** Alternate Greetings */
+      alternate_greetings: string[];
+      /** Card Id */
+      card_id: string;
+      /** Char Counts */
+      char_counts: {
+        [key: string]: number;
+      };
+      /** Character Book */
+      character_book: components["schemas"]["LoreEntry"][];
+      /**
+       * Creator
+       * @default
+       */
+      creator: string;
+      /**
+       * Creator Notes
+       * @default
+       */
+      creator_notes: string;
+      /**
+       * Depth Prompt
+       * @default
+       */
+      depth_prompt: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * First Mes
+       * @default
+       */
+      first_mes: string;
+      /**
+       * Mes Example
+       * @default
+       */
+      mes_example: string;
+      /** Name */
+      name: string;
+      /**
+       * Personality
+       * @default
+       */
+      personality: string;
+      /**
+       * Post History Instructions
+       * @default
+       */
+      post_history_instructions: string;
+      /**
+       * Scenario
+       * @default
+       */
+      scenario: string;
+      /** Source File */
+      source_file: string;
+      /** Spec */
+      spec: string;
+      /**
+       * System Prompt
+       * @default
+       */
+      system_prompt: string;
+      /** Tags */
+      tags: string[];
+    };
+    /**
+     * CardKind
+     * @enum {string}
+     */
+    CardKind: "single_character" | "multi_character" | "scenario_narrator";
+    /** CardList */
+    CardList: {
+      /** Cards */
+      cards: components["schemas"]["CardSummary"][];
+      /** Errors */
+      errors: {
+        [key: string]: string;
+      };
+    };
+    /** CardSummary */
+    CardSummary: {
+      /** Avatar */
+      avatar: boolean;
+      /** Card Id */
+      card_id: string;
+      /** Greetings */
+      greetings: number;
+      /** Name */
+      name: string;
+      /** Source File */
+      source_file: string;
+      /** Spec */
+      spec: string;
+      /** Tags */
+      tags: string[];
+      /** Total Chars */
+      total_chars: number;
+    };
+    /**
+     * CarriedItem
+     * @description Something the player carries; NPCs only see the items that are not concealed.
+     */
+    CarriedItem: {
+      /**
+       * Assumed
+       * @description Openings only: true if the player never said they carry it (the card or the scene merely implies it); only the player can confirm or deny an assumed item
+       * @default false
+       */
+      assumed: boolean;
+      /**
+       * Concealed
+       * @description true if it is hidden on the player (tucked in a boot, under a coat) so others cannot see it
+       * @default false
+       */
+      concealed: boolean;
+      /**
+       * Name
+       * @description The item, with its state (e.g. 'a folded chart, water-stained')
+       * @default
+       */
+      name: string;
+    };
+    /** CastEntry */
+    CastEntry: {
+      /**
+       * Name
+       * @description Character name as used in the card
+       * @default
+       */
+      name: string;
+      /**
+       * @description primary = a character this card is meant to portray; secondary = NPC with real characterization in the card (own personality/description) or who is present in the opening scene; mentioned = name-only / listed as an associate
+       * @default mentioned
+       */
+      role: components["schemas"]["CastRole"];
+      /**
+       * Summary
+       * @description One-sentence summary
+       * @default
+       */
+      summary: string;
+    };
+    /**
+     * CastRole
+     * @enum {string}
+     */
+    CastRole: "primary" | "secondary" | "mentioned";
+    /** Chapter */
+    Chapter: {
+      arc: components["schemas"]["DirectorArc"];
+      /**
+       * Ending
+       * @default
+       */
+      ending: string;
+      /**
+       * Milestone Status
+       * @default {}
+       */
+      milestone_status: {
+        [key: string]: components["schemas"]["MilestoneStatus"];
+      };
+      /** Number */
+      number: number;
+      /**
+       * Summary
+       * @default
+       */
+      summary: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /**
+     * ChapterChoice
+     * @enum {string}
+     */
+    ChapterChoice: "end" | "continue";
+    /** ChapterRequest */
+    ChapterRequest: {
+      choice: components["schemas"]["ChapterChoice"];
+    };
+    /** CharacterRecord */
+    CharacterRecord: {
+      /**
+       * Appearance
+       * @default
+       */
+      appearance: string;
+      /**
+       * Backstory
+       * @description Concise backstory (what shaped them)
+       * @default
+       */
+      backstory: string;
+      /** Beliefs About Player */
+      beliefs_about_player: components["schemas"]["Knowledge"][];
+      /**
+       * Boundaries
+       * @description Things this character would never do / behavioural constraints for faithful portrayal
+       */
+      boundaries: string[];
+      /**
+       * Fears
+       * @description Fears, wounds, vulnerabilities
+       */
+      fears: string[];
+      goals: components["schemas"]["Goals"];
+      /**
+       * History With Player
+       * @default
+       */
+      history_with_player: string;
+      /** Id */
+      id: string;
+      /**
+       * Knowledge
+       * @description What this character knows about the world/plot. provenance=card if stated, inferred otherwise
+       */
+      knowledge: components["schemas"]["Knowledge"][];
+      /**
+       * Knowledge Limits
+       * @description Important things this character does NOT know or is wrong about
+       */
+      knowledge_limits: string[];
+      /**
+       * Name
+       * @default
+       */
+      name: string;
+      /**
+       * Relationships
+       * @description Relationships to other named characters
+       */
+      relationships: components["schemas"]["Relationship"][];
+      /** @default secondary */
+      role: components["schemas"]["CastRole"];
+      /**
+       * Secrets
+       * @description Things they hide from others (including from {{user}})
+       */
+      secrets: string[];
+      /** Source Card Id */
+      source_card_id: string;
+      /**
+       * Stance Toward Player
+       * @default
+       */
+      stance_toward_player: string;
+      /**
+       * Summary
+       * @description 2-sentence summary of who they are
+       * @default
+       */
+      summary: string;
+      /**
+       * Traits
+       * @description Core personality traits
+       */
+      traits: string[];
+      voice: components["schemas"]["Voice"];
+    };
+    /**
+     * CommitStep
+     * @description What a turn changed, as readable lines.
+     */
+    CommitStep: {
+      /**
+       * Arc
+       * @default
+       */
+      arc: string;
+      /**
+       * Beat
+       * @default
+       */
+      beat: string;
+      /**
+       * Events
+       * @default []
+       */
+      events: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "commit";
+      /**
+       * Milestones
+       * @default []
+       */
+      milestones: string[];
+      /**
+       * Nlp Names
+       * @default {}
+       */
+      nlp_names: {
+        [key: string]: unknown;
+      };
+      /**
+       * Planned Exits
+       * @default []
+       */
+      planned_exits: string[];
+      /**
+       * Reveals
+       * @default []
+       */
+      reveals: string[];
+      /**
+       * Scene
+       * @default []
+       */
+      scene: string[];
+      /**
+       * Scene Closed
+       * @default
+       */
+      scene_closed: string;
+      /**
+       * Threads
+       * @default []
+       */
+      threads: string[];
+    };
+    /** ContinuityIssue */
+    ContinuityIssue: {
+      /**
+       * Fix
+       * @description A concrete instruction for the writer to fix it
+       * @default
+       */
+      fix: string;
+      /** @default other */
+      kind: components["schemas"]["IssueKind"];
+      /**
+       * Problem
+       * @description What is wrong, in one sentence
+       * @default
+       */
+      problem: string;
+      /**
+       * Quote
+       * @description A short exact quote from the prose where the problem is
+       * @default
+       */
+      quote: string;
+    };
+    /** ContinuityStep */
+    ContinuityStep: {
+      /**
+       * Checks
+       * @default []
+       */
+      checks: string[];
+      /**
+       * Final
+       * @default false
+       */
+      final: boolean;
+      /**
+       * Issues
+       * @default []
+       */
+      issues: components["schemas"]["ContinuityIssue"][];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "continuity";
+      /**
+       * Llm
+       * @default true
+       */
+      llm: boolean;
+      /**
+       * Nlp
+       * @default {}
+       */
+      nlp: {
+        [key: string]: unknown;
+      };
+      /**
+       * Notes
+       * @default
+       */
+      notes: string;
+      /**
+       * Rewrite
+       * @default false
+       */
+      rewrite: boolean;
+      /**
+       * Rewrite On
+       * @default
+       */
+      rewrite_on: components["schemas"]["ReviewMode"] | "";
+      /**
+       * Suspects
+       * @default []
+       */
+      suspects: string[];
+      /** @default ok */
+      verdict: components["schemas"]["Verdict"];
+    };
+    /** DirectorArc */
+    DirectorArc: {
+      /**
+       * Central Question
+       * @description The central dramatic question of the story
+       * @default
+       */
+      central_question: string;
+      /**
+       * Milestones
+       * @description 4-6 possible milestones, roughly ordered, none requiring a specific player decision
+       */
+      milestones: components["schemas"]["Milestone"][];
+      /**
+       * Open Questions
+       * @description Unresolved mysteries the story can pay off
+       */
+      open_questions: string[];
+      /**
+       * Pacing Notes
+       * @default
+       */
+      pacing_notes: string;
+      /**
+       * Possible Endings
+       * @description 2-4 divergent endings - none is the 'correct' one
+       */
+      possible_endings: components["schemas"]["Ending"][];
+      /**
+       * Premise
+       * @default
+       */
+      premise: string;
+      /**
+       * Replan Triggers
+       * @description Player actions/world changes that should force the arc to be replanned
+       */
+      replan_triggers: string[];
+      /**
+       * Surprises
+       * @description 2-4 causally grounded surprise candidates
+       */
+      surprises: components["schemas"]["Surprise"][];
+      /**
+       * Themes
+       * @default []
+       */
+      themes: string[];
+    };
+    /**
+     * DirectorStep
+     * @description A director call (``DirectorTurn`` and why it ran); when it was skipped only ``pacing`` is filled.
+     */
+    DirectorStep: {
+      /**
+       * Actor Directions
+       * @default []
+       */
+      actor_directions: components["schemas"]["ActorDirection"][];
+      /**
+       * Arc Revision Reason
+       * @default
+       */
+      arc_revision_reason: string;
+      /**
+       * Candidates
+       * @default []
+       */
+      candidates: components["schemas"]["CandidateRecord"][];
+      /**
+       * Chosen Index
+       * @default 0
+       */
+      chosen_index: number;
+      /**
+       * Enter Character Ids
+       * @default []
+       */
+      enter_character_ids: string[];
+      /**
+       * Exit Character Ids
+       * @default []
+       */
+      exit_character_ids: string[];
+      /**
+       * Finale Ending
+       * @default
+       */
+      finale_ending: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "director";
+      /**
+       * Milestone Updates
+       * @default []
+       */
+      milestone_updates: components["schemas"]["MilestoneUpdate"][];
+      /**
+       * New Milestones
+       * @default []
+       */
+      new_milestones: components["schemas"]["Milestone"][];
+      /**
+       * New Threads
+       * @default []
+       */
+      new_threads: components["schemas"]["Thread"][];
+      /**
+       * Pacing
+       * @default
+       */
+      pacing: string;
+      /**
+       * Reason
+       * @default
+       */
+      reason: string;
+      /**
+       * Scene Goal
+       * @default
+       */
+      scene_goal: string;
+      /**
+       * Urgent Character Ids
+       * @default []
+       */
+      urgent_character_ids: string[];
+    };
+    /**
+     * EmptyStep
+     * @description A step that recorded nothing (yet): still running, failed, or one with nothing to show.
+     */
+    EmptyStep: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "empty";
+    };
+    /** Ending */
+    Ending: {
+      /**
+       * Conditions
+       * @description What player choices / world states would lead here
+       * @default
+       */
+      conditions: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /**
+     * EntryView
+     * @description One transcript entry. 0.1.0's narration and dialogue entries come as prose.
+     */
+    EntryView: {
+      /** Id */
+      id: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "player" | "prose" | "chapter" | "system" | "step";
+      /** Seq */
+      seq: number;
+      /** Speaker Ids */
+      speaker_ids: string[];
+      step: components["schemas"]["StepView"] | null;
+      /** Streaming */
+      streaming: boolean;
+      /** Text */
+      text: string;
+      /** Turn */
+      turn: number;
+    };
+    /** ErrorDetail */
+    ErrorDetail: {
+      /** Detail */
+      detail: string;
+    };
+    /**
+     * EventOrigin
+     * @description Where a seed event comes from.
+     * @enum {string}
+     */
+    EventOrigin: "card" | "derived";
+    /** EventRecord */
+    EventRecord: {
+      /**
+       * Actor Ids
+       * @default []
+       */
+      actor_ids: string[];
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /** Id */
+      id: string;
+      /**
+       * Location
+       * @default
+       */
+      location: string;
+      /**
+       * Public
+       * @default true
+       */
+      public: boolean;
+      /**
+       * Scene
+       * @default 0
+       */
+      scene: number;
+      /** @default gm */
+      source: components["schemas"]["EventSource"];
+      /**
+       * Turn
+       * @default 0
+       */
+      turn: number;
+      /**
+       * Witness Ids
+       * @default []
+       */
+      witness_ids: string[];
+    };
+    /**
+     * EventSource
+     * @description Who put an event in the ledger.
+     * @enum {string}
+     */
+    EventSource: "seed" | "player" | "npc" | "gm" | "reveal";
+    /**
+     * FactSource
+     * @description Where a character's knowledge comes from.
+     * @enum {string}
+     */
+    FactSource: "card" | "inferred";
+    /**
+     * Feasibility
+     * @enum {string}
+     */
+    Feasibility: "ok" | "questionable" | "impossible";
+    /** ForkRequest */
+    ForkRequest: {
+      /** Turn */
+      turn?: number | null;
+    };
+    /** ForkResult */
+    ForkResult: {
+      /** Game Id */
+      game_id: string;
+      /** Turn */
+      turn: number;
+    };
+    /** GameCreated */
+    GameCreated: {
+      /** Game Id */
+      game_id: string;
+    };
+    /** GameSummary */
+    GameSummary: {
+      /** Card Id */
+      card_id: string;
+      /** Created At */
+      created_at: string;
+      /** Game Id */
+      game_id: string;
+      /** Player Name */
+      player_name: string;
+      /** Title */
+      title: string;
+      /** Turn */
+      turn: number;
+      /** Updated */
+      updated: number;
+    };
+    /**
+     * GameView
+     * @description A game as it changed since ``since``: the entries changed since then (all of them when ``full``).
+     *
+     *     ``GET /api/games/{id}`` returns one; ``GET /api/games/{id}/events`` streams one per change.
+     */
+    GameView: {
+      base: components["schemas"]["BaseView"] | null;
+      /** Busy */
+      busy: boolean;
+      /** Current Step */
+      current_step: string;
+      /** Entries */
+      entries: components["schemas"]["EntryView"][];
+      /** Epoch */
+      epoch: number;
+      /** Full */
+      full: boolean;
+      /** Game Id */
+      game_id: string;
+      models: components["schemas"]["ModelsInfo"];
+      /** Opening Missing */
+      opening_missing: boolean;
+      /** Player Portrait */
+      player_portrait: boolean | null;
+      /** Seq */
+      seq: number;
+      world: components["schemas"]["GameWorld"] | null;
+    };
+    /**
+     * GameWorld
+     * @description Everything about a game except its ingested base and its transcript: what clients see as its world.
+     */
+    GameWorld: {
+      /**
+       * Actor Directions
+       * @default {}
+       */
+      actor_directions: {
+        [key: string]: string;
+      };
+      arc: components["schemas"]["DirectorArc"];
+      /**
+       * Arc Revisions
+       * @default []
+       */
+      arc_revisions: components["schemas"]["ArcRevision"][];
+      /** @default active */
+      arc_state: components["schemas"]["ArcState"];
+      /**
+       * Avoid Phrases
+       * @default []
+       */
+      avoid_phrases: string[];
+      /**
+       * Beat History
+       * @default []
+       */
+      beat_history: components["schemas"]["BeatKind"][];
+      /** @default in_progress */
+      beat_status: components["schemas"]["BeatStatus"];
+      /**
+       * Beat Turn
+       * @default 0
+       */
+      beat_turn: number;
+      /**
+       * Busy
+       * @default false
+       */
+      busy: boolean;
+      /**
+       * Card First Mes
+       * @default
+       */
+      card_first_mes: string;
+      /** Card Id */
+      card_id: string;
+      /**
+       * Chapter
+       * @default 1
+       */
+      chapter: number;
+      /**
+       * Chapter First Beat
+       * @default 0
+       */
+      chapter_first_beat: number;
+      /**
+       * Chapter First Scene
+       * @default 0
+       */
+      chapter_first_scene: number;
+      /**
+       * Chapter Title
+       * @default
+       */
+      chapter_title: string;
+      /**
+       * Chapters
+       * @default []
+       */
+      chapters: components["schemas"]["Chapter"][];
+      /**
+       * Created At
+       * @default
+       */
+      created_at: string;
+      current_beat: components["schemas"]["BeatCandidate"] | null;
+      /**
+       * Current Step
+       * @default
+       */
+      current_step: string;
+      /**
+       * Epoch
+       * @default 0
+       */
+      epoch: number;
+      /**
+       * Finale Ending
+       * @default
+       */
+      finale_ending: string;
+      /**
+       * Finale Turn
+       * @default 0
+       */
+      finale_turn: number;
+      /**
+       * Force Director
+       * @default true
+       */
+      force_director: boolean;
+      /** Game Id */
+      game_id: string;
+      /**
+       * Greeting
+       * @default 0
+       */
+      greeting: number;
+      /**
+       * Inventory
+       * @default []
+       */
+      inventory: components["schemas"]["CarriedItem"][];
+      /**
+       * Knowledge
+       * @default {}
+       */
+      knowledge: {
+        [key: string]: string[];
+      };
+      last_action: components["schemas"]["LastAction"] | null;
+      /**
+       * Last Advance Turn
+       * @default 0
+       */
+      last_advance_turn: number;
+      /**
+       * Last Arc Turn
+       * @default 0
+       */
+      last_arc_turn: number;
+      /**
+       * Last Director Turn
+       * @default -100
+       */
+      last_director_turn: number;
+      /**
+       * Last Milestone Turn
+       * @default 0
+       */
+      last_milestone_turn: number;
+      /**
+       * Ledger
+       * @default []
+       */
+      ledger: components["schemas"]["EventRecord"][];
+      /**
+       * Milestone Status
+       * @default {}
+       */
+      milestone_status: {
+        [key: string]: components["schemas"]["MilestoneStatus"];
+      };
+      /**
+       * Npc State
+       * @default {}
+       */
+      npc_state: {
+        [key: string]: components["schemas"]["NPCRuntime"];
+      };
+      /**
+       * Ooc Notes
+       * @default []
+       */
+      ooc_notes: string[];
+      /**
+       * Pending Ooc
+       * @default
+       */
+      pending_ooc: string;
+      player: components["schemas"]["PlayerProfile-Output"];
+      /**
+       * Pressure History
+       * @default []
+       */
+      pressure_history: components["schemas"]["Pressure"][];
+      /** Run Id */
+      run_id: string;
+      scene: components["schemas"]["SceneSnapshot"];
+      /**
+       * Scene Index
+       * @default 0
+       */
+      scene_index: number;
+      /**
+       * Scene Start Turn
+       * @default 0
+       */
+      scene_start_turn: number;
+      /**
+       * Scene Summaries
+       * @default []
+       */
+      scene_summaries: string[];
+      /**
+       * Seq
+       * @default 0
+       */
+      seq: number;
+      /**
+       * Swipe Count
+       * @default 1
+       */
+      swipe_count: number;
+      /**
+       * Swipe Index
+       * @default 0
+       */
+      swipe_index: number;
+      /**
+       * Thread Status
+       * @default {}
+       */
+      thread_status: {
+        [key: string]: components["schemas"]["ThreadStatus"];
+      };
+      /**
+       * Threads
+       * @default []
+       */
+      threads: components["schemas"]["Thread"][];
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /**
+       * Turn
+       * @default 0
+       */
+      turn: number;
+      /**
+       * Turn Summaries
+       * @default {}
+       */
+      turn_summaries: {
+        [key: string]: string;
+      };
+      /**
+       * Used Surprise Ids
+       * @default []
+       */
+      used_surprise_ids: string[];
+      /**
+       * Version
+       * @default 0.4.0
+       */
+      version: string;
+    };
+    /** Goals */
+    Goals: {
+      /**
+       * Immediate
+       * @description What they want right now / in the opening scene
+       */
+      immediate: string[];
+      /**
+       * Long Term
+       * @description Deeper ambitions or needs
+       */
+      long_term: string[];
+    };
+    /** HTTPValidationError */
+    HTTPValidationError: {
+      /** Detail */
+      detail?: components["schemas"]["ValidationError"][];
+    };
+    /** IngestRequest */
+    IngestRequest: {
+      /** Card Ids */
+      card_ids?: string[] | null;
+      /**
+       * Force Refresh
+       * @default false
+       */
+      force_refresh: boolean;
+      player: components["schemas"]["PlayerProfile-Input"];
+      /** Player Slug */
+      player_slug?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+    };
+    /**
+     * IngestStage
+     * @description The ingestion pipeline's stages, in order (``analyze`` and ``characters`` are cached per card).
+     * @enum {string}
+     */
+    IngestStage: "parse" | "analyze" | "characters" | "player" | "director" | "validate";
+    /** IngestStarted */
+    IngestStarted: {
+      /** Added To Run */
+      added_to_run: boolean;
+      /** Job Id */
+      job_id: string;
+      /** Run Id */
+      run_id: string;
+    };
+    /**
+     * IngestStatus
+     * @enum {string}
+     */
+    IngestStatus: "pending" | "running" | "done" | "cached" | "error" | "skipped";
+    /** InterpreterStep */
+    InterpreterStep: {
+      /**
+       * Addressed Character Ids
+       * @description ids of characters the player speaks to directly
+       */
+      addressed_character_ids: string[];
+      /**
+       * Bluffs
+       * @description Claims the player makes in their spoken words about their own character (what they carry, who they are, their past) that contradict what the player has established: the player profile, what they stated or did earlier, or what this input establishes outside their spoken words (an action, a hidden action, a thought, an OOC note). What the narrator or NPCs said about the player, and unconfirmed items, establish nothing. Each as 'claims ... — the truth: ...'. Empty if none.
+       */
+      bluffs: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "interpreter";
+      /**
+       * Leaves Scene
+       * @default false
+       */
+      leaves_scene: boolean;
+      /**
+       * @description minor = small talk / small gesture; material = changes relationships, plans, resources or a thread; scene_change = leaves, travels or skips time
+       * @default minor
+       */
+      materiality: components["schemas"]["Materiality"];
+      /**
+       * Observable By Npcs
+       * @description What EVERY present character can perceive: speech said aloud verbatim + visible actions; exclude whispers, hidden actions and thoughts
+       * @default
+       */
+      observable_by_npcs: string;
+      /**
+       * Ooc Note
+       * @description Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty
+       * @default
+       */
+      ooc_note: string;
+      /**
+       * @description What the OOC remark asks for: end_chapter = finish the chapter/arc here; end_scene = wrap up this scene; skip_time = jump ahead in time; steer = any other wish about the story; none = no OOC remark
+       * @default none
+       */
+      ooc_request: components["schemas"]["OOCRequest"];
+      /**
+       * Physical Actions
+       * @description Actions the player attempts, as stated
+       */
+      physical_actions: string[];
+      /**
+       * Private Speech
+       * @description Words the player whispers, writes or shows privately to someone, verbatim (only private_to_ids perceive them; others at most see that something was whispered, in observable_by_npcs). Empty if none.
+       * @default
+       */
+      private_speech: string;
+      /**
+       * Private To Ids
+       * @description ids of the characters who perceive private_speech
+       */
+      private_to_ids: string[];
+      /**
+       * Proposed Events
+       * @description World changes the player attempts, each judged for feasibility
+       */
+      proposed_events: components["schemas"]["ProposedEvent"][];
+      /**
+       * Speech
+       * @description What the player says aloud for everyone present, verbatim (empty if nothing; whispers go to private_speech)
+       * @default
+       */
+      speech: string;
+      /**
+       * Summary
+       * @description One-sentence neutral summary of what the player does/says
+       * @default
+       */
+      summary: string;
+      /**
+       * Target Ids
+       * @description ids of characters the player's actions are aimed at
+       */
+      target_ids: string[];
+    };
+    /**
+     * IssueKind
+     * @description A continuity problem the editor found in the prose.
+     * @enum {string}
+     */
+    IssueKind:
+      | "invented_fact"
+      | "contradiction"
+      | "player_agency"
+      | "secret_leak"
+      | "missing_moment"
+      | "wrong_speaker"
+      | "pov_leak"
+      | "other";
+    /** JobStatus */
+    JobStatus: {
+      /** Done */
+      done: boolean;
+      /** Error */
+      error: string | null;
+      /** Job Id */
+      job_id: string;
+      /** Run Id */
+      run_id: string;
+      /** States */
+      states: components["schemas"]["SessionState"][];
+    };
+    /** Knowledge */
+    Knowledge: {
+      /**
+       * Fact
+       * @default
+       */
+      fact: string;
+      /** @default card */
+      provenance: components["schemas"]["FactSource"];
+    };
+    /** LLMCall */
+    LLMCall: {
+      /**
+       * Attempt
+       * @default 1
+       */
+      attempt: number;
+      /**
+       * Cached
+       * @default false
+       */
+      cached: boolean;
+      /** Cached Tokens */
+      cached_tokens: number | null;
+      /** Completion Tokens */
+      completion_tokens: number | null;
+      /**
+       * Context Warning
+       * @default
+       */
+      context_warning: string;
+      /**
+       * Error
+       * @default
+       */
+      error: string;
+      /** First Token S */
+      first_token_s: number | null;
+      /**
+       * Label
+       * @default
+       */
+      label: string;
+      /**
+       * Latency S
+       * @default 0
+       */
+      latency_s: number;
+      /**
+       * Messages
+       * @default []
+       */
+      messages: {
+        [key: string]: unknown;
+      }[];
+      /**
+       * Mode
+       * @default
+       */
+      mode: string;
+      /**
+       * Model
+       * @default
+       */
+      model: string;
+      /**
+       * Ok
+       * @default false
+       */
+      ok: boolean;
+      /**
+       * Params
+       * @default {}
+       */
+      params: {
+        [key: string]: unknown;
+      };
+      /** Prompt Tokens */
+      prompt_tokens: number | null;
+      /**
+       * Raw Response
+       * @default
+       */
+      raw_response: string;
+      /** Reasoning Tokens */
+      reasoning_tokens: number | null;
+      /**
+       * Role
+       * @default
+       */
+      role: string;
+      /** Stage */
+      stage: string;
+    };
+    /** LastAction */
+    LastAction: {
+      /**
+       * Choice
+       * @default
+       */
+      choice: components["schemas"]["ChapterChoice"] | "";
+      /** @default turn */
+      kind: components["schemas"]["ActionKind"];
+      /**
+       * Text
+       * @default
+       */
+      text: string;
+    };
+    /** LoreEntry */
+    LoreEntry: {
+      /**
+       * Constant
+       * @default false
+       */
+      constant: boolean;
+      /**
+       * Content
+       * @default
+       */
+      content: string;
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+      /** Keys */
+      keys: string[];
+      /**
+       * Name
+       * @default
+       */
+      name: string;
+    };
+    /**
+     * Materiality
+     * @enum {string}
+     */
+    Materiality: "minor" | "material" | "scene_change";
+    /**
+     * MemoryTrace
+     * @description [nlp] memory: the older events recalled for an actor.
+     */
+    MemoryTrace: {
+      /**
+       * Candidates
+       * @default 0
+       */
+      candidates: number;
+      /**
+       * Ms
+       * @default 0
+       */
+      ms: number;
+      /**
+       * Recalled
+       * @default []
+       */
+      recalled: string[];
+    };
+    /** Milestone */
+    Milestone: {
+      /**
+       * Completion Condition
+       * @description Observable condition that marks it reached
+       * @default
+       */
+      completion_condition: string;
+      /**
+       * Id
+       * @description short id, e.g. 'm1'
+       * @default
+       */
+      id: string;
+      /**
+       * Involved Character Ids
+       * @default []
+       */
+      involved_character_ids: string[];
+      /**
+       * Preconditions
+       * @description State that must hold before this milestone can happen
+       */
+      preconditions: string[];
+      /**
+       * Summary
+       * @default
+       */
+      summary: string;
+      /**
+       * Thread Ids
+       * @default []
+       */
+      thread_ids: string[];
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /**
+     * MilestoneStatus
+     * @enum {string}
+     */
+    MilestoneStatus: "pending" | "active" | "reached" | "abandoned";
+    /** MilestoneUpdate */
+    MilestoneUpdate: {
+      /**
+       * Milestone Id
+       * @default
+       */
+      milestone_id: string;
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /** @default active */
+      status: components["schemas"]["MilestoneStatus"];
+    };
+    /**
+     * ModelInfo
+     * @description One role's model as shown in the GUI (``LLMClient.describe``).
+     */
+    ModelInfo: {
+      /** Context */
+      context: number | null;
+      /** Context Low */
+      context_low: boolean;
+      /** Context Source */
+      context_source: string;
+      /** Model */
+      model: string;
+      /** Recommended Context */
+      recommended_context: number;
+      /** Source */
+      source: string;
+    };
+    /** ModelsInfo */
+    ModelsInfo: {
+      planner: components["schemas"]["ModelInfo"];
+      /** Single Model */
+      single_model: boolean;
+      writer: components["schemas"]["ModelInfo"];
+    };
+    /** ModelsStatus */
+    ModelsStatus: {
+      models: components["schemas"]["ModelsInfo"];
+      roles: components["schemas"]["RolesStatus"];
+    };
+    /** Moment */
+    Moment: {
+      /**
+       * Does
+       * @description What visibly happens or what they do - observable only
+       * @default
+       */
+      does: string;
+      /**
+       * Key Phrase
+       * @description Exact short phrase that must appear verbatim, else empty
+       * @default
+       */
+      key_phrase: string;
+      /**
+       * Says
+       * @description Gist of what they say, in plain words (the writer voices it); empty if silent
+       * @default
+       */
+      says: string;
+      /**
+       * Tone
+       * @description How it comes across (one or two words)
+       * @default
+       */
+      tone: string;
+      /**
+       * Who
+       * @description character id; for someone outside the cast a short label ('the archivist'); empty for the world / environment
+       * @default
+       */
+      who: string;
+    };
+    /** NPCRuntime */
+    NPCRuntime: {
+      /**
+       * Current Intent
+       * @default
+       */
+      current_intent: string;
+      /**
+       * Last Spoke Turn
+       * @default -1
+       */
+      last_spoke_turn: number;
+      /**
+       * Mood
+       * @default
+       */
+      mood: string;
+      /**
+       * Stance Toward Player
+       * @default
+       */
+      stance_toward_player: string;
+    };
+    /** NPCUpdate */
+    NPCUpdate: {
+      /**
+       * Character Id
+       * @default
+       */
+      character_id: string;
+      /**
+       * Mood
+       * @default
+       */
+      mood: string;
+      /**
+       * Stance Toward Player
+       * @default
+       */
+      stance_toward_player: string;
+    };
+    /** NPCView */
+    NPCView: {
+      /**
+       * Beliefs
+       * @description What this character knows or believes about the player. Only what they could plausibly know.
+       */
+      beliefs: components["schemas"]["Knowledge"][];
+      /**
+       * Character Id
+       * @description id of the character (from the provided list)
+       * @default
+       */
+      character_id: string;
+      /**
+       * History With Player
+       * @description Shared history, if any ('strangers' is valid)
+       * @default
+       */
+      history_with_player: string;
+      /**
+       * Stance
+       * @description Initial attitude toward the player at story start
+       * @default
+       */
+      stance: string;
+    };
+    /**
+     * NarrationStep
+     * @description The plan for a passage without a player turn: the opening, a chapter's opening, the epilogue.
+     */
+    NarrationStep: {
+      beat_sheet: components["schemas"]["BeatSheet"];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "chapter_opening" | "epilogue" | "opening";
+      /**
+       * Npc Updates
+       * @default []
+       */
+      npc_updates: components["schemas"]["NPCUpdate"][];
+      /**
+       * Player Carries
+       * @description Openings only: what the player has on them (assumed = true for what only the card or scene implies)
+       */
+      player_carries: components["schemas"]["CarriedItem"][];
+      /**
+       * Scene Objects
+       * @description Openings only: the notable things in this place now, with their state (not what the player carries)
+       */
+      scene_objects: string[];
+    };
+    /** NewGame */
+    NewGame: {
+      /** Card Id */
+      card_id: string;
+      /**
+       * Greeting
+       * @default 0
+       */
+      greeting: number;
+      /** Run Id */
+      run_id: string;
+    };
+    /**
+     * OOCRequest
+     * @description What a player's out-of-character remark asks for.
+     * @enum {string}
+     */
+    OOCRequest: "none" | "end_chapter" | "end_scene" | "skip_time" | "steer";
+    /**
+     * OnlineStatus
+     * @enum {string}
+     */
+    OnlineStatus: "ok" | "auth_error" | "unreachable" | "error";
+    /** PlayerDeleted */
+    PlayerDeleted: {
+      /** Deleted */
+      deleted: string;
+    };
+    /** PlayerEntry */
+    PlayerEntry: {
+      /** Portrait */
+      portrait: boolean;
+      profile: components["schemas"]["PlayerProfile-Output"];
+      /** Slug */
+      slug: string;
+      /** Updated */
+      updated: number;
+    };
+    /** PlayerIntegration */
+    PlayerIntegration: {
+      /**
+       * Adapted Background
+       * @description The player's background translated into this setting's terms
+       * @default
+       */
+      adapted_background: string;
+      /**
+       * Friction Points
+       * @description Where the player profile clashes with the setting or card, and how it was reconciled
+       */
+      friction_points: string[];
+      /**
+       * Hooks
+       * @description Opportunities the world offers the player, phrased as situations - never as decisions the player makes
+       */
+      hooks: string[];
+      /**
+       * In World Role
+       * @description Who the player is in this setting
+       * @default
+       */
+      in_world_role: string;
+      /**
+       * Npc Views
+       * @description One entry per character
+       */
+      npc_views: components["schemas"]["NPCView"][];
+      /**
+       * Reason Present
+       * @description Why the player is in the opening situation
+       * @default
+       */
+      reason_present: string;
+      /**
+       * Undecided Player Intent
+       * @description Things about the player's intentions that must stay undecided until the player acts
+       */
+      undecided_player_intent: string[];
+    };
+    /** PlayerProfile */
+    "PlayerProfile-Input": {
+      /**
+       * Appearance
+       * @default
+       */
+      appearance: string;
+      /**
+       * Background
+       * @default
+       */
+      background: string;
+      /**
+       * Content Boundaries
+       * @default
+       */
+      content_boundaries: string;
+      /**
+       * Motivations
+       * @default
+       */
+      motivations: string;
+      /**
+       * Name
+       * @default Traveler
+       */
+      name: string;
+      /**
+       * Personality
+       * @default
+       */
+      personality: string;
+      /**
+       * Pronouns
+       * @default they/them
+       */
+      pronouns: string;
+      /**
+       * Tone Preferences
+       * @default
+       */
+      tone_preferences: string;
+    };
+    /** PlayerProfile */
+    "PlayerProfile-Output": {
+      /**
+       * Appearance
+       * @default
+       */
+      appearance: string;
+      /**
+       * Background
+       * @default
+       */
+      background: string;
+      /**
+       * Content Boundaries
+       * @default
+       */
+      content_boundaries: string;
+      /**
+       * Motivations
+       * @default
+       */
+      motivations: string;
+      /**
+       * Name
+       * @default Traveler
+       */
+      name: string;
+      /**
+       * Personality
+       * @default
+       */
+      personality: string;
+      /**
+       * Pronouns
+       * @default they/them
+       */
+      pronouns: string;
+      /**
+       * Tone Preferences
+       * @default
+       */
+      tone_preferences: string;
+    };
+    /** PlayerSaved */
+    PlayerSaved: {
+      /** Slug */
+      slug: string;
+    };
+    /** PortraitSaved */
+    PortraitSaved: {
+      /** Slug */
+      slug: string;
+    };
+    /**
+     * Pressure
+     * @enum {string}
+     */
+    Pressure: "low" | "medium" | "high";
+    /** ProposedEvent */
+    ProposedEvent: {
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /** @default ok */
+      feasibility: components["schemas"]["Feasibility"];
+      /**
+       * Reason
+       * @description Why it is questionable/impossible given the scene and world rules (empty if ok)
+       * @default
+       */
+      reason: string;
+    };
+    /**
+     * ProseLength
+     * @enum {string}
+     */
+    ProseLength: "short" | "medium" | "long";
+    /**
+     * Purpose
+     * @description What a passage of prose is for.
+     * @enum {string}
+     */
+    Purpose: "turn" | "opening" | "chapter" | "epilogue";
+    /**
+     * RawStep
+     * @description A record that fits no model (a save older than its reader expects): shown as JSON.
+     */
+    RawStep: {
+      /**
+       * Data
+       * @default {}
+       */
+      data: {
+        [key: string]: unknown;
+      };
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "raw";
+    };
+    /** Rejection */
+    Rejection: {
+      /**
+       * Proposal
+       * @default
+       */
+      proposal: string;
+      /**
+       * Reason
+       * @default
+       */
+      reason: string;
+      /**
+       * Source
+       * @description 'player' or a character id
+       * @default
+       */
+      source: string;
+    };
+    /** Relationship */
+    Relationship: {
+      /**
+       * Notes
+       * @default
+       */
+      notes: string;
+      /**
+       * Stance
+       * @description How this character feels about them
+       * @default
+       */
+      stance: string;
+      /**
+       * Target
+       * @description Name of the other character (not {{user}})
+       * @default
+       */
+      target: string;
+    };
+    /** RerollAccepted */
+    RerollAccepted: {
+      /**
+       * Accepted
+       * @default true
+       * @constant
+       */
+      accepted: true;
+      /** Variant */
+      variant: number;
+    };
+    /** Reveal */
+    Reveal: {
+      /**
+       * Fact
+       * @default
+       */
+      fact: string;
+      /**
+       * Recipient Ids
+       * @default []
+       */
+      recipient_ids: string[];
+    };
+    /**
+     * ReviewMode
+     * @description When a continuity review may ask for a rewrite, in the order the reviews run.
+     * @enum {string}
+     */
+    ReviewMode: "any" | "editor" | "none";
+    /**
+     * RoleStatus
+     * @description Result of an online check (``LLMClient.check_status``).
+     */
+    RoleStatus: {
+      /** Message */
+      message: string;
+      status: components["schemas"]["OnlineStatus"];
+    };
+    /** RolesStatus */
+    RolesStatus: {
+      planner: components["schemas"]["RoleStatus"];
+      writer: components["schemas"]["RoleStatus"];
+    };
+    /** RunDetail */
+    RunDetail: {
+      player: components["schemas"]["PlayerProfile-Output"];
+      /** Run Id */
+      run_id: string;
+      /** States */
+      states: components["schemas"]["SessionState"][];
+    };
+    /** RunSummary */
+    RunSummary: {
+      /** Cards */
+      cards: number;
+      player: components["schemas"]["PlayerProfile-Output"];
+      /** Player Name */
+      player_name: string;
+      /** Run Id */
+      run_id: string;
+    };
+    /** SceneSnapshot */
+    SceneSnapshot: {
+      /**
+       * Active Thread Ids
+       * @description thread ids live in this scene
+       */
+      active_thread_ids: string[];
+      /**
+       * Atmosphere
+       * @default
+       */
+      atmosphere: string;
+      /**
+       * Location
+       * @default
+       */
+      location: string;
+      /**
+       * Notable Objects
+       * @description Objects that matter or could matter
+       */
+      notable_objects: string[];
+      /**
+       * Present Character Ids
+       * @description character ids present at the opening (may include 'player')
+       */
+      present_character_ids: string[];
+      /**
+       * Scene Goal
+       * @description What the opening scene is trying to establish dramatically (not what the player does)
+       * @default
+       */
+      scene_goal: string;
+      /**
+       * Time
+       * @default
+       */
+      time: string;
+    };
+    /** SceneUpdate */
+    SceneUpdate: {
+      /**
+       * Add Present Ids
+       * @default []
+       */
+      add_present_ids: string[];
+      /**
+       * Atmosphere
+       * @description new atmosphere, only if it changed
+       * @default
+       */
+      atmosphere: string;
+      /**
+       * Location
+       * @description new location, only if it changed
+       * @default
+       */
+      location: string;
+      /**
+       * Objects
+       * @description Only if the notable objects in this place changed: the complete new list of what is here now, with its state (e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.
+       */
+      objects: string[];
+      /**
+       * Player Gains
+       * @description Things the player now carries on them (took, was given, bought), or the new version of a carried item whose state or visibility changed (the old one goes to player_loses)
+       */
+      player_gains: components["schemas"]["CarriedItem"][];
+      /**
+       * Player Loses
+       * @description Things the player no longer carries (gave away, dropped, used up)
+       */
+      player_loses: string[];
+      /**
+       * Remove Present Ids
+       * @default []
+       */
+      remove_present_ids: string[];
+      /**
+       * Time
+       * @description new time, only if it changed meaningfully
+       * @default
+       */
+      time: string;
+    };
+    /** ScheduleScore */
+    ScheduleScore: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Parts */
+      parts: {
+        [key: string]: number;
+      };
+      /** Score */
+      score: number;
+    };
+    /** SchedulerStep */
+    SchedulerStep: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "scheduler";
+      /**
+       * Max Actors
+       * @default 0
+       */
+      max_actors: number;
+      /**
+       * Picked
+       * @default []
+       */
+      picked: string[];
+      /**
+       * Scores
+       * @default []
+       */
+      scores: components["schemas"]["ScheduleScore"][];
+      /**
+       * Threshold
+       * @default 0
+       */
+      threshold: number;
+    };
+    /** SeedEvent */
+    SeedEvent: {
+      /**
+       * Actor Ids
+       * @default []
+       */
+      actor_ids: string[];
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Id
+       * @default
+       */
+      id: string;
+      /** @default card */
+      provenance: components["schemas"]["EventOrigin"];
+      /**
+       * When
+       * @description 'backstory', 'opening', or a relative time
+       * @default
+       */
+      when: string;
+      /**
+       * Where
+       * @default
+       */
+      where: string;
+      /**
+       * Witness Ids
+       * @description characters who know about this event first-hand
+       */
+      witness_ids: string[];
+    };
+    /** SeedStep */
+    SeedStep: {
+      /**
+       * Events
+       * @default []
+       */
+      events: components["schemas"]["EventRecord"][];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "seed";
+      /**
+       * Knowledge
+       * @default {}
+       */
+      knowledge: {
+        [key: string]: string[];
+      };
+      models: components["schemas"]["ModelsInfo"] | null;
+      /**
+       * Npc State
+       * @default {}
+       */
+      npc_state: {
+        [key: string]: components["schemas"]["NPCRuntime"];
+      };
+      scene: components["schemas"]["SceneSnapshot"];
+    };
+    /** SessionState */
+    SessionState: {
+      analysis: components["schemas"]["CardAnalysis"] | null;
+      arc: components["schemas"]["DirectorArc"] | null;
+      /** Card Id */
+      card_id: string;
+      /** Card Name */
+      card_name: string;
+      /**
+       * Characters
+       * @default []
+       */
+      characters: components["schemas"]["CharacterRecord"][];
+      /** Error */
+      error: string | null;
+      /**
+       * Events
+       * @default []
+       */
+      events: components["schemas"]["SeedEvent"][];
+      /**
+       * Greeting
+       * @default 0
+       */
+      greeting: number;
+      player: components["schemas"]["PlayerProfile-Output"];
+      player_integration: components["schemas"]["PlayerIntegration"] | null;
+      /**
+       * Run Id
+       * @default
+       */
+      run_id: string;
+      scene: components["schemas"]["SceneSnapshot"] | null;
+      /** Source File */
+      source_file: string;
+      /** Stages */
+      stages: {
+        [key: string]: components["schemas"]["StageStatus"];
+      };
+      /**
+       * Threads
+       * @default []
+       */
+      threads: components["schemas"]["Thread"][];
+      /**
+       * Trace
+       * @default []
+       */
+      trace: components["schemas"]["LLMCall"][];
+      /**
+       * Validation Warnings
+       * @default []
+       */
+      validation_warnings: string[];
+    };
+    /** Setting */
+    Setting: {
+      /**
+       * Era
+       * @description Era / technology level / time period
+       * @default
+       */
+      era: string;
+      /**
+       * Genre
+       * @description Genre(s)
+       * @default
+       */
+      genre: string;
+      /**
+       * Name
+       * @description Name of the world/setting, e.g. 'Night City' or 'Forgotten Realms - Amn'
+       * @default
+       */
+      name: string;
+      /**
+       * Summary
+       * @description 3-5 sentence summary of the world as it matters to this story
+       * @default
+       */
+      summary: string;
+      /**
+       * Tone
+       * @description Dominant tone of the fiction
+       * @default
+       */
+      tone: string;
+      /**
+       * World Rules
+       * @description Hard constraints of the world (magic, tech, politics, physics) that the story must respect
+       */
+      world_rules: string[];
+    };
+    /** StageStatus */
+    StageStatus: {
+      /**
+       * Detail
+       * @default
+       */
+      detail: string;
+      /** Seconds */
+      seconds: number | null;
+      /** @default pending */
+      status: components["schemas"]["IngestStatus"];
+    };
+    /**
+     * StepStatus
+     * @enum {string}
+     */
+    StepStatus: "running" | "done" | "skipped" | "error";
+    /**
+     * StepView
+     * @description A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.
+     *
+     *     The calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``.
+     */
+    StepView: {
+      /** Call Count */
+      call_count: number;
+      /** Data */
+      data:
+        | components["schemas"]["SeedStep"]
+        | components["schemas"]["NarrationStep"]
+        | components["schemas"]["ArcPlannerStep"]
+        | components["schemas"]["InterpreterStep"]
+        | components["schemas"]["DirectorStep"]
+        | components["schemas"]["SchedulerStep"]
+        | components["schemas"]["ActorStep"]
+        | components["schemas"]["AdjudicatorStep"]
+        | components["schemas"]["CommitStep"]
+        | components["schemas"]["WriterStep"]
+        | components["schemas"]["ContinuityStep"]
+        | components["schemas"]["ValidateStep"]
+        | components["schemas"]["EmptyStep"]
+        | components["schemas"]["RawStep"];
+      /** Name */
+      name: string;
+      /** Seconds */
+      seconds: number | null;
+      status: components["schemas"]["StepStatus"];
+      /** Summary */
+      summary: string;
+      /** Title */
+      title: string;
+    };
+    /** Surprise */
+    Surprise: {
+      /**
+       * Affected Thread Id
+       * @description thread id this alters
+       * @default
+       */
+      affected_thread_id: string;
+      /**
+       * Cause Foreshadowing
+       * @description Existing fact/motive that makes it plausible, and how to foreshadow it
+       * @default
+       */
+      cause_foreshadowing: string;
+      /**
+       * Cost
+       * @description What it costs someone
+       * @default
+       */
+      cost: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Id
+       * @description short id, e.g. 's1'
+       * @default
+       */
+      id: string;
+      /**
+       * Npc Motive
+       * @description Which NPC drives it and why
+       * @default
+       */
+      npc_motive: string;
+      /**
+       * Observable Consequence
+       * @description What visibly changes in the world
+       * @default
+       */
+      observable_consequence: string;
+      /**
+       * Player Choice Offered
+       * @description The meaningful choice it opens for the player
+       * @default
+       */
+      player_choice_offered: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /** SwipeRequest */
+    SwipeRequest: {
+      /** Index */
+      index: number;
+    };
+    /** SwipeResult */
+    SwipeResult: {
+      /** Count */
+      count: number;
+      /** Index */
+      index: number;
+    };
+    /** Thread */
+    Thread: {
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Id
+       * @description short id, e.g. 't1'
+       * @default
+       */
+      id: string;
+      /**
+       * Involved Character Ids
+       * @description character ids, or 'player'
+       */
+      involved_character_ids: string[];
+      /**
+       * Stakes
+       * @description What is at risk / what changes depending on how it resolves
+       * @default
+       */
+      stakes: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /**
+     * ThreadStatus
+     * @enum {string}
+     */
+    ThreadStatus: "open" | "advanced" | "resolved" | "dropped";
+    /** ThreadUpdate */
+    ThreadUpdate: {
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /** @default advanced */
+      status: components["schemas"]["ThreadStatus"];
+      /**
+       * Thread Id
+       * @default
+       */
+      thread_id: string;
+    };
+    /** TurnAccepted */
+    TurnAccepted: {
+      /**
+       * Accepted
+       * @default true
+       * @constant
+       */
+      accepted: true;
+      /** Turn */
+      turn: number;
+    };
+    /** TurnRequest */
+    TurnRequest: {
+      /** Text */
+      text: string;
+    };
+    /** UndoResult */
+    UndoResult: {
+      /** Turn */
+      turn: number;
+    };
+    /** ValidateStep */
+    ValidateStep: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "validate";
+      /**
+       * Warnings
+       * @default []
+       */
+      warnings: string[];
+    };
+    /** ValidationError */
+    ValidationError: {
+      /** Context */
+      ctx?: Record<string, never>;
+      /** Input */
+      input?: unknown;
+      /** Location */
+      loc: (string | number)[];
+      /** Message */
+      msg: string;
+      /** Error Type */
+      type: string;
+    };
+    /**
+     * Verdict
+     * @enum {string}
+     */
+    Verdict: "ok" | "minor" | "rewrite";
+    /** Voice */
+    Voice: {
+      /**
+       * Sample Lines
+       * @description 2-3 short lines of dialogue in this character's voice, preferably quoted from the card's examples
+       */
+      sample_lines: string[];
+      /**
+       * Speech Patterns
+       * @description Distinctive speech habits, verbal tics, register
+       */
+      speech_patterns: string[];
+      /**
+       * Vocabulary
+       * @description Word choice / dialect / jargon notes
+       * @default
+       */
+      vocabulary: string;
+    };
+    /** WriterStep */
+    WriterStep: {
+      beat_sheet: components["schemas"]["BeatSheet"];
+      /**
+       * Correction
+       * @default
+       */
+      correction: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "writer";
+      /**
+       * Model
+       * @default
+       */
+      model: string;
+      /**
+       * Purpose
+       * @default
+       */
+      purpose: components["schemas"]["Purpose"] | "";
+      /**
+       * Retry Reason
+       * @default
+       */
+      retry_reason: string;
+      /**
+       * Warnings
+       * @default []
+       */
+      warnings: string[];
+    };
+  };
+  responses: never;
+  parameters: never;
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+  list_cards: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardList"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  get_card: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_card_avatar: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The card image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/png": unknown;
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_games: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GameSummary"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  create_game: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewGame"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GameCreated"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  get_game: {
+    parameters: {
+      query?: {
+        since?: number;
+        epoch?: number;
+      };
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GameView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  chapter_choice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChapterRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  step_calls: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+        entry_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LLMCall"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  game_events: {
+    parameters: {
+      query?: {
+        since?: number;
+        epoch?: number;
+      };
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  fork_game: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ForkRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForkResult"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  get_game_portrait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/jpeg": unknown;
+          "image/png": unknown;
+          "image/webp": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  reroll: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RerollAccepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  retry_start: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  swipe: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SwipeRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SwipeResult"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  take_turn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TurnRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TurnAccepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  undo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UndoResult"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  start_ingest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IngestRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IngestStarted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  get_job: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobStatus"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_models_status: {
+    parameters: {
+      query?: {
+        refresh?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelsStatus"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  list_players: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlayerEntry"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  put_player: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlayerProfile-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlayerSaved"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_player: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlayerDeleted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_portrait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/jpeg": unknown;
+          "image/png": unknown;
+          "image/webp": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_portrait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "image/jpeg": string;
+        "image/png": string;
+        "image/webp": string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PortraitSaved"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Content Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_portrait: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PortraitSaved"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_runs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunSummary"][];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  get_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+}

@@ -1,6 +1,8 @@
+from typing import TYPE_CHECKING
+
 import pytest
 
-from agentic_tavern import config
+from agentic_tavern.game import story
 from agentic_tavern.models import (
     CharacterRecord,
     DirectorArc,
@@ -14,13 +16,8 @@ from agentic_tavern.models import (
     Voice,
 )
 
-
-@pytest.fixture(autouse=True)
-def default_game_settings(monkeypatch):
-    """Tests never depend on the developer's local models.toml [game] section."""
-    monkeypatch.setattr(config, "_game_settings", config.GameSettings())
-    # ... nor on its [nlp] section: the optional local models stay off
-    monkeypatch.setattr(config, "_nlp_settings", config.NlpSettings())
+if TYPE_CHECKING:
+    from agentic_tavern.game.state import GameState
 
 
 @pytest.fixture
@@ -67,3 +64,9 @@ def base_state() -> SessionState:
             )
         ],
     )
+
+
+@pytest.fixture
+def game(base_state: SessionState) -> GameState:
+    """A new game of ``base_state`` (no opening written yet)."""
+    return story.new_game(base_state, "first message")

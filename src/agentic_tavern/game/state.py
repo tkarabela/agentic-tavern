@@ -1,0 +1,194 @@
+"""A game as it is saved: its world, the transcript with every step's record, and the ledger.
+
+Older saves are brought to this shape when they are read (``migrations``); the models here only
+describe the current one."""
+
+from collections.abc import Callable
+from typing import Literal
+
+from pydantic import Field, PrivateAttr
+
+from agentic_tavern.llm.trace import LLMCall
+from agentic_tavern.models import (
+    BaseModel,
+    DirectorArc,
+    PlayerProfile,
+    SceneSnapshot,
+    SessionState,
+    Thread,
+    _f,
+)
+
+from .enums import (
+    ActionKind,
+    ArcState,
+    BeatKind,
+    BeatStatus,
+    ChapterChoice,
+    EntryKind,
+    EventSource,
+    MilestoneStatus,
+    Pressure,
+    StepStatus,
+    ThreadStatus,
+)
+from .llm_schemas import BeatCandidate, CarriedItem
+
+# The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
+VERSION = "0.4.0"
+
+
+class EventRecord(BaseModel):
+    id: str
+    turn: int = 0
+    scene: int = 0
+    location: str = ""
+    actor_ids: list[str] = []
+    description: str = ""
+    witness_ids: list[str] = []
+    public: bool = True
+    source: EventSource = EventSource.GM
+
+
+class NPCRuntime(BaseModel):
+    mood: str = ""
+    current_intent: str = ""
+    stance_toward_player: str = ""
+    last_spoke_turn: int = -1
+
+
+class StepInfo(BaseModel):
+    name: str
+    title: str = ""
+    status: StepStatus = StepStatus.RUNNING
+    summary: str = ""
+    data: dict = {}
+    calls: list[LLMCall] = []
+    seconds: float | None = None
+
+
+class Entry(BaseModel):
+    id: int
+    seq: int
+    turn: int
+    scene: int = 0
+    kind: EntryKind
+    speaker_id: str = ""
+    speaker_ids: list[str] = _f("prose: characters who speak or act in it", [])
+    prompt: str = (
+        ""  # prose: the exact final user message the writer answered (replayed in later histories)
+    )
+    streaming: bool = False
+    text: str = ""
+    mood: str = ""
+    audience: list[str] = _f("ids (incl. 'player') who perceived this entry", [])
+    perceived: dict[str, str] = {}  # player entries (0.3.1+): what each NPC perceived of the input
+    step: StepInfo | None = None
+
+
+class ArcRevision(BaseModel):
+    turn: int
+    reason: str
+    replaced_milestones: list[str] = []
+
+
+class Chapter(BaseModel):
+    number: int
+    title: str = ""
+    summary: str = ""
+    ending: str = ""
+    arc: DirectorArc = Field(default_factory=DirectorArc)
+    milestone_status: dict[str, MilestoneStatus] = {}
+
+
+class LastAction(BaseModel):
+    kind: ActionKind = ActionKind.TURN
+    text: str = ""  # turn: the player's input
+    choice: ChapterChoice | Literal[""] = ""  # chapter: what the player chose; a turn has none
+
+
+class GameWorld(BaseModel):
+    """Everything about a game except its ingested base and its transcript: what clients see as its world."""
+
+    game_id: str
+    title: str = ""
+    created_at: str = ""
+    card_id: str
+    run_id: str
+    player: PlayerProfile
+    card_first_mes: str = ""  # the chosen opening's text (the writer's flavour sample)
+    greeting: int = 0  # 0.3.3: the card's opening (0 = first_mes, n = alternate_greetings[n - 1])
+    epoch: int = 0  # bumped on undo so clients know to reload
+    turn: int = 0
+    seq: int = 0
+    scene: SceneSnapshot = Field(default_factory=SceneSnapshot)
+    scene_index: int = 0
+    scene_summaries: list[str] = []
+    thread_status: dict[str, ThreadStatus] = {}
+    milestone_status: dict[str, MilestoneStatus] = {}
+    arc: DirectorArc = Field(default_factory=DirectorArc)
+    arc_revisions: list[ArcRevision] = []
+    current_beat: BeatCandidate | None = None
+    actor_directions: dict[str, str] = {}
+    ledger: list[EventRecord] = []
+    knowledge: dict[str, list[str]] = {}
+    npc_state: dict[str, NPCRuntime] = {}
+    force_director: bool = True
+    last_director_turn: int = -100
+    last_milestone_turn: int = 0
+    # --- 0.2.0: pacing, prose, chapters ---
+    version: str = VERSION  # saves from before 0.2.0 have none (0.1.0)
+    threads: list[Thread] = []
+    turn_summaries: dict[int, str] = {}
+    scene_start_turn: int = 0
+    last_advance_turn: int = 0
+    beat_status: BeatStatus = BeatStatus.IN_PROGRESS
+    beat_history: list[BeatKind] = []  # kinds of the beats chosen so far
+    used_surprise_ids: list[str] = []
+    avoid_phrases: list[str] = []
+    chapter: int = 1
+    chapter_title: str = ""
+    chapters: list[Chapter] = []
+    arc_state: ArcState = ArcState.ACTIVE
+    finale_ending: str = ""
+    finale_turn: int = 0
+    chapter_first_scene: int = 0  # index into scene_summaries where the current chapter starts
+    # --- 0.3.0: player-led pacing, OOC requests, inventory, swipes ---
+    pressure_history: list[Pressure] = []  # pressure of the beats chosen so far
+    last_arc_turn: int = (
+        0  # last turn a milestone or thread moved (last_advance_turn: anything consequential)
+    )
+    ooc_notes: list[str] = []  # the player's standing out-of-character wishes
+    pending_ooc: str = ""  # an OOC request (end_scene / skip_time) whose effect the next director call must respect
+    inventory: list[CarriedItem] = []  # what the player carries
+    last_action: LastAction | None = None  # what produced the current turn (replayed by a swipe)
+    swipe_index: int = 0
+    swipe_count: int = 1
+    busy: bool = False
+    current_step: str = ""
+    # --- 0.3.1 ---
+    beat_turn: int = 0  # turn the current beat was chosen
+    chapter_first_beat: int = 0  # index into pressure_history where the current chapter starts
+
+    @property
+    def scene_turns(self) -> int:
+        return self.turn - self.scene_start_turn
+
+
+class GameState(GameWorld):
+    """A saved game: its world, the ingested session it started from, and the transcript."""
+
+    base: SessionState
+    transcript: list[Entry] = []
+    _on_change: Callable[[], object] | None = PrivateAttr(default=None)
+
+    def follow(self, on_change: Callable[[], object] | None) -> None:
+        """Have ``on_change`` called at every change clients should see (see ``touch``)."""
+        self._on_change = on_change
+
+    def touch(self) -> int:
+        """Count a change clients should see (an entry added or updated); returns the new sequence number."""
+        self.seq += 1
+        if self._on_change is not None:
+            self._on_change()
+        return self.seq

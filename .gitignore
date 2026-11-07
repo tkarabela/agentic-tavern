@@ -3,8 +3,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
-runs/
-cache/
 .idea/
-games/
+# the user's cards, players, games, runs and cache (default/ holds what ships)
+/data/
+/devel/
+# settings, with model keys
+tavern.toml
+# no longer read (before tavern.toml), but they may still hold keys
 models.toml

@@ -1,7 +1,8 @@
 [project]
 name = "agentic-tavern"
-version = "0.3.3"
-description = "Add your description here"
+version = "0.4.0"
+description = "Interactive fiction from character cards: a planner model runs the story, a writer model narrates it"
+readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.162.0",
@@ -11,7 +12,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local CPU models for the optional checks in models.toml [nlp] (see docs/experiments/classic-nlp-offline.md).
+# Local CPU models for the optional checks in tavern.toml
 nlp = [
     "torch>=2.9",
     "transformers>=5.22",
@@ -35,11 +36,22 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [build-system]
-requires = ["uv_build>=0.12.5,<0.13.0"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+# hatch_build.py builds the GUI into the wheel (agentic_tavern/frontend/); `uv build` therefore needs Node.js
+[tool.hatch.build.hooks.custom]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentic_tavern"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "frontend", "tests", "default", "hatch_build.py", "openapi.json", "README.md"]
+exclude = ["frontend/node_modules", "frontend/dist"]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.16.0", # imported by the tests and by fastapi.testclient; otherwise only an openai dependency
     "pyrefly>=1.4.0",
     "pytest>=9.2.0",
     "ruff>=0.17.3",
@@ -66,14 +78,18 @@ ignore = [
 [tool.ruff.lint.flake8-type-checking]
 # pydantic / FastAPI resolve annotations at runtime
 runtime-evaluated-base-classes = ["pydantic.BaseModel", "agentic_tavern.models.BaseModel"]
-runtime-evaluated-decorators = ["dataclasses.dataclass"]
+runtime-evaluated-decorators = [
+    "dataclasses.dataclass",
+    # FastAPI reads handler annotations (bodies, dependencies, response models) at runtime
+    "fastapi.APIRouter.get", "fastapi.APIRouter.post", "fastapi.APIRouter.put", "fastapi.APIRouter.delete",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "ANN", "INP001", "SLF001", "PT018", "FBT", "ARG", "PLC0415"]
-"src/agentic_tavern/**/models.py" = ["RUF012"]  # pydantic fields, not class attrs
-"experiments/**" = ["T201", "INP001", "PLR2004", "S310"]
+"src/agentic_tavern/**/{models,steps,state,llm_schemas}.py" = ["RUF012"]  # pydantic fields, not class attrs
+"devel/**" = ["T201", "INP001", "PLR2004", "S310"]
 
 [tool.pyrefly]
 project-includes = ["src", "tests"]
-search-path = ["src"]
+search-path = ["src", "."]  # "." for tests.fakes
 python-version = "3.14"

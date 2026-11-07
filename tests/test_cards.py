@@ -5,13 +5,14 @@ import pytest
 from agentic_tavern.cards import (
     CardParseError,
     NormalizedCard,
+    load_card,
     load_cards,
     normalize_card,
     render_macros,
 )
 from agentic_tavern.models import CardAnalysis, PlayerIntegration
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = Path(__file__).resolve().parents[1] / "default" / "cards"  # the cards that ship
 
 
 def test_all_cards_parse():
@@ -29,6 +30,16 @@ def test_ids_are_stable_and_unique():
     second, _ = load_cards(DATA)
     assert [c.card_id for c in first] == [c.card_id for c in second]
     assert len({c.card_id for c in first}) == len(first)
+
+
+def test_v1_and_v2_cards():
+    v1 = load_card(DATA / "Adelaide Thorne.card.png")
+    assert v1.spec == "chara_card_v1"
+    assert v1.name == "Adelaide Thorne"
+    assert "<USER>" in v1.scenario  # the legacy macros, rendered by render_macros
+    v2 = load_card(DATA / "SOLSTICE.card.png")
+    assert v2.spec.startswith("chara_card_v2")
+    assert len(v2.alternate_greetings) == 3
 
 
 def test_normalize_rejects_nameless_card():

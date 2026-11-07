@@ -1,0 +1,6 @@
+/* Small additions to the shared look in style.css (both imported in main.ts). */
+
+/* Text that keeps its line breaks (the vanilla GUI turned "\n" into <br>). */
+.nl {
+  white-space: pre-line;
+}

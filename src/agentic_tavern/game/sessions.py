@@ -1,0 +1,302 @@
+"""Live games: the loaded games, their background turns, and the game actions behind the API.
+
+Every method runs on the event loop (the API handlers are ``async``), so none of them ever sees a half-mutated
+state. Failures are raised as ``errors.TavernError`` subclasses, which the API turns into HTTP responses.
+Clients follow a game's changes through ``changes`` (the engine reports them via ``GameState.touch``).
+"""
+
+import asyncio
+from contextlib import suppress
+from typing import TYPE_CHECKING
+
+from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundError
+
+from .context import TurnContext
+from .enums import ActionKind, ArcState, ChapterChoice, StepStatus
+from .state import GameState, LastAction
+from .story import continue_story, end_story, new_game, opening_missing, start_game
+from .transcript import add_system
+from .turn import run_turn
+
+if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
+    from agentic_tavern.cards import CardLibrary
+    from agentic_tavern.llm.models import ModelsProvider
+    from agentic_tavern.models import SessionState
+    from agentic_tavern.settings import SettingsSource
+    from agentic_tavern.storage import Storage
+
+
+class GameSessions:
+    def __init__(
+        self,
+        cards: CardLibrary,
+        storage: Storage,
+        settings: SettingsSource,
+        models: ModelsProvider,
+    ) -> None:
+        self.cards = cards
+        self.storage = storage
+        self.store = storage.games
+        self.settings = settings
+        self.models = models
+        self._games: dict[str, GameState] = {}
+        self._tasks: set[asyncio.Task] = set()
+        self._changes: dict[str, asyncio.Event] = {}  # per game: set at its next change
+        self.closing = False  # the server is stopping: followers should stop following
+
+    # --- loading and background work ---------------------------------------------------------------------
+
+    def get(self, game_id: str) -> GameState:
+        """The live state of a game, loaded from disk on first use."""
+        if game_id in self._games:
+            return self._games[game_id]
+        try:
+            game = self.store.load(game_id)
+        except FileNotFoundError as exc:
+            raise NotFoundError("unknown game") from exc
+        if game.busy:  # the server stopped mid-turn
+            game.busy = False
+            for e in game.transcript:
+                e.streaming = False
+                if e.step and e.step.status == StepStatus.RUNNING:
+                    e.step.status = StepStatus.ERROR
+                    e.step.summary = "interrupted (server restarted)"
+            add_system(game, "The previous turn was interrupted. Use Undo to roll it back.")
+        return self._keep(game)
+
+    def changes(self, game_id: str) -> asyncio.Event:
+        """An event set at the game's next change. Take it *before* reading the state, then wait on it."""
+        return self._changes.setdefault(game_id, asyncio.Event())
+
+    def close(self) -> None:
+        """The server is stopping: wake every follower to see ``closing``."""
+        self.closing = True
+        for event in self._changes.values():
+            event.set()
+        self._changes.clear()
+
+    def _notify(self, game_id: str) -> None:
+        event = self._changes.pop(game_id, None)
+        if event is not None:
+            event.set()
+
+    def _keep(self, game: GameState) -> GameState:
+        """Make ``game`` the live state of its id (a load, or a replacement); its followers hear of it."""
+        game_id = game.game_id
+        self._games[game_id] = game
+        game.follow(lambda: self._notify(game_id))
+        self._notify(game_id)
+        return game
+
+    def _context(self, game: GameState) -> TurnContext:
+        """The models and settings for work on ``game`` (``settings.SettingsError`` if they are unusable)."""
+        run_id = game.run_id
+
+        def keep_opening(state: SessionState) -> None:
+            with suppress(FileNotFoundError):  # the run is gone: only this game keeps the opening
+                self.storage.runs.get(run_id).save_opening(state)
+
+        return TurnContext(self.models.get(), self.settings.get(), keep_opening)
+
+    def _idle(self, game_id: str, busy: str = "a turn is running") -> GameState:
+        game = self.get(game_id)
+        if game.busy:
+            raise ConflictError(busy)
+        return game
+
+    def _spawn(
+        self, game: GameState, coro: Coroutine[object, object, None], *, variant: bool = False
+    ) -> None:
+        async def run() -> None:
+            try:
+                await coro
+            except Exception as exc:  # noqa: BLE001 - background task: report any failure in the transcript
+                add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
+            finally:
+                game.busy = False
+                game.current_step = ""
+                game.touch()
+                self.store.save(game)
+                if variant:
+                    self.store.save_variant(game)
+
+        game.busy = True
+        self._notify(game.game_id)
+        task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _begin(self, game: GameState, action: LastAction) -> None:
+        """A new turn or chapter choice: the previous turn's swipe variants are moot; snapshot for undo."""
+        self.store.clear_swipes(game)
+        # before last_action changes: the snapshot keeps the previous turn's action for its swipes
+        self.store.snapshot(game)
+        game.last_action, game.swipe_index, game.swipe_count = action, 0, 1
+
+    def _replace(self, game_id: str, old: GameState, new: GameState) -> GameState:
+        """Make ``new`` the live state; the epoch bump makes clients reload everything."""
+        # seq: past both histories, so entries added from now on never reuse a number either state handed out
+        new.game_id, new.epoch, new.seq, new.busy = (
+            game_id,
+            old.epoch + 1,
+            max(old.seq, new.seq) + 1,
+            False,
+        )
+        return self._keep(new)
+
+    @staticmethod
+    def _replay(game: GameState, ctx: TurnContext) -> Coroutine[object, object, None]:
+        """The coroutine that redoes ``game.last_action`` (a swipe re-runs it from the pre-turn snapshot)."""
+        a = game.last_action
+        if a is None:
+            raise ConflictError("nothing to redo")
+        if a.kind == ActionKind.CHAPTER:
+            return (end_story if a.choice == ChapterChoice.END else continue_story)(game, ctx)
+        return run_turn(game, a.text, ctx)
+
+    # --- actions -------------------------------------------------------------------------------------------
+
+    def create(self, run_id: str, card_id: str, greeting: int) -> GameState:
+        """Start a game from an ingested card; its opening is written in the background."""
+        try:
+            run = self.storage.runs.get(run_id)
+        except FileNotFoundError as exc:
+            raise NotFoundError("unknown run") from exc
+        base = next((s for s in run.states() if s.card_id == card_id), None)
+        if base is None:
+            raise NotFoundError("card not in run")
+        if base.error or not base.arc or not base.characters:
+            raise InvalidRequestError("this card's ingestion is incomplete")
+        card = self.cards.get(card_id)
+        if greeting and card is None:
+            raise NotFoundError("the card file is gone; only its first opening can be played")
+        try:
+            opening = card.greeting(greeting) if card else ""
+        except IndexError as exc:
+            raise InvalidRequestError(f"the card has no opening {greeting}") from exc
+        if greeting:  # prepared by an earlier game? otherwise start_game prepares it
+            base = run.load_opening(card_id, greeting) or base
+        game = new_game(base, opening, greeting, game_id=self.store.new_id())
+        ctx = self._context(game)
+        self._keep(game)
+        self.store.save(game)
+        self.store.set_portrait(game.game_id, run.portrait())
+        self._spawn(game, start_game(game, ctx, card))
+        return game
+
+    def retry_start(self, game_id: str) -> None:
+        """Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over."""
+        game = self._idle(game_id)
+        if not opening_missing(game):
+            raise ConflictError("the opening has already been written")
+        ctx = self._context(game)
+        base = game.base
+        if base.greeting != game.greeting:
+            base = self._opening(game) or base
+        fresh = new_game(base, game.card_first_mes, game.greeting, game_id=game_id)
+        fresh.created_at, fresh.title = game.created_at, game.title
+        fresh = self._replace(game_id, game, fresh)
+        self.store.save(fresh)
+        self._spawn(fresh, start_game(fresh, ctx, self.cards.get(game.card_id)))
+
+    def _opening(self, game: GameState) -> SessionState | None:
+        """The game's alternate opening, if its run has it prepared."""
+        try:
+            run = self.storage.runs.get(game.run_id)
+        except FileNotFoundError:
+            return None
+        return run.load_opening(game.card_id, game.greeting)
+
+    def take_turn(self, game_id: str, text: str) -> int:
+        """Run the player's turn in the background; returns its number."""
+        game = self._idle(game_id, "a turn is already running")
+        if game.arc_state in (ArcState.AWAITING_CHOICE, ArcState.ENDED):
+            raise ConflictError(
+                "the chapter has ended — choose how to continue"
+                if game.arc_state == ArcState.AWAITING_CHOICE
+                else "the story has ended"
+            )
+        if opening_missing(game):
+            raise ConflictError("the opening has not been written yet — retry it first")
+        text = text.strip()
+        if not text:
+            raise InvalidRequestError("empty input")
+        ctx = self._context(game)
+        self._begin(game, LastAction(kind=ActionKind.TURN, text=text))
+        self._spawn(game, run_turn(game, text, ctx))
+        return game.turn + 1
+
+    def choose_chapter(self, game_id: str, choice: ChapterChoice) -> None:
+        """At the end of a chapter: write the epilogue, or plan the next chapter."""
+        game = self._idle(game_id, "a turn is already running")
+        if game.arc_state != ArcState.AWAITING_CHOICE:
+            raise ConflictError("the chapter has not ended")
+        ctx = self._context(game)
+        self._begin(game, LastAction(kind=ActionKind.CHAPTER, choice=choice))
+        self._spawn(game, self._replay(game, ctx))
+
+    def undo(self, game_id: str) -> int:
+        """Return to the state before the latest turn; returns the turn now current."""
+        game = self._idle(game_id)
+        self.store.clear_swipes(game)
+        previous = self.store.pop_snapshot(game)
+        if previous is None:
+            raise InvalidRequestError("nothing to undo")
+        previous = self._replace(game_id, game, previous)
+        previous.swipe_index, previous.swipe_count = 0, 1  # its variants went when it was played on
+        self.store.save(previous)
+        return previous.turn
+
+    def reroll(self, game_id: str) -> int:
+        """Swipe: run the latest turn again from its pre-turn snapshot, keeping the current outcome as a variant.
+
+        Returns the index of the new variant.
+        """
+        game = self._idle(game_id)
+        ctx = self._context(game)
+        previous = self.store.load_snapshot(game) if game.last_action and game.turn >= 1 else None
+        if previous is None:
+            raise InvalidRequestError("nothing to reroll")
+        count = self.store.variant_count(game)
+        if count == 0:
+            game.swipe_index = 0
+        self.store.save_variant(
+            game
+        )  # the outcome we are leaving (kept in sync: it may have been played on)
+        count = max(count, game.swipe_index + 1)
+        fresh = self._replace(game_id, game, previous)
+        fresh.last_action, fresh.swipe_index, fresh.swipe_count = game.last_action, count, count + 1
+        self._spawn(fresh, self._replay(fresh, ctx), variant=True)
+        return count
+
+    def swipe(self, game_id: str, index: int) -> int:
+        """Switch the latest turn to another of its variants, which becomes the canonical state.
+
+        Returns the number of variants.
+        """
+        game = self._idle(game_id)
+        count = self.store.variant_count(game)
+        if not 0 <= index < count:
+            raise InvalidRequestError(f"no variant {index}")
+        self.store.save_variant(game)
+        variant = self.store.load_variant(game, index)
+        if variant is None:
+            raise NotFoundError(f"variant {index} is missing")
+        chosen = self._replace(game_id, game, variant)
+        chosen.swipe_index, chosen.swipe_count = index, count
+        self.store.save(chosen)
+        return count
+
+    def fork(self, game_id: str, turn: int | None) -> tuple[GameState, int]:
+        """Copy the game as it stood right after ``turn`` (default: now) into a new game."""
+        game = self._idle(game_id)
+        turn = game.turn if turn is None else turn
+        if not 0 <= turn <= game.turn:
+            raise InvalidRequestError(f"turn must be between 0 and {game.turn}")
+        try:
+            forked = self.store.fork(game, turn)
+        except FileNotFoundError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        return forked, turn

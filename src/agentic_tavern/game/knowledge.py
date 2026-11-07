@@ -1,0 +1,218 @@
+"""Who knows and perceives what: the epistemic rules the prompts are built on.
+
+The ledger is the authority for what happened; ``game.knowledge`` says who knows each event (witnesses, actors,
+reveal recipients). This module decides what a role may be shown: the events a character remembers (capped, and
+with ``[nlp] memory`` partly recalled by similarity), what an NPC perceived of the player's turn and of the
+transcript, what it can see the player carry, and which earlier events back an NPC's recall. ``prompts.py`` only
+turns these into text.
+"""
+
+import math
+import re
+from typing import TYPE_CHECKING
+
+from agentic_tavern.models import PLAYER_ID
+
+from .enums import EntryKind, EventSource
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from agentic_tavern.settings import GameSettings, NlpSettings
+
+    from .llm_schemas import ActorProposal, CarriedItem, PlayerAction
+    from .state import Entry, EventRecord, GameState
+
+WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
+EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
+# Summed idf of the words a proposal shares with an event: at least this much (a few rare words), and at least this
+# share of the best event's score. A recalled fact stands well above the rest (0.3.1 + NLP games: 35 vs 17).
+EVIDENCE_MIN_SCORE = 8.0
+EVIDENCE_RELATIVE = 0.5
+# A character saying it does not remember, or that the player never told it something. Listed only within its scene:
+# carried on as memory, a (possibly mistaken) denial outlives the fact it denies (0.3.1 + NLP long games).
+MEMORY_DENIAL = re.compile(
+    r"\b(?:(?:does|did|do|can|could)(?: not|n't)|cannot) (?:remember|recall)\b"
+    r"|\bnever (?:told|said|mentioned|named|gave|shared|spoke|heard)\b"
+    r"|\bno (?:clear )?(?:memory|recollection)\b",
+    re.IGNORECASE,
+)
+_WORD = re.compile(r"[A-Za-z][A-Za-z'-]{3,}")
+
+
+# --- perception ---------------------------------------------------------------------------------
+
+
+def perceived_by(action: PlayerAction, cid: str) -> str:
+    """What NPC ``cid`` perceives of the player's turn (empty: nothing). Never the raw input: it may hold whispers,
+    hidden actions, thoughts and OOC remarks."""
+    seen = action.observable_by_npcs.strip()
+    private = action.private_speech.strip()
+    if private and cid in action.private_to_ids:
+        return f"{seen} (privately, to you) {private}".strip()
+    if not seen and not private:
+        # the interpreter left it empty; the summary may hold a whisper, so only without one
+        return action.summary
+    return seen
+
+
+def seen_by(e: Entry, viewer: str | None) -> str:
+    """The entry's text as ``viewer`` perceived it (player entries record what each NPC perceived since 0.3.1)."""
+    if viewer and e.kind == EntryKind.PLAYER and e.perceived:
+        return e.perceived.get(viewer, "")
+    return e.text
+
+
+def witnessed(e: Entry, viewer: str | None) -> bool:
+    """Whether ``viewer`` (None: an omniscient role) perceived anything of the entry."""
+    return viewer is None or (viewer in e.audience and bool(seen_by(e, viewer)))
+
+
+def carried_items(game: GameState, viewer: str | None = None) -> list[CarriedItem]:
+    """What the player is known to carry, as ``viewer`` may know it: an NPC sees only what is not concealed. Assumed
+    items (implied by the card, never stated by the player) are not established: see ``assumed_items``."""
+    items = [i for i in game.inventory if not i.assumed]
+    if viewer and viewer != PLAYER_ID:
+        return [i for i in items if not i.concealed]
+    return items
+
+
+def assumed_items(game: GameState) -> list[CarriedItem]:
+    """Items the engine assumed the player has (for planner roles only): the player may confirm or deny them."""
+    return [i for i in game.inventory if i.assumed]
+
+
+def knowers(e: EventRecord) -> list[str]:
+    return sorted({*e.witness_ids, *e.actor_ids})
+
+
+def private_events(game: GameState) -> list[EventRecord]:
+    """The most recent private events (for the omniscient roles, so they respect who knows them)."""
+    return [e for e in game.ledger if not e.public and e.source != EventSource.SEED][
+        -WHO_KNOWS_EVENTS:
+    ]
+
+
+# --- memory -------------------------------------------------------------------------------------
+
+
+def memory_denial(e: EventRecord) -> bool:
+    """An event in which a character (not the player) says it does not remember, or was never told, something."""
+    return e.source != EventSource.PLAYER and bool(MEMORY_DENIAL.search(e.description))
+
+
+def known(game: GameState, cid: str) -> tuple[list[EventRecord], set[str], list[EventRecord]]:
+    """(the events ``cid`` knows in ledger order, the ids always listed: seed events and reveals, the rest).
+
+    Memory denials from earlier scenes are left out: within its scene a denial is part of the conversation; carried
+    on, it makes the character keep denying what it was told.
+    """
+    ids = set(game.knowledge.get(cid, []))
+    events = [
+        e
+        for e in game.ledger
+        if e.id in ids and (e.scene == game.scene_index or not memory_denial(e))
+    ]
+    always = {e.id for e in events if e.source in (EventSource.SEED, EventSource.REVEAL)}
+    return events, always, [e for e in events if e.id not in always]
+
+
+def _recent_window(rest: list[EventRecord], recent: int, chunk: int) -> int:
+    """How many of ``rest`` (oldest first) fall out of a recent window of ``recent`` events dropped ``chunk`` at a
+    time: the list only grows at its end between drops, so a server's prefix cache keeps matching."""
+    over = len(rest) - recent
+    return -(-over // chunk) * chunk if over > 0 else 0
+
+
+def _capped(rest: list[EventRecord], cid: str, s: GameSettings) -> list[EventRecord]:
+    """The non-seed events the [game] cap lists: the recent window plus the own-events tail."""
+    dropped = _recent_window(rest, s.actor_recent_events, s.actor_event_chunk)
+    own = [e for e in rest[:dropped] if cid in e.actor_ids]
+    tail = own[-s.actor_own_events :] if s.actor_own_events else []
+    return tail + rest[dropped:]
+
+
+def recall_candidates(
+    game: GameState, cid: str, settings: GameSettings, nlp: NlpSettings
+) -> tuple[list[EventRecord], int]:
+    """[nlp] memory: the older events ``cid`` knows that its recent window leaves out, and how many of them to recall.
+
+    The budget is the [game] cap's: the recalled events fill what the cap would have listed beyond the (shorter)
+    recent window, so the prompt stays the same size and only the selection changes.
+    """
+    _, _, rest = known(game, cid)
+    dropped = _recent_window(rest, nlp.memory_recent, nlp.memory_chunk)
+    budget = len(_capped(rest, cid, settings))
+    return rest[:dropped], max(0, budget - (len(rest) - dropped))
+
+
+def listed_events(
+    game: GameState,
+    cid: str,
+    settings: GameSettings,
+    nlp: NlpSettings,
+    recalled: Sequence[EventRecord] | None = None,
+) -> tuple[list[EventRecord], int]:
+    """The events a character's actor prompt lists as known, in ledger order, and how many it leaves out.
+
+    Always kept: seed events (backstory knowledge) and reveals made to the character. Of the rest, the recent ones
+    (between actor_recent_events - actor_event_chunk + 1 and actor_recent_events of them: older events are dropped a
+    whole chunk at a time, so the list only grows at its end between drops and a server's prefix cache keeps
+    matching), plus the actor_own_events most recent dropped ones the character acted in itself (``[game]``).
+
+    ``recalled`` (``[nlp] memory``; None: off): the recent window is ``memory_recent`` events instead; the recalled
+    older events are listed apart (and counted as left out here, so the count does not change the cached prefix).
+    """
+    events, always, rest = known(game, cid)
+    if recalled is None:
+        keep = always | {e.id for e in _capped(rest, cid, settings)}
+    else:
+        dropped = _recent_window(rest, nlp.memory_recent, nlp.memory_chunk)
+        keep = always | {e.id for e in rest[dropped:]}
+    listed = [e for e in events if e.id in keep]
+    return listed, len(events) - len(listed)
+
+
+# --- evidence for an NPC's recall ---------------------------------------------------------------
+
+
+def _words(text: str) -> set[str]:
+    return {w.lower().removesuffix("'s") for w in _WORD.findall(text)}
+
+
+def proposal_evidence(game: GameState, cid: str, proposal: ActorProposal) -> list[EventRecord]:
+    """The earlier player-established events ``cid`` knows that its proposal draws on, best first.
+
+    The adjudicator sees only summaries of earlier scenes; without these it rejected an NPC's correct recall of what
+    the player told it as "never established" (0.3.1 + NLP long games). Lexical: the words the proposal shares with
+    an event, weighted by their rarity (idf) among the NPC's known events, so names and coined terms count and
+    "Mira says" does not.
+    """
+    events = [
+        e for e in known(game, cid)[0] if PLAYER_ID in e.actor_ids and e.source != EventSource.SEED
+    ]
+    query = _words(
+        " ".join(
+            [
+                proposal.intent,
+                proposal.speech_intent,
+                proposal.key_phrase,
+                proposal.action,
+                *proposal.proposed_events,
+                *(r.fact for r in proposal.reveals),
+            ]
+        )
+    )
+    docs = [_words(e.description) for e in events]
+    df: dict[str, int] = {}
+    for d in docs:
+        for w in d:
+            df[w] = df.get(w, 0) + 1
+    scored = []
+    for e, d in zip(events, docs, strict=True):
+        score = sum(math.log((len(docs) + 1) / df[w]) for w in d & query)
+        if score >= EVIDENCE_MIN_SCORE:
+            scored.append((score, e))
+    scored.sort(key=lambda x: (-x[0], -x[1].turn))
+    floor = scored[0][0] * EVIDENCE_RELATIVE if scored else 0.0
+    return [e for score, e in scored[:EVIDENCE_EVENTS] if score >= floor]
