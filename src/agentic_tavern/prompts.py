@@ -1,0 +1,171 @@
+"""Prompt builders for each ingestion stage.
+
+Stages 2-3 are player-independent (cacheable): ``{{user}}`` is kept as a literal placeholder
+for the player character. Stages 4-5 receive the concrete player profile.
+"""
+
+import json
+
+from pydantic import BaseModel
+
+from .cards import NormalizedCard, render_macros
+from .models import PLAYER_ID, CardAnalysis, CharacterRecord, PlayerIntegration, PlayerProfile
+
+PROMPT_VERSION = "v1"  # bump to invalidate cached player-independent stages
+
+USER_PLACEHOLDER = "{{user}}"
+
+_CARD_FIELDS = (
+    ("description", "DESCRIPTION"),
+    ("personality", "PERSONALITY"),
+    ("scenario", "SCENARIO"),
+    ("system_prompt", "CARD SYSTEM PROMPT"),
+    ("post_history_instructions", "POST-HISTORY INSTRUCTIONS"),
+    ("creator_notes", "CREATOR NOTES"),
+    ("depth_prompt", "DEPTH PROMPT"),
+    ("first_mes", "FIRST MESSAGE"),
+    ("mes_example", "EXAMPLE DIALOGUE"),
+)
+
+
+def card_text(card: NormalizedCard) -> str:
+    def r(text: str) -> str:
+        return render_macros(text, card.name, USER_PLACEHOLDER)
+
+    parts = [f"=== CARD: {card.name} ===", f"TAGS: {', '.join(card.tags) or '(none)'}"]
+    for field, title in _CARD_FIELDS:
+        value = getattr(card, field)
+        if value:
+            parts.append(f"--- {title} ---\n{r(value)}")
+    for i, greeting in enumerate(card.alternate_greetings, 1):
+        parts.append(f"--- ALTERNATE GREETING {i} ---\n{r(greeting)}")
+    for entry in card.character_book:
+        if entry.enabled:
+            parts.append(f"--- LORE: {entry.name or ', '.join(entry.keys)} ---\n{r(entry.content)}")
+    return "\n\n".join(parts)
+
+
+def _dump(model: BaseModel | list[BaseModel]) -> str:
+    if isinstance(model, list):
+        return json.dumps([m.model_dump() for m in model], ensure_ascii=False, indent=1)
+    return model.model_dump_json(indent=1)
+
+
+_PLACEHOLDER_NOTE = (
+    "In the card, {{user}} denotes the player character, who is NOT part of the card's cast. "
+    "Keep '{{user}}' verbatim wherever you need to refer to the player."
+)
+
+# --- stage 2 -----------------------------------------------------------------
+
+ANALYZE_SYSTEM = f"""You are the Archivist of an interactive-fiction engine. You ingest a roleplay character card \
+(SillyTavern format) and extract a neutral, structured understanding of it. You do not write fiction.
+
+Rules:
+- Separate fiction (world, characters, events) from out-of-character instructions (writing style, formatting, \
+"never break character", reply-length rules); the latter go to style_directives only.
+- A card may describe one character, several characters (a group card), or a narrator/world. Classify it.
+- List every named character in the cast. Characters the card is designed to portray are 'primary'.
+- Stick to what the card establishes; do not invent canon. Use well-known franchise canon only to clarify, briefly.
+- {_PLACEHOLDER_NOTE}"""
+
+
+def analyze_user(card: NormalizedCard) -> str:
+    return f"Analyze this character card.\n\n{card_text(card)}"
+
+
+# --- stage 3 -----------------------------------------------------------------
+
+CHARACTER_SYSTEM = f"""You are the Casting agent of an interactive-fiction engine. You build the PRIVATE record for \
+exactly one character, from that character's own perspective, so an actor model can later portray them faithfully \
+and without knowing things they shouldn't.
+
+Rules:
+- Only describe the target character. Other characters appear only in relationships.
+- Knowledge is epistemic: list what THIS character knows; put important blind spots in knowledge_limits.
+- Mark facts stated by the card as provenance 'card'; your reasonable extrapolations as 'inferred'.
+- Voice sample lines should be quoted or closely adapted from the card's example dialogue / first message.
+- Do not describe the relationship with {{{{user}}}} here; that is handled later.
+- {_PLACEHOLDER_NOTE}"""
+
+
+def character_user(card: NormalizedCard, analysis: CardAnalysis, target: str) -> str:
+    cast = "\n".join(f"- {c.name} ({c.role}): {c.summary}" for c in analysis.cast)
+    return (
+        f"TARGET CHARACTER: {target}\n\nCAST OVERVIEW:\n{cast}\n\nSETTING:\n{_dump(analysis.setting)}\n\n"
+        f"SOURCE CARD:\n{card_text(card)}"
+    )
+
+
+# --- stage 4 -----------------------------------------------------------------
+
+PLAYER_SYSTEM = """You are the Integration agent of an interactive-fiction engine. You fit the player's character \
+into a story world defined by a character card, and decide what each NPC initially knows and feels about them.
+
+Rules:
+- Respect the world's rules: translate anachronistic or out-of-setting player details into setting-appropriate \
+equivalents and note it in friction_points.
+- If the card implies a role for {{user}} (e.g. a sibling, a stranger being followed), honour it unless it \
+contradicts the player profile; explain any reconciliation in friction_points.
+- NPC beliefs must be epistemically plausible: a stranger knows only what they can observe.
+- Never decide the player's actions, feelings, or choices. Hooks are situations and opportunities, not decisions.
+- Produce exactly one npc_views entry per listed character, using their ids."""
+
+
+def player_profile_text(player: PlayerProfile) -> str:
+    fields = player.model_dump()
+    return "\n".join(f"{k}: {v}" for k, v in fields.items() if v)
+
+
+def player_user(card: NormalizedCard, analysis: CardAnalysis, characters: list[CharacterRecord], player: PlayerProfile) -> str:
+    chars = "\n".join(
+        f"- id={c.id} | {c.name} ({c.role}): {c.summary} Goals now: {'; '.join(c.goals.immediate)}"
+        for c in characters
+    )
+    return (
+        f"PLAYER PROFILE ({{{{user}}}} in the card refers to this person):\n{player_profile_text(player)}\n\n"
+        f"CARD ANALYSIS:\n{_dump(analysis)}\n\nCHARACTERS:\n{chars}\n\n"
+        f"CARD FIRST MESSAGE (opening situation):\n{render_macros(card.first_mes, card.name, player.name)}"
+    )
+
+
+# --- stage 5 -----------------------------------------------------------------
+
+DIRECTOR_SYSTEM = f"""You are the Director of an interactive-fiction engine. You do not write prose. You design the \
+hidden story structure for a roleplay that the player has not started yet: active threads, the opening scene \
+snapshot, a flexible arc, and the seed event log.
+
+Principles:
+- The arc is a set of possibilities, not a railroad. Milestones have preconditions and observable completion \
+conditions, and must never require a specific player decision.
+- Every surprise must alter an existing thread or NPC plan, be plausible from established facts (state the cause \
+and how to foreshadow it), carry a cost, leave an observable consequence, and offer the player a meaningful choice. \
+Reject pure novelty.
+- Drive the story from the NPCs' own goals, secrets and fears.
+- The opening scene should follow the card's first message, adapted to the player integration.
+- Seed events record what already happened (backstory) and what starts the story (opening), with witnesses \
+(who knows it first-hand).
+- Use character ids exactly as given; use '{PLAYER_ID}' for the player. Thread ids like t1, milestones m1, surprises s1, events e1.
+- Respect the player's tone preferences and content boundaries."""
+
+
+def director_user(
+    card: NormalizedCard,
+    analysis: CardAnalysis,
+    characters: list[CharacterRecord],
+    integration: PlayerIntegration,
+    player: PlayerProfile,
+) -> str:
+    char_view = [
+        c.model_dump(include={"id", "name", "role", "summary", "traits", "backstory", "goals", "fears", "secrets",
+                              "relationships", "stance_toward_player", "history_with_player"})
+        for c in characters
+    ]
+    return (
+        f"PLAYER (id='{PLAYER_ID}'):\n{player_profile_text(player)}\n\n"
+        f"PLAYER INTEGRATION:\n{_dump(integration)}\n\n"
+        f"WORLD:\n{_dump(analysis.setting)}\n\nCANON FACTS:\n" + "\n".join(f"- {f}" for f in analysis.canon_facts) +
+        f"\n\nCONTENT NOTES: {'; '.join(analysis.content_notes) or '(none)'}\n\n"
+        f"CHARACTERS:\n{json.dumps(char_view, ensure_ascii=False, indent=1)}\n\n"
+        f"CARD OPENING (first message):\n{render_macros(card.first_mes, card.name, player.name)}"
+    )

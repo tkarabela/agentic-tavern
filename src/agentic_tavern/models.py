@@ -1,0 +1,290 @@
+"""State layers for one story session (see research doc §5).
+
+The same models serve as LLM output schemas and stored state; all fields have defaults so partially-filled LLM output still validates and gaps surface as
+validation warnings instead of hard failures.
+"""
+
+from typing import Literal, get_args, get_origin
+
+from pydantic import BaseModel as _PydanticBaseModel
+from pydantic import Field, model_validator
+
+PLAYER_ID = "player"
+
+
+def _is_str_list(annotation) -> bool:
+    return get_origin(annotation) is list and get_args(annotation) == (str,)
+
+
+class BaseModel(_PydanticBaseModel):
+    """Tolerates the most common LLM shape slips: list where a string is expected and vice versa."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_shapes(cls, data):
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for name, field in cls.model_fields.items():
+            value = data.get(name)
+            if value is None:
+                data.pop(name, None)  # fall back to the field default
+                continue
+            if field.annotation is str and isinstance(value, list):
+                data[name] = "\n".join(str(v) for v in value)
+            elif _is_str_list(field.annotation):
+                if isinstance(value, str):
+                    data[name] = [value] if value.strip() else []
+                elif isinstance(value, list):
+                    data[name] = [v if isinstance(v, str) else str(v) for v in value]
+        return data
+
+
+def _f(description: str, default=""):
+    if isinstance(default, list):
+        return Field(default_factory=list, description=description)
+    return Field(default=default, description=description)
+
+
+# --- input -------------------------------------------------------------------
+
+
+class PlayerProfile(BaseModel):
+    name: str = "Traveler"
+    pronouns: str = "they/them"
+    appearance: str = ""
+    background: str = ""
+    personality: str = ""
+    motivations: str = ""
+    tone_preferences: str = ""
+    content_boundaries: str = ""
+
+
+# --- stage 2: card analysis --------------------------------------------------
+
+
+class Setting(BaseModel):
+    name: str = _f("Name of the world/setting, e.g. 'Night City' or 'Forgotten Realms - Amn'")
+    genre: str = _f("Genre(s)")
+    era: str = _f("Era / technology level / time period")
+    tone: str = _f("Dominant tone of the fiction")
+    summary: str = _f("3-5 sentence summary of the world as it matters to this story")
+    world_rules: list[str] = _f("Hard constraints of the world (magic, tech, politics, physics) that the story must respect", [])
+
+
+class CastEntry(BaseModel):
+    name: str = _f("Character name as used in the card")
+    role: Literal["primary", "secondary", "mentioned"] = _f(
+        "primary = a character this card is meant to portray; secondary = NPC with real characterization in the card (own personality/description) or who is present in the opening scene; mentioned = name-only / listed as an associate", "mentioned"
+    )
+    summary: str = _f("One-sentence summary")
+
+
+class CardAnalysis(BaseModel):
+    card_kind: Literal["single_character", "multi_character", "scenario_narrator"] = _f(
+        "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person",
+        "single_character",
+    )
+    setting: Setting = Field(default_factory=Setting)
+    cast: list[CastEntry] = _f("Every named character the card defines or mentions (do NOT include {{user}})", [])
+    canon_facts: list[str] = _f("Concrete, story-relevant facts the card establishes (places, events, factions, items)", [])
+    style_directives: list[str] = _f(
+        "Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.", []
+    )
+    opening_situation: str = _f("The situation established by the card's first message / scenario, in neutral summary form")
+    implied_player_role: str = _f("What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.")
+    content_notes: list[str] = _f("Mature themes or sensitive content present in the card that the director should handle deliberately", [])
+
+
+# --- stage 3: per-character records ------------------------------------------
+
+
+class Knowledge(BaseModel):
+    fact: str = ""
+    provenance: Literal["card", "inferred"] = "card"
+
+
+class Relationship(BaseModel):
+    target: str = _f("Name of the other character (not {{user}})")
+    stance: str = _f("How this character feels about them")
+    notes: str = ""
+
+
+class Voice(BaseModel):
+    speech_patterns: list[str] = _f("Distinctive speech habits, verbal tics, register", [])
+    vocabulary: str = _f("Word choice / dialect / jargon notes")
+    sample_lines: list[str] = _f("2-3 short lines of dialogue in this character's voice, preferably quoted from the card's examples", [])
+
+
+class Goals(BaseModel):
+    immediate: list[str] = _f("What they want right now / in the opening scene", [])
+    long_term: list[str] = _f("Deeper ambitions or needs", [])
+
+
+class CharacterExtraction(BaseModel):
+    name: str = ""
+    summary: str = _f("2-sentence summary of who they are")
+    appearance: str = ""
+    traits: list[str] = _f("Core personality traits", [])
+    voice: Voice = Field(default_factory=Voice)
+    backstory: str = _f("Concise backstory (what shaped them)")
+    goals: Goals = Field(default_factory=Goals)
+    fears: list[str] = _f("Fears, wounds, vulnerabilities", [])
+    secrets: list[str] = _f("Things they hide from others (including from {{user}})", [])
+    knowledge: list[Knowledge] = _f("What this character knows about the world/plot. provenance=card if stated, inferred otherwise", [])
+    knowledge_limits: list[str] = _f("Important things this character does NOT know or is wrong about", [])
+    relationships: list[Relationship] = _f("Relationships to other named characters", [])
+    boundaries: list[str] = _f("Things this character would never do / behavioural constraints for faithful portrayal", [])
+
+
+class CharacterRecord(CharacterExtraction):
+    id: str
+    source_card_id: str
+    role: str = "secondary"
+    stance_toward_player: str = ""
+    history_with_player: str = ""
+    beliefs_about_player: list[Knowledge] = Field(default_factory=list)
+
+
+# --- stage 4: player integration ---------------------------------------------
+
+
+class NPCView(BaseModel):
+    character_id: str = _f("id of the character (from the provided list)")
+    history_with_player: str = _f("Shared history, if any ('strangers' is valid)")
+    stance: str = _f("Initial attitude toward the player at story start")
+    beliefs: list[Knowledge] = _f("What this character knows or believes about the player. Only what they could plausibly know.", [])
+
+
+class PlayerIntegration(BaseModel):
+    in_world_role: str = _f("Who the player is in this setting")
+    adapted_background: str = _f("The player's background translated into this setting's terms")
+    reason_present: str = _f("Why the player is in the opening situation")
+    npc_views: list[NPCView] = _f("One entry per character", [])
+    hooks: list[str] = _f("Opportunities the world offers the player, phrased as situations - never as decisions the player makes", [])
+    friction_points: list[str] = _f("Where the player profile clashes with the setting or card, and how it was reconciled", [])
+    undecided_player_intent: list[str] = _f("Things about the player's intentions that must stay undecided until the player acts", [])
+
+
+# --- stage 5: director -------------------------------------------------------
+
+
+class Thread(BaseModel):
+    id: str = _f("short id, e.g. 't1'")
+    title: str = ""
+    description: str = ""
+    stakes: str = _f("What is at risk / what changes depending on how it resolves")
+    involved_character_ids: list[str] = _f("character ids, or 'player'", [])
+
+
+class SceneSnapshot(BaseModel):
+    location: str = ""
+    time: str = ""
+    atmosphere: str = ""
+    present_character_ids: list[str] = _f("character ids present at the opening (may include 'player')", [])
+    notable_objects: list[str] = _f("Objects that matter or could matter", [])
+    active_thread_ids: list[str] = _f("thread ids live in this scene", [])
+    scene_goal: str = _f("What the opening scene is trying to establish dramatically (not what the player does)")
+
+
+class Milestone(BaseModel):
+    id: str = _f("short id, e.g. 'm1'")
+    title: str = ""
+    summary: str = ""
+    preconditions: list[str] = _f("State that must hold before this milestone can happen", [])
+    completion_condition: str = _f("Observable condition that marks it reached")
+    involved_character_ids: list[str] = []
+    thread_ids: list[str] = []
+
+
+class Surprise(BaseModel):
+    id: str = _f("short id, e.g. 's1'")
+    title: str = ""
+    description: str = ""
+    cause_foreshadowing: str = _f("Existing fact/motive that makes it plausible, and how to foreshadow it")
+    npc_motive: str = _f("Which NPC drives it and why")
+    cost: str = _f("What it costs someone")
+    observable_consequence: str = _f("What visibly changes in the world")
+    affected_thread_id: str = _f("thread id this alters")
+    player_choice_offered: str = _f("The meaningful choice it opens for the player")
+
+
+class Ending(BaseModel):
+    title: str = ""
+    description: str = ""
+    conditions: str = _f("What player choices / world states would lead here")
+
+
+class DirectorArc(BaseModel):
+    premise: str = ""
+    themes: list[str] = []
+    central_question: str = _f("The central dramatic question of the story")
+    open_questions: list[str] = _f("Unresolved mysteries the story can pay off", [])
+    milestones: list[Milestone] = _f("4-6 possible milestones, roughly ordered, none requiring a specific player decision", [])
+    surprises: list[Surprise] = _f("2-4 causally grounded surprise candidates", [])
+    possible_endings: list[Ending] = _f("2-4 divergent endings - none is the 'correct' one", [])
+    replan_triggers: list[str] = _f("Player actions/world changes that should force the arc to be replanned", [])
+    pacing_notes: str = ""
+
+
+class SeedEvent(BaseModel):
+    id: str = ""
+    when: str = _f("'backstory', 'opening', or a relative time")
+    where: str = ""
+    actor_ids: list[str] = []
+    description: str = ""
+    witness_ids: list[str] = _f("characters who know about this event first-hand", [])
+    provenance: Literal["card", "derived"] = "card"
+
+
+class DirectorPlan(BaseModel):
+    threads: list[Thread] = _f("3-6 active story threads", [])
+    opening_scene: SceneSnapshot = Field(default_factory=SceneSnapshot)
+    arc: DirectorArc = Field(default_factory=DirectorArc)
+    seed_events: list[SeedEvent] = _f("Events that already happened (backstory) or start the story (opening)", [])
+
+
+# --- session -----------------------------------------------------------------
+
+StageName = Literal["parse", "analyze", "characters", "player", "director", "validate"]
+STAGES: tuple[StageName, ...] = ("parse", "analyze", "characters", "player", "director", "validate")
+
+
+class StageStatus(BaseModel):
+    status: Literal["pending", "running", "done", "cached", "error", "skipped"] = "pending"
+    detail: str = ""
+    seconds: float | None = None
+
+
+class LLMCall(BaseModel):
+    stage: str
+    label: str = ""
+    attempt: int = 1
+    model: str = ""
+    messages: list[dict] = []
+    raw_response: str = ""
+    ok: bool = False
+    error: str = ""
+    latency_s: float = 0.0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    cached: bool = False
+
+
+class SessionState(BaseModel):
+    card_id: str
+    card_name: str
+    source_file: str
+    run_id: str = ""
+    player: PlayerProfile
+    stages: dict[str, StageStatus] = Field(default_factory=lambda: {s: StageStatus() for s in STAGES})
+    analysis: CardAnalysis | None = None
+    characters: list[CharacterRecord] = []
+    player_integration: PlayerIntegration | None = None
+    threads: list[Thread] = []
+    scene: SceneSnapshot | None = None
+    arc: DirectorArc | None = None
+    events: list[SeedEvent] = []
+    validation_warnings: list[str] = []
+    trace: list[LLMCall] = []
+    error: str | None = None
