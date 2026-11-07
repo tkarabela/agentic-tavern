@@ -19,6 +19,8 @@ from agentic_tavern.models import (
 def default_game_settings(monkeypatch):
     """Tests never depend on the developer's local models.toml [game] section."""
     monkeypatch.setattr(config, "_game_settings", config.GameSettings())
+    # ... nor on its [nlp] section: the optional local models stay off
+    monkeypatch.setattr(config, "_nlp_settings", config.NlpSettings())
 
 
 @pytest.fixture

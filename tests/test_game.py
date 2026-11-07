@@ -18,6 +18,7 @@ from agentic_tavern.game.models import (
     ContinuityCheck,
     ContinuityIssue,
     DirectorTurn,
+    EventRecord,
     GameState,
     MilestoneUpdate,
     Moment,
@@ -1113,3 +1114,101 @@ def test_carried_items_are_deduplicated_and_replaced(game):
     assert len(game.inventory) == 4
     carry("a brass key", loses=("brass key",), concealed=True)  # hidden in a boot
     assert game.inventory[-1] == CarriedItem(name="a brass key", concealed=True)
+
+
+# --- [nlp] model hints (fake models; see test_nlp.py) ---
+
+
+def test_model_hints_reach_the_editor_and_never_force_a_rewrite(game, monkeypatch):
+    from agentic_tavern import config, nlp
+
+    monkeypatch.setattr(config, "_nlp_settings", config.NlpSettings(agency=True, moments=True))
+    monkeypatch.setattr(nlp, "agency", lambda text, player, typed: ["You draw your knife."])
+    monkeypatch.setattr(nlp, "moment_scores", lambda prose, player, hyps: [0.95] * len(hyps))
+    planner = FakeLLM({"continuity": [ContinuityCheck(verdict="ok")]})
+    writer = FakeLLM({}, prose=['Lucy leans in. "What is it worth?" You draw your knife.'])
+    beat = sheet(moments=[Moment(who="lucy", does="leans in", says="asks what it is worth")])
+    asyncio.run(engine.write_prose(game, models(planner, writer), beat, player_text="hi"))
+    step = next(e.step for e in game.transcript if e.kind == "step" and e.step.name == "continuity")
+    user = step.calls[0].messages[0]["content"]
+    assert "…You draw your knife.…" in user
+    assert (
+        "MAY BE MISSING FROM THE PROSE" in user
+        and "- Lucy Kushinada: leans in; says: asks what it is worth" in user
+    )
+    assert step.data["nlp"]["agency"]["hits"] and step.data["nlp"]["moments"]["scores"] == [0.95]
+    assert not step.data["rewrite"] and len(writer.prose_messages) == 1
+    # without the editor, a model-only suspect is not a problem
+    monkeypatch.setattr(engine, "CONTINUITY_CHECK", False)
+    writer = FakeLLM({}, prose=['Lucy leans in. "What is it worth?" You draw your knife.'])
+    asyncio.run(engine.write_prose(game, models(FakeLLM({}), writer), beat, player_text="hi"))
+    assert len(writer.prose_messages) == 1
+
+
+# --- 0.3.2: the adjudicator sees what an NPC remembers; denials do not outlive their scene ---------------
+
+
+def _told(game: GameState, eid: str, text: str, who: list[str], turn: int = 2) -> None:
+    game.ledger.append(
+        EventRecord(
+            id=eid,
+            turn=turn,
+            description=text,
+            actor_ids=["player"],
+            witness_ids=who,
+            source="player",
+        )
+    )
+    for c in who:
+        game.knowledge.setdefault(c, []).append(eid)
+
+
+def test_adjudicator_sees_the_events_an_npc_recall_draws_on(game):
+    _told(
+        game,
+        "T2.1",
+        "Kael says his mentor is Orsolya Venn, who taught him to draw every wall twice",
+        ["lucy"],
+    )
+    _told(game, "T3.1", "Kael asks for a drink and pays with two coins", ["lucy", "maine"], turn=3)
+    _told(game, "T4.1", "Kael says the shard is cracked along one edge", ["lucy", "maine"], turn=4)
+    recall = ActorProposal(
+        speech_intent="Remind him his mentor Orsolya Venn taught him to draw every wall twice"
+    )
+    assert [e.id for e in P.proposal_evidence(game, "lucy", recall)] == ["T2.1"]
+    # an NPC that was not told gets nothing to back such a claim
+    assert P.proposal_evidence(game, "maine", recall) == []
+    assert (
+        P.proposal_evidence(game, "lucy", ActorProposal(speech_intent="Order another round")) == []
+    )
+    action = PlayerAction(summary="asks", speech="Who taught me?")
+    prompt = P.adjudicator_user(game, action, {"lucy": recall})
+    assert "NPC MEMORY" in prompt and "Lucy Kushinada knows [T2.1] (turn 2)" in prompt
+    assert prompt.index("NPC PROPOSALS") < prompt.index("NPC MEMORY")
+    assert "NPC MEMORY" not in P.adjudicator_user(
+        game, action, {"lucy": ActorProposal(action="sips")}
+    )
+
+
+def test_memory_denials_are_forgotten_after_their_scene(game):
+    game.scene_index = 1
+    for eid, scene, src, text in (
+        ("T5.1", 0, "npc", "Lucy says she does not remember Kael telling her his mentor's name"),
+        (
+            "T5.2",
+            0,
+            "reveal",
+            "Lucy Kushinada revealed: Lucy says Kael never told her where he grew up",
+        ),
+        ("T5.3", 0, "player", "Kael says he cannot remember the harbour's name"),
+        ("T6.1", 1, "npc", "Lucy says she doesn't recall the toast"),
+    ):
+        game.ledger.append(
+            EventRecord(id=eid, scene=scene, description=text, witness_ids=["lucy"], source=src)
+        )
+        game.knowledge["lucy"].append(eid)
+    text = P.known_events(game, "lucy")
+    assert "T5.1" not in text and "T5.2" not in text  # an earlier scene's denials, even a reveal
+    assert (
+        "T5.3" in text and "T6.1" in text
+    )  # the player's own words; a denial in the current scene

@@ -1,6 +1,6 @@
 [project]
 name = "agentic-tavern"
-version = "0.3.1"
+version = "0.3.2"
 description = "Add your description here"
 requires-python = ">=3.14"
 dependencies = [
@@ -10,8 +10,29 @@ dependencies = [
     "uvicorn>=0.54.0",
 ]
 
+[project.optional-dependencies]
+# Local CPU models for the optional checks in models.toml [nlp] (see docs/experiments/classic-nlp-offline.md).
+nlp = [
+    "torch>=2.9",
+    "transformers>=5.22",
+    "sentence-transformers>=6.2",
+    "numpy>=2.3",
+    "spacy>=3.8.18",
+    "spacy-curated-transformers>=0.3.1",
+    "en-core-web-trf",
+]
+
 [project.scripts]
 agentic-tavern = "agentic_tavern:main"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+en-core-web-trf = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

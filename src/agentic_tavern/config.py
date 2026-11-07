@@ -206,6 +206,81 @@ def load_game_settings(models_file: Path | None = None) -> GameSettings:
     return settings
 
 
+@dataclass(frozen=True)
+class NlpSettings:
+    """Optional local-model checks from ``models.toml [nlp]`` (need ``uv sync --extra nlp``; all off by default).
+
+    See docs/experiments/classic-nlp-offline.md (offline) and 0.3.1-nlp-long-games.md (live A/B): ``memory`` paid off
+    clearly; ``names``, ``agency`` and ``moments`` did not, and stay experimental.
+    """
+
+    memory: bool = (
+        False  # actors: the recent events, plus older ones retrieved by similarity (same budget)
+    )
+    names: bool = (
+        False  # the player's coined names: NER in addition to the capitalised-word heuristic
+    )
+    agency: bool = (
+        False  # editor suspects: a dependency-parse rule in addition to the verb keywords
+    )
+    moments: bool = (
+        False  # editor hints: beat-sheet moments an NLI model finds missing from the prose
+    )
+    memory_recent: int = (
+        30  # of the [game] budget, this many most recent events (chunked); the rest is retrieved
+    )
+    memory_chunk: int = 10
+    embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    ner_model: str = "en_core_web_trf"
+    nli_model: str = "dleemiller/finecat-nli-v2-m"
+    nli_int8: bool = True  # dynamic INT8 on CPU: ~3x faster, same accuracy (offline benchmark)
+    moment_threshold: float = (
+        0.8  # "missing" score (1 - entailment) above which a moment is reported
+    )
+    threads: int = 0  # torch CPU threads (0: torch's default)
+
+    @property
+    def enabled(self) -> bool:
+        return self.memory or self.names or self.agency or self.moments
+
+
+def load_nlp_settings(models_file: Path | None = None) -> NlpSettings:
+    table = dict(_models_file(models_file or MODELS_FILE).get("nlp") or {})
+    fields = NlpSettings.__dataclass_fields__
+    unknown = sorted(set(table) - set(fields))
+    if unknown:
+        raise RuntimeError(
+            f"models.toml [nlp]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(fields))}"
+        )
+    defaults = NlpSettings()
+    for key, value in table.items():
+        want = type(getattr(defaults, key))
+        ok = isinstance(value, want) and (want is bool or not isinstance(value, bool))
+        if want is float and isinstance(value, int) and not isinstance(value, bool):
+            ok, table[key] = True, float(value)
+        if not ok:
+            raise RuntimeError(f"models.toml [nlp]: {key} must be a {want.__name__}, got {value!r}")
+        if want is int and value < 0:
+            raise RuntimeError(f"models.toml [nlp]: {key} must be >= 0, got {value!r}")
+    settings = NlpSettings(**table)
+    if settings.memory_chunk < 1 or not 0.0 <= settings.moment_threshold <= 1.0:
+        raise RuntimeError(
+            "models.toml [nlp]: need memory_chunk >= 1 and 0 <= moment_threshold <= 1"
+        )
+    return settings
+
+
+_nlp_settings: NlpSettings | None = None
+
+
+def nlp_settings() -> NlpSettings:
+    """The [nlp] settings, read once per process."""
+    global _nlp_settings  # noqa: PLW0603 - deliberate process-wide lazy cache
+    if _nlp_settings is None:
+        _nlp_settings = load_nlp_settings()
+    return _nlp_settings
+
+
 _game_settings: GameSettings | None = None
 
 

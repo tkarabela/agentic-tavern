@@ -16,6 +16,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, TypedDict
 
+from agentic_tavern import nlp
+from agentic_tavern.config import nlp_settings
 from agentic_tavern.llm import LLMError, Models
 from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState, Thread
 
@@ -526,6 +528,11 @@ async def _review(
     if purpose == "turn":
         problems += W.echoes_player(text, player_text)
     suspects = _agency_suspects(game, text, player_text) if purpose == "turn" else []
+    keyword_suspects = list(suspects)
+    model_suspects, missing, nlp_trace = await _model_checks(
+        game, text, sheet, player_text, purpose
+    )
+    suspects += [m for m in model_suspects if not any(k in m for k in keyword_suspects)]
     issues: list[ContinuityIssue] = []
     judged = False
     check: ContinuityCheck | None = None
@@ -539,7 +546,7 @@ async def _review(
                     label="continuity check" + ("" if first else " (re-check)"),
                     system=P.continuity_system(game),
                     user=P.continuity_user(
-                        game, text, sheet, player_text, facts, previous, suspects
+                        game, text, sheet, player_text, facts, previous, suspects, missing
                     ),
                     output=ContinuityCheck,
                     trace=st.calls,
@@ -548,8 +555,10 @@ async def _review(
                 issues, judged = check.issues, True
             except Exception as exc:  # noqa: BLE001 - the editor is advisory: never fail the turn over it
                 problems.append(f"continuity check failed ({type(exc).__name__}: {exc})"[:300])
-        if suspects and not judged:
-            problems.append("writes for the player: “…" + suspects[0] + "…”")
+        if (
+            keyword_suspects and not judged
+        ):  # the model rule's hits are only ever hints for the editor
+            problems.append("writes for the player: “…" + keyword_suspects[0] + "…”")
         verdict = (
             "rewrite"
             if [p for p in problems if not p.startswith("continuity check failed")]
@@ -581,13 +590,91 @@ async def _review(
             "final": final,
             "rewrite_on": rewrite_on,
             "llm": CONTINUITY_CHECK,
-        }
+        } | ({"nlp": nlp_trace} if nlp_trace else {})
     warnings = []
     if not rewrite:
         prefix = "Continuity" if first else "Continuity (after rewrite)"
         warnings = [f"{prefix}: {i.kind} — {i.problem} (“{i.quote[:80]}”)" for i in issues]
         warnings += [f"{prefix}: {pr}" for pr in problems]
     return notes, warnings
+
+
+async def _model_checks(
+    game: GameState, text: str, sheet: BeatSheet, player_text: str, purpose: str
+) -> tuple[list[str], list[str], dict]:
+    """[nlp] agency and moments: (sentences that may act for the player, planned moments that may be missing,
+    a trace for the step data). Both are hints for the editor; a model that cannot run adds nothing."""
+    s = nlp_settings()
+    found: list[str] = []
+    missing: list[str] = []
+    trace: dict = {}
+    if s.agency and purpose == "turn":
+        hits, ms = await nlp.run(nlp.agency, text, game.player.name, player_text)
+        trace["agency"] = {"hits": hits, "ms": ms}
+        found = hits or []
+    if s.moments and sheet.moments:
+        who = [
+            game.player.name
+            if m.who in (PLAYER_ID, "you")
+            else P.name_of(game, m.who)
+            if m.who
+            else ""
+            for m in sheet.moments
+        ]
+        hyps = [
+            nlp.moment_hypotheses(w, m.does, m.says, m.key_phrase, game.player.name)
+            for w, m in zip(who, sheet.moments, strict=True)
+        ]
+        scores, ms = await nlp.run(nlp.moment_scores, text, game.player.name, hyps)
+        trace["moments"] = {"scores": scores, "threshold": s.moment_threshold, "ms": ms}
+        for w, m, sc in zip(who, sheet.moments, scores or [], strict=False):
+            if sc is not None and sc > s.moment_threshold:
+                said = f"; says: {m.says}" if m.says else ""
+                phrase = f'; key phrase: "{m.key_phrase}"' if m.key_phrase else ""
+                missing.append(f"{w or 'The world'}: {m.does}{said}{phrase}".replace(": ;", ":"))
+    return found, missing, trace
+
+
+async def _recall(
+    game: GameState, picked: list[str], action: PlayerAction
+) -> tuple[dict[str, list[EventRecord]], dict[str, dict]]:
+    """[nlp] memory: for each acting NPC, the older events most similar to this beat, filling the [game] budget its
+    shorter recent window leaves (``P.recall_candidates``). An NPC is left out (the plain cap) if the model fails."""
+    recalled: dict[str, list[EventRecord]] = {}
+    trace: dict[str, dict] = {}
+    for cid in picked:
+        older, k = P.recall_candidates(game, cid)
+        if not older or not k:
+            recalled[cid], trace[cid] = [], {"recalled": [], "candidates": len(older), "ms": 0}
+            continue
+        sims, ms = await nlp.run(
+            nlp.rank, P.memory_query(game, cid, action), [e.description for e in older]
+        )
+        if sims is None:
+            continue
+        best = sorted(range(len(older)), key=lambda i: -sims[i])[:k]
+        recalled[cid] = [older[i] for i in sorted(best)]  # in ledger order
+        trace[cid] = {"recalled": [e.id for e in recalled[cid]], "candidates": len(older), "ms": ms}
+    return recalled, trace
+
+
+async def _speech_names(action: PlayerAction) -> tuple[dict[str, list[str]] | None, dict]:
+    """[nlp] names: NER over the player's speech, by utterance (None if the model cannot run: the heuristic)."""
+    out: dict[str, list[str]] = {}
+    trace: dict = {}
+    for words in {action.speech.strip(), action.private_speech.strip()} - {""}:
+        found, ms = await nlp.run(nlp.names, words)
+        if found is None:
+            return None, {"error": "model unavailable"}
+        out[words] = found
+        trace[words[:80]] = {"names": found, "ms": ms}
+    return out, trace
+
+
+def _not_cast(names: list[str], cast: list[str]) -> list[str]:
+    """Names that are not (made only of words of) the cast's or the player's names."""
+    words = {w.lower() for c in cast for w in re.findall(r"[\w'-]+", c)}
+    return [n for n in names if not all(w.lower() in words for w in re.findall(r"[\w'-]+", n))]
 
 
 def _agency_suspects(game: GameState, text: str, player_text: str) -> list[str]:
@@ -708,6 +795,7 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
 
     # 4. actors (parallel, each with only its own view of the world)
     proposals: dict[str, ActorProposal] = {}
+    recalled, memory = await _recall(game, picked, action) if nlp_settings().memory else ({}, {})
 
     async def act(cid: str) -> None:
         async with _step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
@@ -715,7 +803,7 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
                 stage="actor",
                 label=f"actor: {P.name_of(game, cid)}",
                 system=P.actor_system(game, cid),
-                user=P.actor_user(game, cid, action),
+                user=P.actor_user(game, cid, action, recalled.get(cid)),
                 output=ActorProposal,
                 trace=st.calls,
                 temperature=0.8,
@@ -733,7 +821,7 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
                 )
                 if x
             )
-            st.data = proposal.model_dump()
+            st.data = proposal.model_dump() | ({"memory": memory[cid]} if cid in memory else {})
 
     await asyncio.gather(*(act(cid) for cid in picked), return_exceptions=True)
     proposals = {cid: proposals[cid] for cid in picked if cid in proposals}  # stable order
@@ -759,7 +847,8 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
 
     # 6. commit (before writing, so a writer failure never loses the turn's state)
     async with _step(game, "commit") as st:
-        changes = commit(game, proposals, res, action)
+        names, names_trace = await _speech_names(action) if nlp_settings().names else (None, {})
+        changes = commit(game, proposals, res, action, names=names)
         if exits:
             changes["planned_exits"] = [P.name_of(game, c) for c in exits]
         st.summary = (
@@ -768,7 +857,7 @@ async def run_turn(game: GameState, text: str, models: Models) -> None:
             )
             or "no changes"
         )
-        st.data = changes
+        st.data = changes | ({"nlp_names": names_trace} if names_trace else {})
 
     # 7. write
     writer_warnings = await write_prose(
@@ -1026,7 +1115,10 @@ def _carry(game: GameState, item: CarriedItem) -> str:
 
 
 def _unrecorded_speech(
-    game: GameState, action: PlayerAction, res: Adjudication
+    game: GameState,
+    action: PlayerAction,
+    res: Adjudication,
+    names: dict[str, list[str]] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """The player's words that name something (a person, a place, a thing they coined) no accepted event mentions,
     with who heard them. The adjudicator should record such facts; this is the backstop that keeps the names."""
@@ -1041,8 +1133,12 @@ def _unrecorded_speech(
         (speech, _audience(game)),
         (private, [*action.private_to_ids, PLAYER_ID]),
     ):
-        names = W.proper_nouns(words, exclude=cast)
-        if any(not re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", recorded) for n in names):
+        # NER adds what the regex misses (a one-word name opening a sentence) but misses coined names the regex keeps
+        # ("the Ashwren Page"; 0.3.1 + NLP long games), so it only ever adds to the regex
+        found = W.proper_nouns(words, exclude=cast)
+        if names is not None and words in names:
+            found = list(dict.fromkeys([*_not_cast(names[words], cast), *found]))
+        if any(not re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", recorded) for n in found):
             out.append((words, heard))
     return out
 
@@ -1052,8 +1148,12 @@ def commit(
     proposals: dict[str, ActorProposal],
     res: Adjudication,
     action: PlayerAction | None = None,
+    names: dict[str, list[str]] | None = None,
 ) -> dict:
-    """Apply an adjudicated beat to the state. ``action`` is the player's interpreted input (None: a beat without one)."""
+    """Apply an adjudicated beat to the state. ``action`` is the player's interpreted input (None: a beat without one).
+
+    ``names``: the names in the player's speech found by NER (``[nlp] names``), by utterance; None: the heuristic.
+    """
     ooc = action.ooc_request if action else "none"
     chars = P.characters(game)
     if (
@@ -1106,7 +1206,7 @@ def commit(
             source = "gm"
         add_event(ev.description, actors, witnesses, public=ev.public, source=source)
 
-    for words, heard in _unrecorded_speech(game, action, res) if action else []:
+    for words, heard in _unrecorded_speech(game, action, res, names) if action else []:
         add_event(
             f'{game.player.name} said: "{words}"',
             [PLAYER_ID],

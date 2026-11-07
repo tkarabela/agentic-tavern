@@ -68,3 +68,33 @@ rep_pen = 1.05
 actor_recent_events = 80
 actor_event_chunk = 20
 actor_own_events = 20
+
+# Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
+# Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.
+# Evaluation: docs/experiments/classic-nlp-offline.md (offline) and docs/experiments/0.3.1-nlp-long-games.md (100-turn
+# A/B). memory is the one that paid off (the planted fact stayed in the NPC's prompt 18/20 vs 7/21); names, agency
+# and moments showed no gain in live play and are experimental. All three models together take ~5 GB of RAM.
+#   memory  - NPC memory: of the [game] budget, the memory_recent most recent events (dropped memory_chunk at a time)
+#             plus the older events most similar to the current beat (embed_model, ~0.2 s per acting NPC on CPU).
+#             The prompt keeps the same size; only which older events an NPC sees changes. memory_recent = 30 kept
+#             the fact in 42/44 replayed probes (50: 39/44; the [game] cap alone: 12/44). For a small planner context,
+#             a smaller [game] budget with memory_recent = 20 still works: 20 recent + 10 retrieved kept it in 32/44.
+#   names   - the player's coined names (recorded as player events when the GM missed them): NER (ner_model)
+#             in addition to the capitalised-word heuristic (alone, NER missed coined names like "the Ashwren Page").
+#   agency  - the editor's "may act for the player" suspects: also a dependency-parse rule (ner_model's parser).
+#   moments - the editor is told which beat-sheet moments an NLI model (nli_model) finds missing from the prose
+#             (a "missing" score above moment_threshold; ~0.5 s per check on CPU with nli_int8).
+# threads: torch CPU threads (0 = torch's default).
+[nlp]
+memory = false
+names = false
+agency = false
+moments = false
+memory_recent = 30
+memory_chunk = 10
+embed_model = "Qwen/Qwen3-Embedding-0.6B"
+ner_model = "en_core_web_trf"
+nli_model = "dleemiller/finecat-nli-v2-m"
+nli_int8 = true
+moment_threshold = 0.8
+threads = 0

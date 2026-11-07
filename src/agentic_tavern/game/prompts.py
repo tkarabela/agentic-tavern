@@ -13,16 +13,18 @@ Prompt layout is cache-friendly (design doc §12), so a local planner server can
 """
 
 import json
+import math
+import re
 from typing import TYPE_CHECKING
 
-from agentic_tavern.config import GameSettings, game_settings
+from agentic_tavern.config import GameSettings, NlpSettings, game_settings, nlp_settings
 from agentic_tavern.models import PLAYER_ID, CharacterRecord
 from agentic_tavern.prompts import player_profile_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .models import ActorProposal, BeatSheet, Entry, GameState, PlayerAction
+    from .models import ActorProposal, BeatSheet, Entry, EventRecord, GameState, PlayerAction
 
 TRANSCRIPT_VERBATIM = (
     3  # turns of the current scene shown verbatim; older turns appear as one-line summaries
@@ -32,6 +34,20 @@ SCENE_SOFT_TURNS = 8  # after this many turns a scene should look for its exit
 STORY_KINDS = ("player", "prose", "narration", "dialogue")
 WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
 FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
+EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
+# Summed idf of the words a proposal shares with an event: at least this much (a few rare words), and at least this
+# share of the best event's score. A recalled fact stands well above the rest (0.3.1 + NLP games: 35 vs 17).
+EVIDENCE_MIN_SCORE = 8.0
+EVIDENCE_RELATIVE = 0.5
+# A character saying it does not remember, or that the player never told it something. Listed only within its scene:
+# carried on as memory, a (possibly mistaken) denial outlives the fact it denies (0.3.1 + NLP long games).
+MEMORY_DENIAL = re.compile(
+    r"\b(?:(?:does|did|do|can|could)(?: not|n't)|cannot) (?:remember|recall)\b"
+    r"|\bnever (?:told|said|mentioned|named|gave|shared|spoke|heard)\b"
+    r"|\bno (?:clear )?(?:memory|recollection)\b",
+    re.IGNORECASE,
+)
+_WORD = re.compile(r"[A-Za-z][A-Za-z'-]{3,}")
 
 
 def _json(data: object) -> str:
@@ -158,7 +174,74 @@ def scene_history(game: GameState) -> str:
     return "\n".join(chapters + scenes) or "(this is the first scene)"
 
 
-def known_events(game: GameState, cid: str, settings: GameSettings | None = None) -> str:
+def memory_denial(e: EventRecord) -> bool:
+    """An event in which a character (not the player) says it does not remember, or was never told, something."""
+    return e.source != "player" and bool(MEMORY_DENIAL.search(e.description))
+
+
+def _known(game: GameState, cid: str) -> tuple[list[EventRecord], set[str], list[EventRecord]]:
+    """(the events ``cid`` knows in ledger order, the ids always listed: seed events and reveals, the rest).
+
+    Memory denials from earlier scenes are left out: within its scene a denial is part of the conversation; carried
+    on, it makes the character keep denying what it was told.
+    """
+    known = set(game.knowledge.get(cid, []))
+    events = [
+        e
+        for e in game.ledger
+        if e.id in known and (e.scene == game.scene_index or not memory_denial(e))
+    ]
+    always = {e.id for e in events if e.source in ("seed", "reveal")}
+    return events, always, [e for e in events if e.id not in always]
+
+
+def _recent_window(rest: list[EventRecord], recent: int, chunk: int) -> int:
+    """How many of ``rest`` (oldest first) fall out of a recent window of ``recent`` events dropped ``chunk`` at a
+    time: the list only grows at its end between drops, so a server's prefix cache keeps matching."""
+    over = len(rest) - recent
+    return -(-over // chunk) * chunk if over > 0 else 0
+
+
+def _capped(rest: list[EventRecord], cid: str, s: GameSettings) -> list[EventRecord]:
+    """The non-seed events the [game] cap lists: the recent window plus the own-events tail."""
+    dropped = _recent_window(rest, s.actor_recent_events, s.actor_event_chunk)
+    own = [e for e in rest[:dropped] if cid in e.actor_ids]
+    tail = own[-s.actor_own_events :] if s.actor_own_events else []
+    return tail + rest[dropped:]
+
+
+def recall_candidates(
+    game: GameState,
+    cid: str,
+    settings: GameSettings | None = None,
+    nlp: NlpSettings | None = None,
+) -> tuple[list[EventRecord], int]:
+    """[nlp] memory: the older events ``cid`` knows that its recent window leaves out, and how many of them to recall.
+
+    The budget is the [game] cap's: the recalled events fill what the cap would have listed beyond the (shorter)
+    recent window, so the prompt stays the same size and only the selection changes.
+    """
+    s, n = settings or game_settings(), nlp or nlp_settings()
+    _, _, rest = _known(game, cid)
+    dropped = _recent_window(rest, n.memory_recent, n.memory_chunk)
+    budget = len(_capped(rest, cid, s))
+    return rest[:dropped], max(0, budget - (len(rest) - dropped))
+
+
+def memory_query(game: GameState, cid: str, action: PlayerAction) -> str:
+    """What ``cid`` recalls by: who and where it is, and what it just perceived of the player."""
+    perceived = perceived_by(action, cid) or "(nothing)"
+    return (
+        f"{name_of(game, cid)} at {game.scene.location}. {game.player.name} says/does: {perceived}"
+    )
+
+
+def known_events(
+    game: GameState,
+    cid: str,
+    settings: GameSettings | None = None,
+    recalled: Sequence[EventRecord] | None = None,
+) -> str:
     """The ledger events a character knows, capped so the actor prompt stays bounded in long games.
 
     Always kept: seed events (backstory knowledge) and reveals made to the character. Of the rest, the recent ones
@@ -166,20 +249,22 @@ def known_events(game: GameState, cid: str, settings: GameSettings | None = None
     whole chunk at a time, so the list only grows at its end between drops and a server's prefix cache keeps
     matching), plus the actor_own_events most recent dropped ones the character acted in itself. Order is kept.
     Limits come from ``models.toml [game]``.
+
+    ``recalled`` (``[nlp] memory``; None: off): the recent window is ``memory_recent`` events instead, and the
+    ``recalled`` older events are listed separately by ``actor_user``.
     """
     s = settings or game_settings()
-    known = set(game.knowledge.get(cid, []))
-    events = [e for e in game.ledger if e.id in known]
-    always = {e.id for e in events if e.source in ("seed", "reveal")}
-    rest = [e for e in events if e.id not in always]
-    over = len(rest) - s.actor_recent_events
-    dropped = -(-over // s.actor_event_chunk) * s.actor_event_chunk if over > 0 else 0
-    older, recent = rest[:dropped], rest[dropped:]
-    keep = always | {e.id for e in recent}
-    own = [e for e in older if cid in e.actor_ids]
-    keep |= {e.id for e in (own[-s.actor_own_events :] if s.actor_own_events else [])}
+    events, always, rest = _known(game, cid)
+    if recalled is None:
+        keep = always | {e.id for e in _capped(rest, cid, s)}
+    else:
+        n = nlp_settings()
+        dropped = _recent_window(rest, n.memory_recent, n.memory_chunk)
+        keep = always | {e.id for e in rest[dropped:]}
     lines = [f"- [{e.id}] {e.description}" for e in events if e.id in keep]
-    omitted = len(events) - len(lines)
+    omitted = len(events) - len(
+        lines
+    )  # recalled ones included: the count must not change the cached prefix
     if omitted:
         lines.insert(
             0,
@@ -339,7 +424,8 @@ observable consequence and open new possibilities. Prefer the planned surprises 
 and the player's private_speech is known only to private_to_ids. Never direct an NPC to use, mention or hint at \
 something they do not know.
 - Never script recall: do not direct an NPC to recite what the player told them, name what they were given or \
-repeat a promise. Direct them to respond; they recall what they actually know.
+repeat a promise. Never script forgetting either: do not direct an NPC to deny, doubt or withhold what the player \
+told them, or hedge on whether they were told. Direct them to respond; they recall what they actually know.
 - Never invent facts about the player's past, possessions, relationships or earlier words; only the player \
 establishes those.
 - exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
@@ -471,7 +557,12 @@ MOMENT = {
 }
 
 
-def actor_user(game: GameState, cid: str, action: PlayerAction) -> str:
+def actor_user(
+    game: GameState,
+    cid: str,
+    action: PlayerAction,
+    recalled: Sequence[EventRecord] | None = None,
+) -> str:
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
     perceived = perceived_by(action, cid) or "(nothing you could make out)"
@@ -484,10 +575,17 @@ def actor_user(game: GameState, cid: str, action: PlayerAction) -> str:
     if action.ooc_request == "end_chapter":
         pressure = "low"
     return (
-        f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid)}\n\n"  # append-only: grows at the end
+        f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid, recalled=recalled)}\n\n"  # append-only: grows at the end
         f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\nWHAT YOU HAVE WITNESSED RECENTLY:\n{transcript(game, viewer=cid)}\n\n"
         f"YOUR CURRENT STATE:\n{state}\n\n"
-        f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
+        + (  # after the stable prefix: this list changes every beat
+            "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n"
+            + "\n".join(f"- [{e.id}] {e.description}" for e in recalled)
+            + "\n\n"
+            if recalled
+            else ""
+        )
+        + f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
         + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
         + f"THE MOMENT: {MOMENT.get(pressure, MOMENT['medium'])}\n\n"
         + "What do you do in this beat?"
@@ -512,6 +610,10 @@ they did not witness (WHO KNOWS WHAT) or the player's private_speech without bei
 something they give, a promise or deal they make. Each is an accepted event with actor_ids ['{PLAYER_ID}'] that \
 keeps their names, titles and key terms verbatim (e.g. "the player says her mentor is Ottoline Vask of \
 Harrowmere"). Only the player establishes facts about the player's past: never commit ones they did not state.
+- An NPC recalling what the player established earlier is remembering, not inventing: NPC MEMORY lists the earlier \
+ledger events each proposing NPC witnessed or was told that bear on its proposal. Accept recall that matches them \
+(a paraphrase is fine); modify or reject only recall that they contradict or that the NPC could not know. When an \
+NPC says it does not remember, record that as what it said, never as a fact about what the player did or did not say.
 - scene_update only for real changes. Close the scene (scene_closed + scene_summary) on a location/time jump, when \
 the scene goal is resolved, or — once the scene has run long — at the first natural pause.
 - Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
@@ -620,6 +722,7 @@ def adjudicator_user(
             f"PLANNED EXITS (director): {', '.join(f'{name_of(game, c)} ({c})' for c in exits)}\n"
         )
     threads = [{k: t[k] for k in ("id", "title", "status")} for t in thread_list(game)]
+    memory = npc_memory(game, proposals)
     return (
         f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
         f"EARLIER:\n{scene_history(game)}\n\nWHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
@@ -627,6 +730,60 @@ def adjudicator_user(
         f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\nTHIS SCENE SO FAR:\n{transcript(game)}\n\n"
         f"PLAYER ({PLAYER_ID}) THIS TURN:\n{action.model_dump_json(indent=1, exclude={'materiality'})}\n\n"
         f"NPC PROPOSALS:\n{_json(props) if props else '(no NPC acts this beat)'}"
+        + (
+            f"\n\nNPC MEMORY (what the proposing NPCs know that bears on their proposals):\n{memory}"
+            if memory
+            else ""
+        )
+    )
+
+
+def _words(text: str) -> set[str]:
+    return {w.lower().removesuffix("'s") for w in _WORD.findall(text)}
+
+
+def proposal_evidence(game: GameState, cid: str, proposal: ActorProposal) -> list[EventRecord]:
+    """The earlier player-established events ``cid`` knows that its proposal draws on, best first.
+
+    The adjudicator sees only summaries of earlier scenes; without these it rejected an NPC's correct recall of what
+    the player told it as "never established" (0.3.1 + NLP long games). Lexical: the words the proposal shares with
+    an event, weighted by their rarity among the NPC's known events, so names and coined terms count and "Mira says"
+    does not.
+    """
+    events = [e for e in _known(game, cid)[0] if PLAYER_ID in e.actor_ids and e.source != "seed"]
+    query = _words(
+        " ".join(
+            [
+                proposal.intent,
+                proposal.speech_intent,
+                proposal.key_phrase,
+                proposal.action,
+                *proposal.proposed_events,
+                *(r.fact for r in proposal.reveals),
+            ]
+        )
+    )
+    docs = [_words(e.description) for e in events]
+    df: dict[str, int] = {}
+    for d in docs:
+        for w in d:
+            df[w] = df.get(w, 0) + 1
+    scored = []
+    for e, d in zip(events, docs, strict=True):
+        score = sum(math.log((len(docs) + 1) / df[w]) for w in d & query)
+        if score >= EVIDENCE_MIN_SCORE:
+            scored.append((score, e))
+    scored.sort(key=lambda x: (-x[0], -x[1].turn))
+    floor = scored[0][0] * EVIDENCE_RELATIVE if scored else 0.0
+    return [e for score, e in scored[:EVIDENCE_EVENTS] if score >= floor]
+
+
+def npc_memory(game: GameState, proposals: dict[str, ActorProposal]) -> str:
+    """NPC MEMORY for the adjudicator: per proposing NPC, the earlier events its proposal draws on."""
+    return "\n".join(
+        f"- {name_of(game, cid)} knows [{e.id}] (turn {e.turn}): {e.description}"
+        for cid, p in proposals.items()
+        for e in proposal_evidence(game, cid, p)
     )
 
 
@@ -668,6 +825,7 @@ def continuity_user(
     facts: list[str],
     previous: str,
     suspects: Sequence[str] = (),
+    missing: Sequence[str] = (),
 ) -> str:
     secrets = {
         c.name: c.secrets for c in game.base.characters if c.secrets
@@ -679,6 +837,12 @@ def continuity_user(
             "player_agency only if the prose really makes the player say, do, decide or feel something they did "
             'not write ("she waits until you answer" does not):\n'
             + "\n".join(f"- …{s}…" for s in suspects)
+        )
+    if missing:
+        flagged += (
+            "\n\nA MODEL CHECK SUGGESTS THESE PLANNED MOMENTS MAY BE MISSING FROM THE PROSE — verify each against "
+            "the prose: flag missing_moment only if it is really absent (a paraphrase or an implied action counts as "
+            "present):\n" + "\n".join(f"- {m}" for m in missing)
         )
     return (
         f"CHARACTER SECRETS (must not leak unless the beat sheet's may_state allows it):\n{_json(secrets)}\n\n"
