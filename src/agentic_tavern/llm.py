@@ -69,10 +69,127 @@ class LLMError(RuntimeError):
     pass
 
 
+JSON_NUDGE = "Use exactly the field names from the structure above and fill every field. Respond with the JSON object now."
+
+
+def _record_usage(call: LLMCall, usage) -> None:
+    if not usage:
+        return
+    call.prompt_tokens = usage.prompt_tokens
+    call.completion_tokens = usage.completion_tokens
+    details = getattr(usage, "prompt_tokens_details", None)
+    call.cached_tokens = getattr(details, "cached_tokens", None) if details else None
+    reasoning = getattr(getattr(usage, "completion_tokens_details", None), "reasoning_tokens", None)
+    call.reasoning_tokens = reasoning
+
+
+_LABEL = re.compile(r"^\s*(?:\*\*)?(?:narrator|narration|gm|game master)(?:\*\*)?\s*:\s*", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"""[.!?…*"”')\]](?=\s|$)""")
+
+
+def clean_prose(text: str, truncated: bool = False) -> str:
+    """Tidy writer output: drop a leading speaker label, trim a sentence cut off by max_tokens."""
+    text = _LABEL.sub("", text.strip()).strip()
+    if truncated:
+        ends = list(_SENTENCE_END.finditer(text))
+        if ends and ends[-1].end() > len(text) * 0.5:
+            text = text[: ends[-1].end()]
+    return text.strip()
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = dict(base)
+    for k, v in override.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 class LLMClient:
     def __init__(self, config: LLMConfig):
         self.config = config
         self._client = AsyncOpenAI(api_key=config.api_key, base_url=config.base_url, timeout=TIMEOUT_S)
+
+    @property
+    def label(self) -> str:
+        return f"{self.config.role}: {self.config.model}"
+
+    def params(self, stage: str, temperature: float, max_tokens: int) -> dict:
+        """Request parameters for ``stage``: caller defaults < model config < per-role overrides."""
+        cfg = self.config
+        role = cfg.roles.get(stage) or {}
+        extra = _deep_merge(cfg.extra, role.get("extra") or {})
+        return {
+            "temperature": role.get("temperature", temperature),
+            "max_tokens": role.get("max_tokens") or cfg.max_tokens or max_tokens,
+            **({"extra_body": extra} if extra else {}),
+        }
+
+    async def prose(
+        self,
+        *,
+        stage: str,
+        label: str,
+        messages: list[dict],
+        trace: list[LLMCall],
+        on_delta=None,
+        temperature: float = 0.9,
+        max_tokens: int = 700,
+        stop: tuple[str, ...] = (),
+        retries: int = 1,
+    ) -> str:
+        """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive."""
+        cfg = self.config
+        stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
+        params = self.params(stage, cfg.temperature if cfg.temperature is not None else temperature, max_tokens)
+        last_error = ""
+        for attempt in range(1, retries + 2):
+            call = LLMCall(stage=stage, label=label, attempt=attempt, model=cfg.model, role=cfg.role, mode="prose",
+                           messages=list(messages), params=params)
+            trace.append(call)
+            started = time.perf_counter()
+            text, finish = "", None
+            try:
+                stream = await self._client.chat.completions.create(
+                    model=cfg.model,
+                    messages=messages,
+                    stop=stops or None,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                    **params,
+                )
+                async for chunk in stream:
+                    if chunk.usage:
+                        _record_usage(call, chunk.usage)
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta.content or ""
+                    if delta:
+                        if call.first_token_s is None:
+                            call.first_token_s = round(time.perf_counter() - started, 2)
+                        text += delta
+                        if on_delta:
+                            on_delta(text)
+                    finish = chunk.choices[0].finish_reason or finish
+            except Exception as exc:  # network / API errors: record and retry
+                call.latency_s = round(time.perf_counter() - started, 2)
+                call.raw_response = text
+                call.error = f"{type(exc).__name__}: {exc}"
+                last_error = call.error
+                continue
+            call.latency_s = round(time.perf_counter() - started, 2)
+            call.raw_response = text
+            cleaned = clean_prose(text, truncated=finish == "length")
+            if not cleaned:
+                call.error = "empty response"
+                last_error = call.error
+                continue
+            if finish == "length":
+                call.error = "truncated at max_tokens (trimmed to last full sentence)"
+            call.ok = True
+            if on_delta:
+                on_delta(cleaned)
+            return cleaned
+        raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")
 
     async def structured[T: BaseModel](
         self,
@@ -95,19 +212,24 @@ class LLMClient:
             f"{system}\n\nRespond with a single JSON object only, matching this structure "
             f"(comments describe the fields; do not include comments in your output):\n{schema_hint(output)}"
         )
-        messages: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        # The final, separate user message matters: with DeepSeek Flash (a reasoning model, via OpenRouter) a lone
+        # user turn produced blank-key JSON on almost every adjudicator call, while the same request with this short
+        # extra turn succeeded every time. Appending the same words to the user message did not help.
+        base: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        messages = base + [{"role": "user", "content": JSON_NUDGE}]
+        params = self.params(stage, temperature, MAX_TOKENS)
         last_error = ""
         for attempt in range(1, retries + 2):
-            call = LLMCall(stage=stage, label=label, attempt=attempt, model=self.config.model, messages=list(messages))
+            call = LLMCall(stage=stage, label=label, attempt=attempt, model=self.config.model, role=self.config.role,
+                           mode="json", messages=list(messages), params=params)
             trace.append(call)
             started = time.perf_counter()
             try:
                 response = await self._client.chat.completions.create(
                     model=self.config.model,
                     messages=messages,
-                    temperature=temperature,
-                    max_tokens=MAX_TOKENS,
                     response_format={"type": "json_object"},
+                    **params,
                 )
             except Exception as exc:  # network / API errors: record and retry
                 call.latency_s = round(time.perf_counter() - started, 2)
@@ -118,13 +240,11 @@ class LLMClient:
             choice = response.choices[0]
             content = choice.message.content or ""
             call.raw_response = content
-            if response.usage:
-                call.prompt_tokens = response.usage.prompt_tokens
-                call.completion_tokens = response.usage.completion_tokens
+            _record_usage(call, response.usage)
             if choice.finish_reason == "length":
-                call.error = f"output truncated at max_tokens={MAX_TOKENS}"
+                call.error = f"output truncated at max_tokens={params['max_tokens']}"
                 last_error = call.error
-                messages = messages[:2] + [
+                messages = base + [
                     {"role": "user", "content": "Your previous answer was too long and got cut off. Return the same JSON structure, but noticeably more concise."}
                 ]
                 continue
@@ -137,7 +257,7 @@ class LLMClient:
             except ValidationError as exc:
                 call.error = str(exc)[:2000]
                 last_error = call.error
-                messages = messages[:2] + [
+                messages = base + [
                     {"role": "assistant", "content": content},
                     {
                         "role": "user",
@@ -150,10 +270,36 @@ class LLMClient:
                 # Usually degenerate output (wrong/blank keys); don't feed it back, just re-ask.
                 call.error = f"required fields empty: {', '.join(empty)}"
                 last_error = call.error
-                messages = messages[:2] + [
-                    {"role": "user", "content": "Use exactly the field names from the structure above and fill every field."}
+                messages = base + [
+                    {"role": "user", "content": "Your answer used wrong or empty keys. " + JSON_NUDGE}
                 ]
                 continue
             call.ok = True
             return result
         raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")
+
+
+class Models:
+    """The two model roles of the game loop: ``planner`` (JSON, decisions) and ``writer`` (prose)."""
+
+    def __init__(self, planner: LLMClient, writer: LLMClient | None = None):
+        self.planner = planner
+        self.writer = writer or planner
+
+    @classmethod
+    def from_configs(cls, configs: dict[str, LLMConfig]) -> "Models":
+        planner = LLMClient(configs["planner"])
+        writer_cfg = configs.get("writer")
+        return cls(planner, LLMClient(writer_cfg) if writer_cfg else None)
+
+    @property
+    def single_model(self) -> bool:
+        a, b = self.planner.config, self.writer.config
+        return (a.base_url, a.model) == (b.base_url, b.model)
+
+    def describe(self) -> dict:
+        return {
+            "planner": {"model": self.planner.config.model, "source": self.planner.config.source},
+            "writer": {"model": self.writer.config.model, "source": self.writer.config.source},
+            "single_model": self.single_model,
+        }

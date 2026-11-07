@@ -17,6 +17,7 @@ from . import prompts
 from .cards import NormalizedCard, load_cards
 from .config import CACHE_DIR, DATA_DIR, RUNS_DIR, load_llm_config
 from .llm import LLMClient
+from .util import player_agency_pattern, substitute_player
 from .models import (
     PLAYER_ID,
     CardAnalysis,
@@ -119,13 +120,6 @@ def _unique_id(name: str, taken: set[str]) -> str:
     return candidate
 
 
-def _substitute_player(model, player_name: str):
-    """Replace the {{user}} placeholder inside any pydantic model with the player's name."""
-    escaped = json.dumps(player_name, ensure_ascii=False)[1:-1]
-    raw = model.model_dump_json().replace(prompts.USER_PLACEHOLDER, escaped)
-    return type(model).model_validate_json(raw)
-
-
 def _find_character(characters: list[CharacterRecord], key: str) -> CharacterRecord | None:
     key_l = key.strip().lower()
     for c in characters:
@@ -135,9 +129,6 @@ def _find_character(characters: list[CharacterRecord], key: str) -> CharacterRec
 
 
 # --- validation ---------------------------------------------------------------
-
-_DECISION_VERBS = r"(decides?|agrees?|chooses?|accepts?|refuses?|falls? in love|feels?|realizes?|wants?)"
-
 
 def validate_state(state: SessionState) -> list[str]:
     warnings: list[str] = []
@@ -162,7 +153,7 @@ def validate_state(state: SessionState) -> list[str]:
         viewed = {v.character_id for v in state.player_integration.npc_views}
         for cid in char_ids - viewed:
             warnings.append(f"Player integration has no NPC view for '{cid}'.")
-        pattern = re.compile(rf"\b({re.escape(state.player.name)}|the player|you)\s+{_DECISION_VERBS}\b", re.IGNORECASE)
+        pattern = player_agency_pattern(state.player.name)
         for hook in state.player_integration.hooks:
             if pattern.search(hook):
                 warnings.append(f"Hook may decide the player's action: '{hook}'")
@@ -248,7 +239,7 @@ async def ingest_card(
         analysis, characters = await _player_independent_stages(state, card, llm, force_refresh)
         if sum(c.role == "primary" for c in analysis.cast) > 1 and analysis.card_kind == "single_character":
             analysis.card_kind = "multi_character"  # the model tends to miss group cards
-        state.analysis = _substitute_player(analysis, player.name)
+        state.analysis = substitute_player(analysis, player.name)
         state.characters = characters
 
         async with _stage(state, "player"):
@@ -264,8 +255,8 @@ async def ingest_card(
                     record.stance_toward_player = view.stance
                     record.history_with_player = view.history_with_player
                     record.beliefs_about_player = view.beliefs
-            state.player_integration = _substitute_player(integration, player.name)
-            state.characters = [_substitute_player(c, player.name) for c in characters]
+            state.player_integration = substitute_player(integration, player.name)
+            state.characters = [substitute_player(c, player.name) for c in characters]
 
         async with _stage(state, "director"):
             plan = await llm.structured(
@@ -274,7 +265,7 @@ async def ingest_card(
                 output=DirectorPlan, trace=state.trace, temperature=0.8,
                 require=("threads", "opening_scene.location", "arc.premise", "arc.milestones", "arc.surprises"),
             )
-            plan = _substitute_player(plan, player.name)
+            plan = substitute_player(plan, player.name)
             state.threads, state.scene, state.arc, state.events = plan.threads, plan.opening_scene, plan.arc, plan.seed_events
 
         async with _stage(state, "validate") as stage:

@@ -261,13 +261,19 @@ class LLMCall(BaseModel):
     label: str = ""
     attempt: int = 1
     model: str = ""
+    role: str = ""  # planner | writer
+    mode: str = ""  # json | prose
     messages: list[dict] = []
     raw_response: str = ""
+    first_token_s: float | None = None
     ok: bool = False
     error: str = ""
     latency_s: float = 0.0
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    cached_tokens: int | None = None  # prompt tokens served from the provider's prefix cache
+    params: dict = {}  # temperature / max_tokens / extra_body actually sent (after per-role overrides)
+    reasoning_tokens: int | None = None
     cached: bool = False
 
 

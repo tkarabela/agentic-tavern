@@ -9,23 +9,7 @@ const PLAYER_KEY = "tavern.player";
 
 const app = { cards: [], states: {}, selected: null, sub: "overview", rawCards: {}, pollTimer: null };
 
-// --- helpers -----------------------------------------------------------------
-
-const $ = (sel) => document.querySelector(sel);
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const nl = (v) => esc(v).replace(/\n/g, "<br>");
-const list = (items, cls = "plain") => (items && items.length) ? `<ul class="${cls}">${items.map((i) => `<li>${nl(i)}</li>`).join("")}</ul>` : `<span class="muted">—</span>`;
-const chips = (items) => (items || []).map((i) => `<span class="chip">${esc(i)}</span>`).join("") || `<span class="muted">—</span>`;
-const kv = (pairs) => `<dl class="kv">${pairs.filter(([, v]) => v !== undefined).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v || '<span class="muted">—</span>'}</dd>`).join("")}</dl>`;
-const knowledge = (items) => (items && items.length)
-  ? `<ul class="plain">${items.map((k) => `<li>${nl(k.fact)} <span class="chip ${esc(k.provenance)}">${esc(k.provenance)}</span></li>`).join("")}</ul>`
-  : `<span class="muted">—</span>`;
-
-async function api(path, opts) {
-  const res = await fetch(path, opts);
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
-  return res.json();
-}
+// Shared helpers ($, esc, nl, list, chips, kv, knowledge, api, renderCall, ...) live in common.js.
 
 function charName(state, id) {
   if (id === "player") return state.player.name + " (player)";
@@ -47,9 +31,7 @@ const DEFAULT_PLAYER = {
 };
 
 function loadPlayerForm() {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(PLAYER_KEY) || "null"); } catch { /* storage unavailable */ }
-  const data = saved || DEFAULT_PLAYER;
+  const data = storageGet(PLAYER_KEY, null) || DEFAULT_PLAYER;
   const form = $("#player-form");
   for (const [k, v] of Object.entries(data)) if (form.elements[k] && k !== "force_refresh") form.elements[k].value = v;
 }
@@ -58,7 +40,7 @@ function readPlayerForm() {
   const form = $("#player-form");
   const player = {};
   for (const k of Object.keys(DEFAULT_PLAYER)) player[k] = form.elements[k].value.trim();
-  try { localStorage.setItem(PLAYER_KEY, JSON.stringify(player)); } catch { /* ignore */ }
+  storageSet(PLAYER_KEY, player);
   return { player, force_refresh: form.elements.force_refresh.checked };
 }
 
@@ -78,6 +60,24 @@ function renderCardList() {
       <div class="muted" style="font-size:11px">${esc(c.spec)} · ${c.total_chars.toLocaleString()} chars</div>
       <div class="stages">${dots}</div></div></li>`;
   }).join("");
+}
+
+async function refreshGames() {
+  const games = await api("/api/games");
+  $("#game-list").innerHTML = games.length ? games.map((g) =>
+    `<li><a href="/play?game=${encodeURIComponent(g.game_id)}">${esc(g.title)}</a>
+      <span class="muted">· turn ${g.turn} · ${esc(g.created_at.replace("T", " "))}</span></li>`).join("")
+    : `<li class="muted">No games yet.</li>`;
+}
+
+async function startGame(cardId) {
+  const s = app.states[cardId];
+  try {
+    const { game_id } = await postJSON("/api/games", { run_id: s.run_id, card_id: cardId });
+    window.location.href = `/play?game=${encodeURIComponent(game_id)}`;
+  } catch (e) {
+    $("#global-status").textContent = `Could not start game: ${e.message}`;
+  }
 }
 
 async function refreshRuns() {
@@ -106,10 +106,7 @@ function render() {
   if (app.sub === "raw") body = renderRaw(card.card_id);
   else if (!state) body = `<div class="empty">Not ingested yet in this session/run.</div>`;
   else body = (state.error ? `<div class="error-box"><b>Error:</b> ${esc(state.error)}</div>` : "") + RENDERERS[app.sub](state);
-  // keep <details> open-state across re-renders during polling
-  const open = new Set([...view.querySelectorAll("details[open]")].map((d) => d.dataset.key));
-  view.innerHTML = subs + body;
-  view.querySelectorAll("details[data-key]").forEach((d) => { if (open.has(d.dataset.key)) d.open = true; });
+  renderPreservingOpen(view, subs + body);
 }
 
 const RENDERERS = {
@@ -118,7 +115,10 @@ const RENDERERS = {
     if (!a) return pending(s, "analyze");
     const set = a.setting;
     const sc = s.scene;
-    return `<div class="grid">
+    const playable = s.run_id && s.stages.validate.status === "done" && !s.error;
+    return `<div class="play-bar"><button type="button" class="play-btn" data-play="${esc(s.card_id)}" ${playable ? "" : "disabled"}>▶ Play this story</button>
+      <span class="muted">${playable ? `Starts a new game from run ${esc(s.run_id)}.` : "Available once ingestion of this card has finished."}</span></div>
+    <div class="grid">
       <div class="box"><h3>Card</h3>${kv([
         ["Kind", `<span class="chip">${esc(a.card_kind)}</span>`],
         ["Implied player role", nl(a.implied_player_role)],
@@ -214,13 +214,7 @@ const RENDERERS = {
     if (!s.trace.length) return `<div class="empty">No LLM calls yet.</div>`;
     const tot = s.trace.reduce((a, t) => ({ p: a.p + (t.prompt_tokens || 0), c: a.c + (t.completion_tokens || 0), l: a.l + t.latency_s }), { p: 0, c: 0, l: 0 });
     return `<p class="muted">${s.trace.length} calls · ${tot.p.toLocaleString()} prompt + ${tot.c.toLocaleString()} completion tokens · ${tot.l.toFixed(1)} s summed latency (cached calls included)</p>` +
-      s.trace.map((t, i) => `<details class="trace-row box ${t.ok ? "" : "fail"} ${t.cached ? "cached" : ""}" data-key="trace-${i}">
-        <summary><b>${esc(t.stage)}</b> · ${esc(t.label)} · attempt ${t.attempt} · ${t.ok ? "ok" : "FAILED"} · ${t.latency_s}s ·
-          ${t.prompt_tokens ?? "?"}/${t.completion_tokens ?? "?"} tok${t.cached ? " · cached" : ""}</summary>
-        ${t.error ? `<div class="error-box">${esc(t.error)}</div>` : ""}
-        ${t.messages.map((m, j) => `<details data-key="trace-${i}-m${j}"><summary>${esc(m.role)} message (${m.content.length.toLocaleString()} chars)</summary><pre>${esc(m.content)}</pre></details>`).join("")}
-        <details data-key="trace-${i}-resp" open><summary>raw response</summary><pre>${esc(t.raw_response)}</pre></details>
-      </details>`).join("");
+      s.trace.map((t, i) => renderCall(t, `trace-${i}`)).join("");
   },
 
   json(s) {
@@ -265,10 +259,7 @@ async function startIngest(ev) {
   $("#ingest-btn").disabled = true;
   app.states = {};
   try {
-    const { job_id, run_id } = await api("/api/ingest", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ player, force_refresh }),
-    });
+    const { job_id, run_id } = await postJSON("/api/ingest", { player, force_refresh });
     $("#global-status").textContent = `Run ${run_id}: ingesting…`;
     poll(job_id);
   } catch (e) {
@@ -305,6 +296,8 @@ async function loadRun() {
 // --- events -----------------------------------------------------------------------
 
 document.addEventListener("click", (ev) => {
+  const play = ev.target.closest("[data-play]");
+  if (play) { startGame(play.dataset.play); return; }
   const sub = ev.target.closest("[data-sub]");
   if (sub) { app.sub = sub.dataset.sub; render(); return; }
   const card = ev.target.closest("[data-card]");
@@ -321,4 +314,5 @@ $("#load-run-btn").addEventListener("click", () => loadRun().catch((e) => { $("#
   app.selected = cards[0]?.card_id ?? null;
   render();
   refreshRuns();
+  refreshGames();
 })();

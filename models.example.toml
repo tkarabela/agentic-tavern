@@ -1,0 +1,36 @@
+# Copy to models.toml (gitignored) to configure the two model roles.
+# Every section is optional:
+#   planner falls back to LLM_* env vars, then llm-access.txt
+#   writer  falls back to WRITER_* env vars, then llm-access-local.txt, then the planner
+
+# The rational model: ingestion and every JSON / decision role in the game loop.
+[planner]
+base_url = "https://your-litellm-or-openai-compatible-endpoint"   # "/v1" is appended if missing
+api_key_env = "LLM_API_KEY"   # read the key from this env var (or use api_key = "..." directly)
+model = "your-model-name"
+
+# Per-stage overrides (optional; also work without a [planner] endpoint above).
+# Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
+# arc_planner, and the ingestion stages analyze, characters, player, director.
+# Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]).
+# Reasoning models spend most of their time thinking, so this is the main latency lever:
+[planner.roles.interpreter]
+extra = { reasoning = { enabled = false } }   # OpenRouter syntax; llama.cpp: chat_template_kwargs = { enable_thinking = false }
+[planner.roles.adjudicator]
+extra = { reasoning = { effort = "low" } }
+
+# The artistic model: writes the story prose as plain text (streamed).
+# Any OpenAI-compatible local server works: KoboldCpp (:5001), llama.cpp server (:8080),
+# LM Studio (:1234), Ollama (:11434), TabbyAPI, vLLM, ...
+[writer]
+base_url = "http://localhost:5001/v1"
+model = "local-roleplay-finetune"
+temperature = 0.9          # overrides the engine default for prose
+# max_tokens = 800         # overrides the per-beat length budget (300/600/900)
+# stop = ["\nUser:"]       # extra stop strings (the player's name is always a stop)
+
+# Backend-specific samplers, sent as extra_body. Names differ per server:
+# KoboldCpp: min_p, rep_pen, rep_pen_range, dry_multiplier; llama.cpp: min_p, repeat_penalty; ...
+[writer.extra]
+min_p = 0.05
+rep_pen = 1.05

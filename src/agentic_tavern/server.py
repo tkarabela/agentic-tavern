@@ -1,4 +1,4 @@
-"""FastAPI app: card listing, background ingestion jobs, past runs, static GUI."""
+"""FastAPI app: card listing, background ingestion jobs, past runs, game API, static GUI."""
 
 import asyncio
 import uuid
@@ -12,13 +12,15 @@ from pydantic import BaseModel
 
 from .cards import NormalizedCard, load_cards
 from .config import DATA_DIR, load_llm_config
+from .game.routes import router as game_router
 from .ingest import ingest_all, list_runs, load_run, new_run_id, new_session, start_run
 from .llm import LLMClient
 from .models import PlayerProfile, SessionState
 
 STATIC_DIR = Path(__file__).parent / "static"
 
-app = FastAPI(title="Agentic Tavern - ingestion inspector")
+app = FastAPI(title="Agentic Tavern")
+app.include_router(game_router)
 
 
 @dataclass
@@ -135,6 +137,11 @@ def run_detail(run_id: str):
 @app.get("/")
 def index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/play")
+def play():
+    return FileResponse(STATIC_DIR / "play.html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

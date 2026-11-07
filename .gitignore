@@ -6,4 +6,5 @@ __pycache__/
 runs/
 cache/
 .idea/
-devel/
+games/
+models.toml

@@ -10,10 +10,9 @@ from pydantic import BaseModel
 
 from .cards import NormalizedCard, render_macros
 from .models import PLAYER_ID, CardAnalysis, CharacterRecord, PlayerIntegration, PlayerProfile
+from .util import USER_PLACEHOLDER
 
 PROMPT_VERSION = "v1"  # bump to invalidate cached player-independent stages
-
-USER_PLACEHOLDER = "{{user}}"
 
 _CARD_FIELDS = (
     ("description", "DESCRIPTION"),
