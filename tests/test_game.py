@@ -146,7 +146,7 @@ def test_commit_knowledge_only_for_witnesses_and_reveal_recipients(game):
             AcceptedEvent(description="Lucy whispers to Kael", actor_ids=["lucy"], witness_ids=["player"], public=False),
             AcceptedEvent(description="Glass breaks", actor_ids=[], public=True),
         ],
-        scene_update=SceneUpdate(add_objects=["broken glass"], remove_objects=["shard"]),
+        scene_update=SceneUpdate(objects=["broken glass", "a shard"]),
         milestone_updates=[MilestoneUpdate(milestone_id="m1", status="reached")],
         turn_summary="Lucy whispers; glass breaks.",
     )
@@ -155,7 +155,7 @@ def test_commit_knowledge_only_for_witnesses_and_reveal_recipients(game):
     assert whisper.id in game.knowledge["player"] and whisper.id not in game.knowledge["maine"]
     assert glass.id in game.knowledge["maine"]  # public: everyone present
     assert reveal.source == "reveal" and reveal.id in game.knowledge["player"] and reveal.id not in game.knowledge["maine"]
-    assert "broken glass" in game.scene.notable_objects and "a shard" not in game.scene.notable_objects
+    assert game.scene.notable_objects == ["broken glass", "a shard"]
     assert "maine" not in game.scene.present_character_ids
     assert game.milestone_status["m1"] == "reached" and game.last_milestone_turn == 1 and game.last_advance_turn == 1
     assert game.npc_state["lucy"].last_spoke_turn == 1
@@ -187,7 +187,7 @@ def test_director_reason_triggers(game):
     assert engine.director_reason(game, PlayerAction(summary="x")) == "previous beat landed"
     game.beat_status = "in_progress"
     game.turn = 4
-    assert engine.director_reason(game, PlayerAction(summary="x")).startswith("story stalling")
+    assert engine.director_reason(game, PlayerAction(summary="x")).startswith("story idling")
     game.last_advance_turn = 4
     assert engine.director_reason(game, PlayerAction(summary="x", leaves_scene=True)) == "player changes the scene"
 
@@ -195,13 +195,14 @@ def test_director_reason_triggers(game):
 def test_director_records_beat_history_and_surprises(game):
     engine._apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="ambush", kind="surprise", surprise_id="s1")]))
     assert game.beat_history == ["surprise"] and game.used_surprise_ids == ["s1"] and game.beat_status == "in_progress"
-    assert "Recent beat kinds (oldest first): surprise" in P.pacing(game)
+    assert game.pressure_history == ["medium"]
+    assert "Recent beats, kind/pressure (oldest first): surprise/medium" in P.pacing(game)
 
 
 def test_pacing_flags_long_scenes_and_stalls(game):
     game.turn, game.last_advance_turn = P.SCENE_SOFT_TURNS, 0
     text = P.pacing(game)
-    assert "SCENE HAS RUN LONG" in text and "STALLING" in text
+    assert "SCENE HAS RUN LONG" in text and "IDLING" in text
 
 
 def test_agency_violations():
@@ -317,6 +318,23 @@ def test_continuity_prompt_sees_secrets_writer_does_not(game):
     assert "Kael" in P.continuity_system(game)
 
 
+def test_agency_keyword_hits_are_judged_by_the_editor(game):
+    # "until you answer" trips the keyword check; the editor says it is fine, so no rewrite happens
+    planner = FakeLLM({"continuity": [ContinuityCheck(verdict="ok")]})
+    writer = FakeLLM({}, prose=['Lucy waits. "Well?" She will not move until you answer her.'])
+    warnings = asyncio.run(engine.write_prose(game, models(planner, writer), sheet(), player_text="hi"))
+    assert len(writer.prose_messages) == 1 and warnings == []
+    step = next(e.step for e in game.transcript if e.kind == "step" and e.step.name == "continuity")
+    assert step.data["suspects"] and not step.data["rewrite"]
+
+
+def test_agency_keyword_hits_force_a_rewrite_without_the_editor(game, monkeypatch):
+    monkeypatch.setattr(engine, "CONTINUITY_CHECK", False)
+    writer = FakeLLM({}, prose=['"Fine," you say. Lucy nods.', 'Lucy nods. "Fine."'])
+    asyncio.run(engine.write_prose(game, models(FakeLLM({}), writer), sheet(), player_text="hi"))
+    assert len(writer.prose_messages) == 2
+
+
 def test_continuity_can_be_disabled(game, monkeypatch):
     monkeypatch.setattr(engine, "CONTINUITY_CHECK", False)
     planner = FakeLLM({})
@@ -393,7 +411,7 @@ def test_old_saves_still_load(game):
 
 
 def test_store_roundtrip_and_undo(game, tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "GAMES_DIR", tmp_path)
+    monkeypatch.setattr(store.config, "GAMES_DIR", tmp_path)
     game.turn_summaries[1] = "x"
     store.save(game)
     store.snapshot(game)  # before turn 1
@@ -406,3 +424,167 @@ def test_store_roundtrip_and_undo(game, tmp_path, monkeypatch):
     assert previous.turn == 0 and all(e.text != "after turn 1" for e in previous.transcript)
     assert store.pop_snapshot(previous) is None
     assert store.list_games()[0]["game_id"] == game.game_id
+
+
+# --- 0.3.0: player-led pacing, OOC requests, objects vs inventory ------------------------------
+
+
+def test_idle_and_drift_clocks(game):
+    game.force_director = False
+    game.turn, game.last_director_turn = 7, 6
+    game.last_advance_turn = 7  # the story moves (the player's own business) ...
+    game.last_arc_turn = 1  # ... but the arc has not for 6 turns
+    assert engine.director_reason(game, PlayerAction(summary="x")) == ""  # director just ran
+    game.last_director_turn = 4
+    reason = engine.director_reason(game, PlayerAction(summary="x"))
+    assert reason.startswith("the player is following their own path")
+    assert "OWN PATH" in P.pacing(game) and "IDLING" not in P.pacing(game)
+    # new threads from the player's initiative count as the arc adapting
+    engine._apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="d", pressure="low")],
+                                              new_threads=[Thread(title="Kael's band", involved_character_ids=["Kael"])]))
+    assert game.threads[-1].id == "p7a" and game.thread_status["p7a"] == "open" and game.last_arc_turn == 7
+    assert game.threads[-1].involved_character_ids == ["player"] and game.pressure_history == ["low"]
+
+
+def test_story_moved_drives_the_idle_clock(game):
+    game.turn = 5
+    engine.commit(game, {}, Adjudication(story_moved=False), exits=[])
+    assert game.last_advance_turn == 0
+    engine.commit(game, {}, Adjudication(story_moved=True), exits=[])
+    assert game.last_advance_turn == 5 and game.last_arc_turn == 0  # off-arc movement does not touch the arc clock
+    engine.commit(game, {}, Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m1", status="active")]), exits=[])
+    assert game.last_arc_turn == 5
+
+
+def test_pressure_curve_in_pacing_and_prompts(game):
+    engine._apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="ultimatum", kind="complicate", pressure="high")]))
+    assert "complicate/high" in P.pacing(game) and "LET THIS ONE BREATHE" in P.pacing(game).upper()
+    action = PlayerAction(summary="x")
+    assert "high pressure" in P.actor_user(game, "lucy", action)
+    assert '"pressure": "high"' in P.adjudicator_user(game, action, {})
+    assert "player_fit" in BeatCandidate.model_json_schema()["$defs"]["BeatScores"]["properties"]
+
+
+def test_old_saves_get_an_arc_clock(game):
+    data = game.model_dump()
+    data.update(version="0.2.0", last_advance_turn=4, last_arc_turn=0)
+    assert GameState.model_validate(data).last_arc_turn == 4
+
+
+def test_strip_ooc():
+    assert W.strip_ooc("I go to bed. ((Finish this chapter.))") == "I go to bed."
+    assert W.strip_ooc("((Finish this chapter.))") == ""
+    assert W.strip_ooc("Hi [OOC: be nicer] there") == "Hi there"
+    assert W.strip_ooc('"Night," I say.') == '"Night," I say.'
+
+
+def ooc_turn(game, request, note, adjudication, prose="Lucy nods. \"Night.\""):
+    planner = FakeLLM({
+        "interpreter": [PlayerAction(summary="Kael goes to bed", ooc_request=request, ooc_note=note)],
+        "director": [DirectorTurn(candidates=[BeatCandidate(description="Lucy backs off", pressure="low")])],
+        "actor": [ActorProposal(intent="say goodnight", speech_intent="good night", mood="tired")],
+        "adjudicator": [adjudication],
+    })
+    writer = FakeLLM({}, prose=[prose])
+    game.force_director = False
+    asyncio.run(engine.run_turn(game, f"I go home and go to bed. (({note}))", models(planner, writer)))
+    return planner, writer
+
+
+def test_ooc_end_chapter_ends_it_with_milestones_open(game):
+    planner, writer = ooc_turn(game, "end_chapter", "Finish this chapter.",
+                               Adjudication(beat_sheet=sheet(), turn_summary="Kael goes home to sleep."))
+    assert "director turn" not in planner.calls
+    director = next(e.step for e in game.transcript if e.kind == "step" and e.step.name == "director")
+    assert director.status == "skipped" and "end the chapter" in director.summary
+    assert game.scene_index == 1 and game.scene_summaries == ["Kael goes home to sleep."]  # forced close
+    assert game.arc_state == "awaiting_choice" and game.milestone_status["m1"] == "pending"
+    assert any(e.kind == "chapter" and "Chapter 1 complete" in e.text for e in game.transcript)
+    assert "((" not in writer.prose_messages[0][-1]["content"]  # the writer never sees OOC text
+    assert writer.prose_messages[0][-1]["content"].startswith("I go home and go to bed.")
+    # the Arc Planner re-evaluates the unfinished milestones
+    prompt = P.chapter_user(game)
+    assert "UNFINISHED MILESTONES" in prompt and '"title": "Deal"' in prompt
+
+
+def test_ooc_skip_time_closes_the_scene_and_softens_the_next_director(game):
+    ooc_turn(game, "skip_time", "skip to the next morning",
+             Adjudication(beat_sheet=sheet(), scene_update=SceneUpdate(time="next morning"), turn_summary="Night passes."))
+    assert game.scene.time == "next morning" and game.force_director and game.arc_state == "active"
+    assert game.pending_ooc == "skip ahead in time"
+    assert "skip ahead in time" in engine.director_reason(game, PlayerAction(summary="I wake up"))
+    assert "do not put pressure on a sleeping" in P.director_user(game, PlayerAction(summary="x"), "scene start")
+    engine._apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="morning")]))
+    assert game.pending_ooc == ""
+
+
+def test_ooc_steer_is_remembered_and_shown(game):
+    planner, _ = ooc_turn(game, "steer", "make Lucy less clingy", Adjudication(beat_sheet=sheet()))
+    assert game.ooc_notes == ["make Lucy less clingy"] and "director turn" in planner.calls
+    assert "make Lucy less clingy" in P.director_user(game, PlayerAction(summary="x"), "periodic check")
+    assert "make Lucy less clingy" in P.adjudicator_user(game, PlayerAction(summary="x"), {})
+
+
+def test_objects_belong_to_the_place_and_inventory_to_the_player(game):
+    game.turn = 1
+    engine.commit(game, {}, Adjudication(scene_update=SceneUpdate(player_gains=["the shard"])), exits=[])
+    assert game.scene.notable_objects == ["a shard"] and game.inventory == ["the shard"]  # no list given: unchanged
+    engine.commit(game, {}, Adjudication(scene_update=SceneUpdate(objects=["an empty glass"])), exits=[])
+    assert game.scene.notable_objects == ["an empty glass"]
+    engine.commit(game, {}, Adjudication(scene_update=SceneUpdate(location="Kael's flat")), exits=[])
+    assert game.scene.notable_objects == [] and game.inventory == ["the shard"]  # new place, same pockets
+    engine.commit(game, {}, Adjudication(scene_update=SceneUpdate(player_loses=["shard"])), exits=[])
+    assert game.inventory == []
+    assert "Kael carries: (nothing noted)" in P.public_scene(game)
+
+
+def test_opening_sorts_scene_objects_from_what_the_player_carries(game):
+    plan = NarrationPlan(beat_sheet=sheet(outcome=""), scene_objects=["a cigar in an ashtray"], player_carries=["a map case"])
+    planner = FakeLLM({"opening": [plan]})
+    asyncio.run(engine.start_game(game, models(planner, FakeLLM({}, prose=['Lucy looks up. "Hey."']))))
+    assert game.scene.notable_objects == ["a cigar in an ashtray"] and game.inventory == ["a map case"]
+
+
+def test_actor_known_events_are_capped_in_chunks(game):
+    from agentic_tavern.config import GameSettings
+    from agentic_tavern.game.models import EventRecord
+
+    def add(n, actors=(), source="gm"):
+        rec = EventRecord(id=f"x{n}", description=f"event {n}", actor_ids=list(actors), witness_ids=["lucy"], source=source)
+        game.ledger.append(rec)
+        game.knowledge["lucy"].append(rec.id)
+
+    add(0, source="reveal")  # a secret told to Lucy: always kept
+    for n in range(1, 31):
+        add(n, actors=["lucy"] if n in (2, 3) else [])
+    text = P.known_events(game, "lucy")
+    assert "event 1\n" in text + "\n" and "older events" not in text  # 30 recent: under the cap
+    add(31)
+    text = P.known_events(game, "lucy")
+    lines = text.splitlines()
+    assert lines[0].startswith("(…8 older events")  # a whole chunk of 10 dropped, Lucy's own 2 kept
+    assert "Lucy stole the shard" in text and "event 0" in text  # seed and reveal
+    assert "event 2" in text and "event 3" in text and "event 1\n" not in text + "\n" and "event 11" in text
+    for n in range(32, 41):  # until the next chunk drops, the list only grows at its end (prefix-cache friendly)
+        add(n)
+        assert P.known_events(game, "lucy").startswith(text)
+        text = P.known_events(game, "lucy")
+    add(41)
+    assert P.known_events(game, "lucy").startswith("(…18 older events")
+
+
+def test_actor_event_cap_follows_game_settings(game, monkeypatch):
+    from agentic_tavern import config
+    from agentic_tavern.game.models import EventRecord
+
+    for n in range(1, 13):
+        rec = EventRecord(id=f"y{n}", description=f"thing {n}", actor_ids=["lucy"] if n == 1 else [], witness_ids=["lucy"])
+        game.ledger.append(rec)
+        game.knowledge["lucy"].append(rec.id)
+    small = config.GameSettings(actor_recent_events=5, actor_event_chunk=5, actor_own_events=0)
+    text = P.known_events(game, "lucy", small)
+    assert text.startswith("(…10 older events") and "thing 1\n" not in text + "\n" and "thing 11" in text
+    monkeypatch.setattr(config, "_game_settings", small)  # what the server loads from models.toml [game]
+    assert P.known_events(game, "lucy") == text
+    keep_own = config.GameSettings(actor_recent_events=5, actor_event_chunk=5, actor_own_events=1)
+    assert "thing 1\n" in P.known_events(game, "lucy", keep_own) + "\n"

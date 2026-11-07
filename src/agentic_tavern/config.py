@@ -21,6 +21,7 @@ DATA_DIR = Path(os.environ.get("TAVERN_DATA_DIR", PROJECT_ROOT / "data"))
 RUNS_DIR = Path(os.environ.get("TAVERN_RUNS_DIR", PROJECT_ROOT / "runs"))
 CACHE_DIR = Path(os.environ.get("TAVERN_CACHE_DIR", PROJECT_ROOT / "cache"))
 GAMES_DIR = Path(os.environ.get("TAVERN_GAMES_DIR", PROJECT_ROOT / "games"))
+PLAYERS_DIR = Path(os.environ.get("TAVERN_PLAYERS_DIR", PROJECT_ROOT / "players"))
 MODELS_FILE = Path(os.environ.get("TAVERN_MODELS_FILE", PROJECT_ROOT / "models.toml"))
 
 _ACCESS_FILE_KEYS = {
@@ -127,3 +128,38 @@ def load_models(models_file: Path | None = None, root: Path | None = None) -> di
 def load_llm_config() -> LLMConfig:
     """The planner config (used by ingestion)."""
     return load_models()["planner"]
+
+
+@dataclass(frozen=True)
+class GameSettings:
+    """Engine knobs from ``models.toml [game]`` (see models.example.toml for what they cost in context)."""
+
+    actor_recent_events: int = 30  # an actor sees at most this many of the most recent events it knows ...
+    actor_event_chunk: int = 10  # ... older ones are dropped this many at a time (keeps the prompt prefix cacheable) ...
+    actor_own_events: int = 10  # ... plus this many dropped events it took part in itself
+
+
+def load_game_settings(models_file: Path | None = None) -> GameSettings:
+    table = dict(_models_file(models_file or MODELS_FILE).get("game") or {})
+    known = set(GameSettings.__dataclass_fields__)
+    unknown = sorted(set(table) - known)
+    if unknown:
+        raise RuntimeError(f"models.toml [game]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(known))}")
+    for key, value in table.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise RuntimeError(f"models.toml [game]: {key} must be a whole number >= 0, got {value!r}")
+    settings = GameSettings(**table)
+    if settings.actor_recent_events < 1 or not 1 <= settings.actor_event_chunk <= settings.actor_recent_events:
+        raise RuntimeError("models.toml [game]: need actor_recent_events >= 1 and 1 <= actor_event_chunk <= actor_recent_events")
+    return settings
+
+
+_game_settings: GameSettings | None = None
+
+
+def game_settings() -> GameSettings:
+    """The [game] settings, read once per process (like the model config: restart to apply changes)."""
+    global _game_settings
+    if _game_settings is None:
+        _game_settings = load_game_settings()
+    return _game_settings

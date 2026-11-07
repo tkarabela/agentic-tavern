@@ -35,7 +35,12 @@ CARD_CONCURRENCY = 3
 
 
 def new_run_id() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S")
+    """A timestamp; suffixed when a run already started within the same second (it must never reuse a run dir)."""
+    base = datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_id, n = base, 2
+    while (RUNS_DIR / run_id).exists():
+        run_id, n = f"{base}-{n}", n + 1
+    return run_id
 
 
 def new_session(card: NormalizedCard, player: PlayerProfile, run_id: str) -> SessionState:
@@ -304,9 +309,21 @@ def list_runs() -> list[dict]:
     for d in sorted(RUNS_DIR.iterdir(), reverse=True):
         if d.is_dir() and (d / "player.json").exists():
             player = json.loads((d / "player.json").read_text(encoding="utf-8"))
-            runs.append({"run_id": d.name, "player_name": player.get("name", ""),
+            runs.append({"run_id": d.name, "player_name": player.get("name", ""), "player": player,
                          "cards": len([p for p in d.glob("*.json") if p.name != "player.json"])})
     return runs
+
+
+def run_dir_of(run_id: str) -> Path:
+    return RUNS_DIR / run_id
+
+
+def run_player(run_id: str) -> PlayerProfile | None:
+    """The player profile a run was ingested for (None if the run does not exist)."""
+    path = RUNS_DIR / run_id / "player.json"
+    if not re.fullmatch(r"[\w-]+", run_id) or not path.exists():
+        return None
+    return PlayerProfile.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def load_run(run_id: str) -> dict:

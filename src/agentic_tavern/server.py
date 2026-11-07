@@ -1,19 +1,22 @@
 """FastAPI app: card listing, background ingestion jobs, past runs, game API, static GUI."""
 
 import asyncio
+import hashlib
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import players
 from .cards import NormalizedCard, load_cards
 from .config import DATA_DIR, load_llm_config
 from .game.routes import router as game_router
-from .ingest import ingest_all, list_runs, load_run, new_run_id, new_session, start_run
+from .ingest import ingest_all, list_runs, load_run, new_run_id, new_session, run_dir_of, run_player, start_run
 from .llm import LLMClient
 from .models import PlayerProfile, SessionState
 
@@ -21,6 +24,21 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 app = FastAPI(title="Agentic Tavern")
 app.include_router(game_router)
+
+
+@app.middleware("http")
+async def revalidate_gui(request, call_next):
+    """Make browsers revalidate the GUI on every load.
+
+    Without Cache-Control, browsers cache static files heuristically (often for hours), so after an upgrade an
+    old play.js kept running against the new API: step rows rendered, prose bubbles (a new entry kind) did not.
+    With no-cache the browser still keeps its copy but asks first; the ETag makes an unchanged file a cheap 304.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/play") or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @dataclass
@@ -80,6 +98,7 @@ class IngestRequest(BaseModel):
     player: PlayerProfile
     card_ids: list[str] | None = None
     force_refresh: bool = False
+    run_id: str | None = None  # add to this run if it was ingested for the same player; else a new run starts
 
 
 @app.post("/api/ingest")
@@ -94,8 +113,9 @@ async def start_ingest(req: IngestRequest):
     if not cards:
         raise HTTPException(400, "no cards to ingest")
 
-    run_id = new_run_id()
-    run_dir = start_run(req.player, run_id)
+    existing = bool(req.run_id) and run_player(req.run_id) == req.player
+    run_id = req.run_id if existing else new_run_id()
+    run_dir = run_dir_of(run_id) if existing else start_run(req.player, run_id)
     job = Job(job_id=uuid.uuid4().hex[:12], run_id=run_id,
               states={c.card_id: new_session(c, req.player, run_id) for c in cards})
 
@@ -109,7 +129,7 @@ async def start_ingest(req: IngestRequest):
 
     job.task = asyncio.create_task(run())
     _jobs[job.job_id] = job
-    return {"job_id": job.job_id, "run_id": run_id}
+    return {"job_id": job.job_id, "run_id": run_id, "added_to_run": existing}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -126,6 +146,32 @@ def runs():
     return list_runs()
 
 
+# --- saved player identities ------------------------------------------------------
+
+
+@app.get("/api/players")
+def get_players():
+    return players.list_players()
+
+
+@app.put("/api/players/{slug}")
+def put_player(slug: str, profile: PlayerProfile):
+    try:
+        players.save_player(slug, profile)
+    except FileNotFoundError:
+        raise HTTPException(400, "invalid player id")
+    return {"slug": slug}
+
+
+@app.delete("/api/players/{slug}")
+def delete_player(slug: str):
+    try:
+        players.delete_player(slug)
+    except FileNotFoundError:
+        raise HTTPException(404, "unknown player")
+    return {"deleted": slug}
+
+
 @app.get("/api/runs/{run_id}")
 def run_detail(run_id: str):
     try:
@@ -134,14 +180,33 @@ def run_detail(run_id: str):
         raise HTTPException(404, "unknown run")
 
 
+_ASSET = re.compile(r'(/static/[\w./-]+\.(?:js|css))"')
+
+
+def _page(name: str) -> HTMLResponse:
+    """Serve a GUI page with content-hashed asset URLs (``/static/play.js?v=1a2b3c4d``).
+
+    A changed asset gets a new URL, so no browser cache - not even one filled before the no-cache header
+    existed - can keep running an outdated script against a newer API.
+    """
+    html = (STATIC_DIR / name).read_text(encoding="utf-8")
+
+    def versioned(m: re.Match) -> str:
+        file = STATIC_DIR / m.group(1).removeprefix("/static/")
+        digest = hashlib.sha256(file.read_bytes()).hexdigest()[:10] if file.exists() else "missing"
+        return f'{m.group(1)}?v={digest}"'
+
+    return HTMLResponse(_ASSET.sub(versioned, html))
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    return _page("index.html")
 
 
 @app.get("/play")
 def play():
-    return FileResponse(STATIC_DIR / "play.html")
+    return _page("play.html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

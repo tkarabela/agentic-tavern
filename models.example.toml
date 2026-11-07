@@ -34,3 +34,29 @@ temperature = 0.9          # overrides the engine default for prose
 [writer.extra]
 min_p = 0.05
 rep_pen = 1.05
+
+# Engine settings (optional; the values below are the defaults).
+#
+# NPC memory in the actor prompt. Each NPC is prompted with the ledger events it knows. Its backstory (seed) events
+# and secrets revealed to it are always included; of everything else it sees the most recent events, plus a few
+# older ones it took part in itself. Older events it only witnessed drop out (the NPC "remembers them vaguely").
+#
+# Context cost (measured): one event is ~40-45 tokens. The actor prompt without events is ~4-4.5k tokens, plus the
+# reply (~0.5k) and any reasoning tokens. Worst case for the events part:
+#     ~45 tokens x (actor_recent_events + actor_own_events), plus ~0.5k for seed events and reveals
+# The director prompt (~5-7k tokens, not affected by these settings) sets the planner's floor anyway, so:
+#
+#     planner context   actor_recent_events   actor_event_chunk   actor_own_events   events cost (approx.)
+#     12k               15                    5                   5                  ~1.4k tokens
+#     16k (default)     30                    10                  10                 ~2.3k tokens
+#     32k               80                    20                  20                 ~5k tokens
+#     64k+              200                   50                  50                 ~12k tokens
+#
+# actor_event_chunk: old events are dropped this many at a time instead of one per turn, so between drops the
+# event list only grows at its end and a local server's prompt (KV) cache keeps matching. Larger = fewer cache
+# misses, but the visible window then varies between (recent - chunk + 1) and recent events.
+# Changes apply after a server restart.
+[game]
+actor_recent_events = 30
+actor_event_chunk = 10
+actor_own_events = 10

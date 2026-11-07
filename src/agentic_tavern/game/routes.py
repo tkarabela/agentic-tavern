@@ -10,7 +10,7 @@ from ..config import DATA_DIR, load_models
 from ..ingest import load_run
 from ..llm import Models
 from . import engine, store
-from .models import GameState
+from .models import GameState, LastAction
 
 router = APIRouter(prefix="/api/games")
 
@@ -48,7 +48,7 @@ def _get(game_id: str) -> GameState:
     return game
 
 
-def _spawn(game: GameState, coro) -> None:
+def _spawn(game: GameState, coro, variant: bool = False) -> None:
     async def run() -> None:
         try:
             await coro
@@ -59,6 +59,8 @@ def _spawn(game: GameState, coro) -> None:
             game.current_step = ""
             game.seq += 1
             store.save(game)
+            if variant:
+                store.save_variant(game)
 
     game.busy = True
     task = asyncio.create_task(run())
@@ -77,6 +79,37 @@ class TurnRequest(BaseModel):
 
 class ChapterRequest(BaseModel):
     choice: str  # "end" | "continue"
+
+
+class SwipeRequest(BaseModel):
+    index: int
+
+
+class ForkRequest(BaseModel):
+    turn: int | None = None  # fork the state right after this turn (default: now)
+
+
+def _replay(game: GameState, models: Models):
+    """The coroutine that redoes ``game.last_action`` (a swipe re-runs it from the pre-turn snapshot)."""
+    a = game.last_action
+    if a.kind == "chapter":
+        return (engine.end_story if a.choice == "end" else engine.continue_story)(game, models)
+    return engine.run_turn(game, a.text, models)
+
+
+def _begin(game: GameState, action: LastAction) -> None:
+    """A new turn or chapter choice: the previous turn's swipe variants are moot; snapshot for undo."""
+    store.clear_swipes(game)
+    store.snapshot(game)  # before last_action changes: the snapshot keeps the previous turn's action for its swipes
+    game.last_action, game.swipe_index, game.swipe_count = action, 0, 1
+
+
+def _replace(game_id: str, old: GameState, new: GameState) -> GameState:
+    """Make ``new`` the live state; the epoch bump makes clients reload everything."""
+    # seq: past both histories, so entries added from now on never reuse a number either state already handed out
+    new.game_id, new.epoch, new.seq, new.busy = game_id, old.epoch + 1, max(old.seq, new.seq) + 1, False
+    _games[game_id] = new
+    return new
 
 
 @router.post("")
@@ -130,8 +163,9 @@ async def take_turn(game_id: str, req: TurnRequest):
     text = req.text.strip()
     if not text:
         raise HTTPException(400, "empty input")
-    store.snapshot(game)
-    _spawn(game, engine.run_turn(game, text, _client()))
+    models = _client()
+    _begin(game, LastAction(kind="turn", text=text))
+    _spawn(game, engine.run_turn(game, text, models))
     return {"accepted": True, "turn": game.turn + 1}
 
 
@@ -144,9 +178,9 @@ async def chapter_choice(game_id: str, req: ChapterRequest):
         raise HTTPException(409, "the chapter has not ended")
     if req.choice not in ("end", "continue"):
         raise HTTPException(400, "choice must be 'end' or 'continue'")
-    store.snapshot(game)
-    action = engine.end_story if req.choice == "end" else engine.continue_story
-    _spawn(game, action(game, _client()))
+    models = _client()
+    _begin(game, LastAction(kind="chapter", choice=req.choice))
+    _spawn(game, _replay(game, models))
     return {"accepted": True}
 
 
@@ -155,12 +189,67 @@ async def undo(game_id: str):
     game = _get(game_id)
     if game.busy:
         raise HTTPException(409, "a turn is running")
+    store.clear_swipes(game)
     previous = store.pop_snapshot(game)
     if previous is None:
         raise HTTPException(400, "nothing to undo")
-    previous.epoch = game.epoch + 1
-    previous.seq = game.seq + 1
-    previous.busy = False
-    _games[game_id] = previous
+    previous = _replace(game_id, game, previous)
+    previous.swipe_index, previous.swipe_count = 0, 1  # that turn's variants were dropped when it was played on
     store.save(previous)
     return {"turn": previous.turn}
+
+
+@router.post("/{game_id}/reroll", status_code=202)
+async def reroll(game_id: str):
+    """Swipe: run the latest turn again from its pre-turn snapshot, keeping the current outcome as a variant."""
+    game = _get(game_id)
+    if game.busy:
+        raise HTTPException(409, "a turn is running")
+    if game.last_action is None:  # saves from before 0.3.0: the latest player turn is in the transcript
+        typed = next((e.text for e in reversed(game.transcript) if e.kind == "player" and e.turn == game.turn), "")
+        game.last_action = LastAction(kind="turn", text=typed) if typed else None
+    previous = store.load_snapshot(game) if game.last_action and game.turn >= 1 else None
+    if previous is None:
+        raise HTTPException(400, "nothing to reroll")
+    models = _client()
+    count = store.variant_count(game)
+    if count == 0:
+        game.swipe_index = 0
+    store.save_variant(game)  # the outcome we are leaving (kept in sync: it may have been played on since)
+    count = max(count, game.swipe_index + 1)
+    fresh = _replace(game_id, game, previous)
+    fresh.last_action, fresh.swipe_index, fresh.swipe_count = game.last_action, count, count + 1
+    _spawn(fresh, _replay(fresh, models), variant=True)
+    return {"accepted": True, "variant": count}
+
+
+@router.post("/{game_id}/swipe")
+async def swipe(game_id: str, req: SwipeRequest):
+    """Switch the latest turn to another of its variants; the chosen one becomes the canonical state."""
+    game = _get(game_id)
+    if game.busy:
+        raise HTTPException(409, "a turn is running")
+    count = store.variant_count(game)
+    if not 0 <= req.index < count:
+        raise HTTPException(400, f"no variant {req.index}")
+    store.save_variant(game)
+    chosen = store.load_variant(game, req.index)
+    chosen = _replace(game_id, game, chosen)
+    chosen.swipe_index, chosen.swipe_count = req.index, count
+    store.save(chosen)
+    return {"index": req.index, "count": count}
+
+
+@router.post("/{game_id}/fork")
+async def fork_game(game_id: str, req: ForkRequest):
+    game = _get(game_id)
+    if game.busy:
+        raise HTTPException(409, "a turn is running")
+    turn = game.turn if req.turn is None else req.turn
+    if not 0 <= turn <= game.turn:
+        raise HTTPException(400, f"turn must be between 0 and {game.turn}")
+    try:
+        forked = store.fork(game, turn)
+    except FileNotFoundError as exc:
+        raise HTTPException(400, str(exc))
+    return {"game_id": forked.game_id, "turn": turn}

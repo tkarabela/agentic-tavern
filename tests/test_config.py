@@ -46,3 +46,25 @@ def test_models_toml_wins(tmp_path, monkeypatch):
 def test_clean_prose():
     assert clean_prose("Narrator: The door opens.") == "The door opens."
     assert clean_prose('She smiles. "Come in," she says. Then the light goes', truncated=True) == 'She smiles. "Come in," she says.'
+
+
+def test_game_settings_from_models_toml(tmp_path):
+    import pytest
+
+    from agentic_tavern.config import GameSettings, load_game_settings
+
+    assert load_game_settings(tmp_path / "missing.toml") == GameSettings()  # defaults: 30 / 10 / 10
+    path = tmp_path / "models.toml"
+    path.write_text("[game]\nactor_recent_events = 15\nactor_event_chunk = 5\nactor_own_events = 0\n")
+    assert load_game_settings(path) == GameSettings(actor_recent_events=15, actor_event_chunk=5, actor_own_events=0)
+    for bad in ("actor_recent_event = 15", "actor_recent_events = -1", "actor_recent_events = 2.5",
+                "actor_recent_events = 5\nactor_event_chunk = 6", "actor_event_chunk = 0"):
+        path.write_text(f"[game]\n{bad}\n")
+        with pytest.raises(RuntimeError, match=r"\[game\]"):
+            load_game_settings(path)
+
+
+def test_example_models_toml_game_section_matches_defaults():
+    from agentic_tavern.config import PROJECT_ROOT, GameSettings, load_game_settings
+
+    assert load_game_settings(PROJECT_ROOT / "models.example.toml") == GameSettings()

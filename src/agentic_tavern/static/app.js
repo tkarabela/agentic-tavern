@@ -7,7 +7,10 @@ const SUBTABS = [
 ];
 const PLAYER_KEY = "tavern.player";
 
-const app = { cards: [], states: {}, selected: null, sub: "overview", rawCards: {}, pollTimer: null };
+const app = {
+  cards: [], states: {}, selected: null, sub: "overview", rawCards: {}, pollTimer: null,
+  players: [], playerSlug: "", runs: [], runId: null, runPlayer: null, ingesting: false,
+};
 
 // Shared helpers ($, esc, nl, list, chips, kv, knowledge, api, renderCall, ...) live in common.js.
 
@@ -30,18 +33,99 @@ const DEFAULT_PLAYER = {
   content_boundaries: "Keep violence non-gratuitous; fade to black on explicit content.",
 };
 
-function loadPlayerForm() {
-  const data = storageGet(PLAYER_KEY, null) || DEFAULT_PLAYER;
+function fillPlayerForm(data) {
   const form = $("#player-form");
-  for (const [k, v] of Object.entries(data)) if (form.elements[k] && k !== "force_refresh") form.elements[k].value = v;
+  for (const k of Object.keys(DEFAULT_PLAYER)) form.elements[k].value = data[k] ?? "";
+  updateRunNote();
 }
 
-function readPlayerForm() {
+function currentPlayer() {
   const form = $("#player-form");
   const player = {};
   for (const k of Object.keys(DEFAULT_PLAYER)) player[k] = form.elements[k].value.trim();
+  return player;
+}
+
+function readPlayerForm() {
+  const player = currentPlayer();
   storageSet(PLAYER_KEY, player);
-  return { player, force_refresh: form.elements.force_refresh.checked };
+  return { player, force_refresh: $("#player-form").elements.force_refresh.checked };
+}
+
+const samePlayer = (a, b) => !!a && !!b && Object.keys(DEFAULT_PLAYER).every((k) => (a[k] ?? "").trim() === (b[k] ?? "").trim());
+
+// --- saved player identities ------------------------------------------------------
+
+const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "player";
+
+function renderPlayerSelect() {
+  const sel = $("#player-select");
+  const known = app.players.some((p) => p.slug === app.playerSlug);
+  sel.innerHTML = (known ? "" : `<option value="">— unsaved player —</option>`) +
+    app.players.map((p) => `<option value="${esc(p.slug)}" ${p.slug === app.playerSlug ? "selected" : ""}>${esc(p.profile.name)}</option>`).join("");
+  $("#player-save").disabled = !known;
+  $("#player-delete").disabled = !known;
+}
+
+async function refreshPlayers() {
+  app.players = await api("/api/players");
+  renderPlayerSelect();
+}
+
+async function choosePlayer(slug) {
+  app.playerSlug = slug;
+  renderPlayerSelect();
+  const p = app.players.find((x) => x.slug === slug);
+  if (!p) return;
+  fillPlayerForm(p.profile);
+  storageSet(PLAYER_KEY, p.profile);
+  const run = app.runs.find((r) => samePlayer(r.player, p.profile));  // runs are newest first
+  if (run) {
+    $("#run-select").value = run.run_id;
+    await loadRun();
+  } else {
+    app.runId = null; app.runPlayer = null; app.states = {};
+    render();
+    updateRunNote();
+    $("#global-status").textContent = `${p.profile.name} has no ingested runs yet.`;
+  }
+}
+
+async function savePlayer(asNew) {
+  const profile = currentPlayer();
+  if (!profile.name) { $("#global-status").textContent = "The player needs a name."; return; }
+  let slug = app.playerSlug;
+  if (asNew || !slug) {
+    slug = slugify(profile.name);
+    for (let n = 2; app.players.some((p) => p.slug === slug); n++) slug = `${slugify(profile.name)}-${n}`;
+  }
+  await api(`/api/players/${encodeURIComponent(slug)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) });
+  app.playerSlug = slug;
+  await refreshPlayers();
+  $("#global-status").textContent = `Saved player ${profile.name}.`;
+}
+
+let deleteArmed = null;
+async function deletePlayer() {
+  const btn = $("#player-delete");
+  if (!app.playerSlug) return;
+  if (!deleteArmed) {  // two-step confirmation without a browser dialog
+    btn.textContent = "Confirm?";
+    deleteArmed = setTimeout(() => { btn.textContent = "Delete"; deleteArmed = null; }, 3000);
+    return;
+  }
+  clearTimeout(deleteArmed); deleteArmed = null; btn.textContent = "Delete";
+  await api(`/api/players/${encodeURIComponent(app.playerSlug)}`, { method: "DELETE" });
+  app.playerSlug = "";
+  await refreshPlayers();
+}
+
+function updateRunNote() {
+  const note = $("#run-note");
+  if (!note) return;
+  note.textContent = app.runId && samePlayer(app.runPlayer, currentPlayer())
+    ? `Ingesting adds to run ${app.runId} (same player).`
+    : "Ingesting starts a new run" + (app.runId ? " (the player differs from the loaded run)." : ".");
 }
 
 // --- sidebar -------------------------------------------------------------------
@@ -81,9 +165,9 @@ async function startGame(cardId) {
 }
 
 async function refreshRuns() {
-  const runs = await api("/api/runs");
+  app.runs = await api("/api/runs");
   $("#run-select").innerHTML = `<option value="">— select a run —</option>` +
-    runs.map((r) => `<option value="${esc(r.run_id)}">${esc(r.run_id)} · ${esc(r.player_name)} · ${r.cards} cards</option>`).join("");
+    app.runs.map((r) => `<option value="${esc(r.run_id)}" ${r.run_id === app.runId ? "selected" : ""}>${esc(r.run_id)} · ${esc(r.player_name)} · ${r.cards} cards</option>`).join("");
 }
 
 // --- main view ---------------------------------------------------------------
@@ -104,7 +188,7 @@ function render() {
     `<button data-sub="${k}" class="${app.sub === k ? "active" : ""}">${label}</button>`).join("")}</nav>`;
   let body;
   if (app.sub === "raw") body = renderRaw(card.card_id);
-  else if (!state) body = `<div class="empty">Not ingested yet in this session/run.</div>`;
+  else if (!state) body = `<div class="empty">Not ingested yet in this run.<br><br>${ingestOneButton(card.card_id)}</div>`;
   else body = (state.error ? `<div class="error-box"><b>Error:</b> ${esc(state.error)}</div>` : "") + RENDERERS[app.sub](state);
   renderPreservingOpen(view, subs + body);
 }
@@ -117,7 +201,8 @@ const RENDERERS = {
     const sc = s.scene;
     const playable = s.run_id && s.stages.validate.status === "done" && !s.error;
     return `<div class="play-bar"><button type="button" class="play-btn" data-play="${esc(s.card_id)}" ${playable ? "" : "disabled"}>▶ Play this story</button>
-      <span class="muted">${playable ? `Starts a new game from run ${esc(s.run_id)}.` : "Available once ingestion of this card has finished."}</span></div>
+      <span class="muted">${playable ? `Starts a new game from run ${esc(s.run_id)}.` : "Available once ingestion of this card has finished."}</span>
+      ${ingestOneButton(s.card_id)}</div>
     <div class="grid">
       <div class="box"><h3>Card</h3>${kv([
         ["Kind", `<span class="chip">${esc(a.card_kind)}</span>`],
@@ -253,18 +338,33 @@ function applyStates(states) {
   render();
 }
 
-async function startIngest(ev) {
-  ev.preventDefault();
+function ingestOneButton(cardId) {
+  return `<button type="button" class="secondary ingest-one" data-ingest="${esc(cardId)}" ${app.ingesting ? "disabled" : ""}
+    title="Ingest only this card for the player in the form (adds to the loaded run if it is the same player)">⟳ Ingest this card</button>`;
+}
+
+function setIngesting(on) {
+  app.ingesting = on;
+  $("#ingest-btn").disabled = on;
+  render();
+}
+
+async function startIngest(ev, cardIds = null) {
+  ev?.preventDefault();
+  if (app.ingesting) return;
   const { player, force_refresh } = readPlayerForm();
-  $("#ingest-btn").disabled = true;
-  app.states = {};
+  setIngesting(true);
   try {
-    const { job_id, run_id } = await postJSON("/api/ingest", { player, force_refresh });
-    $("#global-status").textContent = `Run ${run_id}: ingesting…`;
-    poll(job_id);
+    const r = await postJSON("/api/ingest", { player, force_refresh, card_ids: cardIds, run_id: app.runId });
+    if (!r.added_to_run) app.states = {};  // a new run: the old run's cards belong to another player/run
+    app.runId = r.run_id;
+    app.runPlayer = player;
+    updateRunNote();
+    $("#global-status").textContent = `Run ${r.run_id}: ingesting${r.added_to_run ? " (adding to this run)" : ""}…`;
+    poll(r.job_id);
   } catch (e) {
     $("#global-status").textContent = `Error: ${e.message}`;
-    $("#ingest-btn").disabled = false;
+    setIngesting(false);
   }
 }
 
@@ -275,7 +375,7 @@ async function poll(jobId) {
     applyStates(job.states);
     const done = job.states.filter((s) => s.stages.validate.status === "done" || s.error).length;
     $("#global-status").textContent = `Run ${job.run_id}: ${done}/${job.states.length} cards finished${job.done ? "" : "…"}${job.error ? " — " + job.error : ""}`;
-    if (job.done) { $("#ingest-btn").disabled = false; refreshRuns(); return; }
+    if (job.done) { setIngesting(false); refreshRuns(); return; }
   } catch (e) {
     $("#global-status").textContent = `Polling error: ${e.message}`;
   }
@@ -287,8 +387,12 @@ async function loadRun() {
   if (!runId) return;
   const run = await api(`/api/runs/${encodeURIComponent(runId)}`);
   app.states = {};
-  const form = $("#player-form");
-  for (const k of Object.keys(DEFAULT_PLAYER)) form.elements[k].value = run.player[k] ?? "";
+  app.runId = runId;
+  app.runPlayer = run.player;
+  fillPlayerForm(run.player);
+  const saved = app.players.find((p) => samePlayer(p.profile, run.player));
+  app.playerSlug = saved ? saved.slug : "";
+  renderPlayerSelect();
   applyStates(run.states);
   $("#global-status").textContent = `Loaded run ${runId} (player: ${run.player.name})`;
 }
@@ -298,21 +402,32 @@ async function loadRun() {
 document.addEventListener("click", (ev) => {
   const play = ev.target.closest("[data-play]");
   if (play) { startGame(play.dataset.play); return; }
+  const one = ev.target.closest("[data-ingest]");
+  if (one) { startIngest(null, [one.dataset.ingest]); return; }
   const sub = ev.target.closest("[data-sub]");
   if (sub) { app.sub = sub.dataset.sub; render(); return; }
   const card = ev.target.closest("[data-card]");
   if (card) { app.selected = card.dataset.card; render(); }
 });
-$("#player-form").addEventListener("submit", startIngest);
-$("#load-run-btn").addEventListener("click", () => loadRun().catch((e) => { $("#global-status").textContent = e.message; }));
+const report = (e) => { $("#global-status").textContent = e.message; };
+$("#player-form").addEventListener("submit", (ev) => startIngest(ev));
+$("#player-form").addEventListener("input", updateRunNote);
+$("#load-run-btn").addEventListener("click", () => loadRun().catch(report));
+$("#player-select").addEventListener("change", (ev) => choosePlayer(ev.target.value).catch(report));
+$("#player-save").addEventListener("click", () => savePlayer(false).catch(report));
+$("#player-save-new").addEventListener("click", () => savePlayer(true).catch(report));
+$("#player-delete").addEventListener("click", () => deletePlayer().catch(report));
 
 (async function init() {
-  loadPlayerForm();
-  const { cards, errors } = await api("/api/cards");
+  const draft = storageGet(PLAYER_KEY, null) || DEFAULT_PLAYER;
+  fillPlayerForm(draft);
+  const [{ cards, errors }] = await Promise.all([api("/api/cards"), refreshPlayers(), refreshRuns()]);
+  // with an empty library the form holds the last-used (or default) player, offered as "unsaved" until Save
+  const saved = app.players.find((p) => samePlayer(p.profile, draft));
+  if (saved) { app.playerSlug = saved.slug; renderPlayerSelect(); }
   app.cards = cards;
   if (Object.keys(errors).length) $("#global-status").textContent = "Card errors: " + Object.entries(errors).map(([f, e]) => `${f}: ${e}`).join("; ");
   app.selected = cards[0]?.card_id ?? null;
   render();
-  refreshRuns();
   refreshGames();
 })();

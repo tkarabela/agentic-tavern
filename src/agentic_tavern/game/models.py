@@ -39,6 +39,14 @@ class PlayerAction(BaseModel):
     )
     leaves_scene: bool = False
     ooc_note: str = _f("Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty")
+    ooc_request: Literal["none", "end_chapter", "end_scene", "skip_time", "steer"] = _f(
+        "What the OOC remark asks for: end_chapter = finish the chapter/arc here; end_scene = wrap up this scene; "
+        "skip_time = jump ahead in time; steer = any other wish about the story; none = no OOC remark",
+        "none",
+    )
+
+
+OOC_REQUESTS = ("end_chapter", "end_scene", "skip_time", "steer")
 
 
 class BeatScores(BaseModel):
@@ -46,12 +54,17 @@ class BeatScores(BaseModel):
     plausibility: int = _f("0-3: follows from established facts", 0)
     npc_motive: int = _f("0-3: driven by an NPC's own goals", 0)
     reversibility: int = _f("0-3: leaves room to recover / change course", 0)
-    player_agency: int = _f("0-3: opens meaningful choices for the player", 0)
+    player_fit: int = _f("0-3: builds on what the player is doing and cares about right now", 0)
 
 
 class BeatCandidate(BaseModel):
     description: str = _f("What should happen in the world next (not prose, not player actions)")
     kind: Literal["advance", "complicate", "surprise", "breather"] = "advance"
+    pressure: Literal["low", "medium", "high"] = _f(
+        "high = forces the player to choose or act right now (a dilemma, a threat, an ultimatum); medium = something "
+        "shifts and invites a response; low = texture, character, relationship, room to breathe or explore",
+        "medium",
+    )
     thread_id: str = _f("thread it acts on")
     surprise_id: str = _f("planned surprise id if this realises one, else empty")
     scores: BeatScores = Field(default_factory=BeatScores)
@@ -80,6 +93,7 @@ class DirectorTurn(BaseModel):
     milestone_updates: list[MilestoneUpdate] = []
     arc_revision_reason: str = _f("Only if the player defeated, ignored or transformed the premise: why the arc must change. Else empty.")
     new_milestones: list[Milestone] = _f("Only with an arc revision: replacement for all not-yet-reached milestones", [])
+    new_threads: list[Thread] = _f("Only when the player has started something of their own worth following: 1-2 new threads (new ids)", [])
     finale_ending: str = _f("Only when asked to stage the finale: title of the possible ending you steer toward, else empty")
 
 
@@ -119,8 +133,12 @@ class SceneUpdate(BaseModel):
     atmosphere: str = _f("new atmosphere, only if it changed")
     add_present_ids: list[str] = []
     remove_present_ids: list[str] = []
-    add_objects: list[str] = []
-    remove_objects: list[str] = []
+    objects: list[str] = _f(
+        "Only if the notable objects in this place changed: the complete new list of what is here now, with its state "
+        "(e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was "
+        "used up. Empty = unchanged.", [])
+    player_gains: list[str] = _f("Things the player now carries on them (took, was given, bought)", [])
+    player_loses: list[str] = _f("Things the player no longer carries (gave away, dropped, used up)", [])
 
 
 class ThreadUpdate(BaseModel):
@@ -147,7 +165,7 @@ class BeatSheet(BaseModel):
     outcome: str = _f("How the player's attempts turn out, as observable facts. Never the player's feelings, words or new actions.")
     moments: list[Moment] = _f("What happens in this beat, in order", [])
     may_state: list[str] = _f("Facts the prose may state openly now (things the player perceives or learns)", [])
-    closing_hook: str = _f("The final image the beat stops on, in under 20 words (e.g. 'She slides the shard back across the table.'). It invites the player to act; no question to the player, no recap.")
+    closing_hook: str = _f("The final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'). Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap.")
     length: Literal["short", "medium", "long"] = _f("short = 1 paragraph, medium = 2-3, long = 4-5", "medium")
 
 
@@ -165,12 +183,17 @@ class Adjudication(BaseModel):
     scene_closed: bool = _f("true if this beat ends the scene (location/time jump or scene goal resolved)", False)
     scene_summary: str = _f("If scene_closed: 2-4 sentence factual summary of the scene", "")
     turn_summary: str = _f("1-2 factual sentences: what happened this turn (for the story log)")
+    story_moved: bool = _f(
+        "true if something consequential changed this turn - a relationship, a plan, information, a location, a "
+        "possession - whether or not it concerns the planned arc; false if the turn only repeated or idled",
+        True,
+    )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
 
 
 class ContinuityIssue(BaseModel):
     kind: Literal["invented_fact", "contradiction", "player_agency", "secret_leak", "missing_moment",
-                  "wrong_speaker", "other"] = "other"
+                  "wrong_speaker", "pov_leak", "other"] = "other"
     quote: str = _f("A short exact quote from the prose where the problem is")
     problem: str = _f("What is wrong, in one sentence")
     fix: str = _f("A concrete instruction for the writer to fix it")
@@ -180,7 +203,7 @@ class ContinuityCheck(BaseModel):
     issues: list[ContinuityIssue] = _f("Problems found; empty if the prose is faithful", [])
     verdict: Literal["ok", "minor", "rewrite"] = _f(
         "ok = faithful; minor = small issues not worth a rewrite; rewrite = at least one issue would corrupt the "
-        "story state, leak a secret, or take the player's agency",
+        "story state, leak a secret, narrate what the player cannot perceive, or take the player's agency",
         "ok",
     )
 
@@ -190,11 +213,15 @@ class NarrationPlan(BaseModel):
 
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
     npc_updates: list[NPCUpdate] = []
+    scene_objects: list[str] = _f("Openings only: the notable things in this place now, with their state (not what the player carries)", [])
+    player_carries: list[str] = _f("Openings only: what the player has on them", [])
 
 
 class ChapterPlan(BaseModel):
     title: str = _f("Title of the new chapter")
     previous_summary: str = _f("3-5 sentence summary of the chapter that just ended")
+    carried_over: list[str] = _f("Unfinished milestones/threads of the ended chapter that the new arc picks up (title + how)", [])
+    dropped: list[str] = _f("Unfinished milestones of the ended chapter that no longer matter (title + why)", [])
     time_skip: str = _f("How much time passes before the new chapter (may be 'none')")
     scene: SceneSnapshot = Field(default_factory=SceneSnapshot)
     new_threads: list[Thread] = _f("1-3 new threads seeded by the ending (ids must not reuse existing ones)", [])
@@ -270,6 +297,12 @@ class Chapter(BaseModel):
 ArcState = Literal["active", "finale", "awaiting_choice", "ended"]
 
 
+class LastAction(BaseModel):
+    kind: Literal["turn", "chapter"] = "turn"
+    text: str = ""  # turn: the player's input
+    choice: str = ""  # chapter: "end" | "continue"
+
+
 class GameState(BaseModel):
     game_id: str
     title: str = ""
@@ -315,6 +348,15 @@ class GameState(BaseModel):
     finale_ending: str = ""
     finale_turn: int = 0
     chapter_first_scene: int = 0  # index into scene_summaries where the current chapter starts
+    # --- 0.3.0: player-led pacing, OOC requests, inventory, swipes ---
+    pressure_history: list[str] = []  # pressure of the beats chosen so far
+    last_arc_turn: int = 0  # last turn a milestone or thread moved (last_advance_turn: anything consequential)
+    ooc_notes: list[str] = []  # the player's standing out-of-character wishes
+    pending_ooc: str = ""  # an OOC request (end_scene / skip_time) whose effect the next director call must respect
+    inventory: list[str] = []  # what the player carries
+    last_action: LastAction | None = None  # what produced the current turn (replayed by a swipe)
+    swipe_index: int = 0
+    swipe_count: int = 1
     busy: bool = False
     current_step: str = ""
 
@@ -322,6 +364,8 @@ class GameState(BaseModel):
     def _upgrade(self):
         if not self.threads and self.base.threads:  # 0.1.0 saves kept threads only in base
             self.threads = [t.model_copy(deep=True) for t in self.base.threads]
+        if self.version < "0.3.0" and not self.last_arc_turn:  # 0.2.0 counted only arc progress
+            self.last_arc_turn = self.last_advance_turn
         return self
 
     @property

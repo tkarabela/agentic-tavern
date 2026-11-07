@@ -38,7 +38,9 @@ function renderEntry(e) {
       return `<div class="msg player"><div class="meta">${esc(nameOf("player"))} · turn ${e.turn}</div><div class="bubble">${md(e.text)}</div></div>`;
     case "prose": {
       const speakers = (e.speaker_ids || []).map((id) => `<span class="speaker">${avatar(id, "tiny")}${esc(nameOf(id))}</span>`).join("");
-      return `<div class="msg prose ${e.streaming ? "streaming" : ""}">${speakers ? `<div class="meta speakers">${speakers}</div>` : ""}
+      const fork = e.streaming || game.busy ? "" :
+        `<button type="button" class="link-btn fork-btn" data-fork="${e.turn}" title="Copy the game as it stands after turn ${e.turn} into a new game">⑂ fork</button>`;
+      return `<div class="msg prose ${e.streaming ? "streaming" : ""}"><div class="meta speakers">${speakers}${fork}</div>
         <div class="bubble">${md(e.text) || `<p class="muted">…</p>`}${e.streaming ? `<span class="caret">▍</span>` : ""}</div></div>`;
     }
     case "narration":  // 0.1.0 saves
@@ -86,9 +88,11 @@ function beatSheet(b) {
 }
 
 function sceneUpdate(su) {
+  const objects = (su.objects || []).length ? [`things here → ${su.objects.join("; ")}`] : [];
   return [su.location && `location → ${su.location}`, su.time && `time → ${su.time}`, su.atmosphere && `atmosphere → ${su.atmosphere}`,
-    ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`), ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`),
-    ...su.add_objects.map((o) => `+ ${o}`), ...su.remove_objects.map((o) => `− ${o}`)].filter(Boolean);
+    ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`), ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`), ...objects,
+    ...(su.player_gains || []).map((o) => `+ carried: ${o}`), ...(su.player_loses || []).map((o) => `− carried: ${o}`),
+    ...(su.add_objects || []).map((o) => `+ ${o}`), ...(su.remove_objects || []).map((o) => `− ${o}`)].filter(Boolean);  // 0.2.0 saves
 }
 
 function deltas(d) {
@@ -118,6 +122,8 @@ const STEP_RENDERERS = {
     return kv([["Title", esc(d.title)], ["Previous chapter", nl(d.previous_summary)], ["Time skip", nl(d.time_skip)],
       ["Opens at", nl(`${d.scene.location} — ${d.scene.time}`)], ["Scene goal", nl(d.scene.scene_goal)],
       ["Premise", nl(d.arc.premise)], ["Central question", nl(d.arc.central_question)],
+      ["Carried over", (d.carried_over || []).length ? list(d.carried_over) : undefined],
+      ["Dropped", (d.dropped || []).length ? list(d.dropped) : undefined],
       ["New threads", list(d.new_threads.map((t) => `${t.id}: ${t.title} — ${t.stakes}`))],
       ["Milestones", list(d.arc.milestones.map((m) => `${m.id}: ${m.title}`))],
       ["Endings", list(d.arc.possible_endings.map((e) => e.title))]]);
@@ -127,14 +133,14 @@ const STEP_RENDERERS = {
       ["Summary", nl(d.summary)], ["Speech", nl(d.speech)], ["Actions", list(d.physical_actions)],
       ["NPCs perceive", nl(d.observable_by_npcs)], ["Addressed", names(d.addressed_character_ids)], ["Targets", names(d.target_ids)],
       ["Materiality", `<span class="chip">${esc(d.materiality)}</span>${d.leaves_scene ? ` <span class="chip">leaves scene</span>` : ""}`],
-      ["OOC", nl(d.ooc_note)],
+      ["OOC", d.ooc_request && d.ooc_request !== "none" ? `<span class="chip">${esc(d.ooc_request)}</span> ${nl(d.ooc_note)}` : nl(d.ooc_note)],
     ]) + `<h4>Attempted world changes</h4>` + (d.proposed_events.length ? `<table>${d.proposed_events.map((p) =>
       `<tr><td>${nl(p.description)}</td><td><span class="chip feas-${esc(p.feasibility)}">${esc(p.feasibility)}</span></td><td>${nl(p.reason)}</td></tr>`).join("")}</table>` : `<span class="muted">—</span>`);
   },
   director(d) {
     if (!d.candidates) return d.pacing ? `<pre>${esc(d.pacing)}</pre>` : "";
     const rows = d.candidates.map((c, i) => `<tr class="${i === d.chosen_index ? "chosen" : ""}">
-      <td>${i === d.chosen_index ? "▶ " : ""}<span class="chip">${esc(c.kind)}</span> ${nl(c.description)}<br><span class="muted">${nl(c.rationale)}</span></td>
+      <td>${i === d.chosen_index ? "▶ " : ""}<span class="chip">${esc(c.kind)}</span>${c.pressure ? ` <span class="chip pressure-${esc(c.pressure)}">${esc(c.pressure)}</span>` : ""} ${nl(c.description)}<br><span class="muted">${nl(c.rationale)}</span></td>
       <td>${esc(c.thread_id)}${c.surprise_id ? ` / ${esc(c.surprise_id)}` : ""}</td>
       <td>${Object.entries(c.scores).map(([k, v]) => `${esc(k.replace("_", " "))} ${v}`).join("<br>")}</td><td><b>${scoreSum(c.scores)}</b></td></tr>`).join("");
     return kv([["Called because", esc(d.reason)], ["Scene goal", nl(d.scene_goal)], ["Finale ending", d.finale_ending ? nl(d.finale_ending) : undefined],
@@ -143,6 +149,7 @@ const STEP_RENDERERS = {
       <h4>Private directions</h4>${list(d.actor_directions.map((a) => `${nameOf(a.character_id)}: ${a.note}`))}` +
       kv([["Enter", names(d.enter_character_ids)], ["Exit", names(d.exit_character_ids)], ["Urgent", names(d.urgent_character_ids)],
           ["Milestones", list(d.milestone_updates.map((m) => `${m.milestone_id} → ${m.status} ${m.note}`))],
+          ["New threads", (d.new_threads || []).length ? list(d.new_threads.map((t) => `${t.title} — ${t.stakes}`)) : undefined],
           ["Arc revision", d.arc_revision_reason ? `${nl(d.arc_revision_reason)}${list(d.new_milestones.map((m) => `${m.id}: ${m.title}`))}` : ""]]);
   },
   scheduler(d) {
@@ -162,7 +169,9 @@ const STEP_RENDERERS = {
     ]);
   },
   adjudicator(d) {
-    return kv([["Beat status", `<span class="chip st-${esc(d.beat_status)}">${esc(d.beat_status)}</span>`], ["Turn summary", nl(d.turn_summary)]]) +
+    return kv([["Beat status", `<span class="chip st-${esc(d.beat_status)}">${esc(d.beat_status)}</span>`
+                 + (d.story_moved === undefined ? "" : d.story_moved ? ` <span class="chip">story moved</span>` : ` <span class="chip inferred">idle turn</span>`)],
+               ["Turn summary", nl(d.turn_summary)]]) +
       `<h4>Beat sheet (for the writer)</h4>${beatSheet(d.beat_sheet)}` + deltas(d);
   },
   gm(d) {  // 0.1.0 saves
@@ -180,7 +189,8 @@ const STEP_RENDERERS = {
       <td><div class="quote">${esc(i.quote)}</div>${nl(i.problem)}</td><td>${nl(i.fix)}</td></tr>`).join("");
     return kv([["Verdict", `<span class="chip verdict-${esc(d.verdict)}">${esc(d.verdict)}</span>${d.rewrite ? " → rewrite requested" : ""}${d.final ? " (final check)" : ""}`],
                ["Planner editor", d.llm ? "on" : `<span class="muted">off (TAVERN_CONTINUITY_CHECK=0)</span>`],
-               ["Deterministic checks", (d.checks || []).length ? list(d.checks) : `<span class="muted">passed</span>`]]) +
+               ["Deterministic checks", (d.checks || []).length ? list(d.checks) : `<span class="muted">passed</span>`],
+               ["Keyword suspects", (d.suspects || []).length ? list(d.suspects.map((s) => `…${s}… (judged by the editor)`)) : undefined]]) +
       (issues ? `<table><tr><th>Kind</th><th>Where / problem</th><th>Fix for the writer</th></tr>${issues}</table>` : `<p class="muted">No continuity issues.</p>`) +
       (d.notes ? `<h4>Notes sent to the writer</h4><div class="warn">${esc(d.notes)}</div>` : "");
   },
@@ -202,11 +212,23 @@ function renderStepData(s) {
   catch (err) { return `<pre>${esc(JSON.stringify(s.data, null, 2))}</pre>`; }
 }
 
+function swipeBar() {
+  // Swipes: alternative outcomes of the latest turn (each a full re-run of the turn from its pre-turn state).
+  const w = game.world;
+  if (!w || game.busy || w.turn < 1) return "";
+  const n = w.swipe_count || 1, i = w.swipe_index || 0;
+  const arrows = n > 1 ? `<button type="button" class="link-btn" data-swipe="${i - 1}" ${i <= 0 ? "disabled" : ""} title="previous variant">‹</button>
+      <span class="muted">${i + 1}/${n}</span>
+      <button type="button" class="link-btn" data-swipe="${i + 1}" ${i >= n - 1 ? "disabled" : ""} title="next variant">›</button>` : "";
+  return `<div class="swipe-bar">${arrows}
+    <button type="button" class="link-btn" data-reroll title="Run turn ${w.turn} again from scratch: new NPC reactions and outcomes. The current outcome stays available as a variant.">↻ reroll turn ${w.turn}</button></div>`;
+}
+
 function renderChat() {
   const chat = $("#chat");
   const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 160;
   const streaming = game.entries.some((e) => e.streaming);
-  renderPreservingOpen(chat, game.entries.map(renderEntry).join("") +
+  renderPreservingOpen(chat, game.entries.map(renderEntry).join("") + swipeBar() +
     (game.busy && !streaming ? `<div class="msg system typing">${esc(game.currentStep || "working")}…</div>` : ""));
   if (nearBottom) chat.scrollTop = chat.scrollHeight;
 }
@@ -215,15 +237,26 @@ function renderChat() {
 
 function statusChip(status) { return `<span class="chip st-${esc(status)}">${esc(status)}</span>`; }
 
+function recentBeats(w) {
+  // kind/pressure of the last beats; saves from before 0.3.0 have kinds without pressures (aligned from the end)
+  const kinds = (w.beat_history || []).slice(-6);
+  const press = (w.pressure_history || []).slice(-kinds.length);
+  const off = kinds.length - press.length;
+  return chips(kinds.map((k, i) => (i >= off ? `${k}/${press[i - off]}` : k)));
+}
+
 const PANEL_RENDERERS = {
   scene(w) {
     const sc = w.scene;
     const summaries = Object.entries(w.turn_summaries || {}).filter(([t]) => Number(t) > (w.scene_start_turn || 0))
       .map(([t, s]) => `turn ${t}: ${s}`);
+    const beat = w.current_beat;
     return `<div class="box">${kv([["Location", nl(sc.location)], ["Time", nl(sc.time)], ["Atmosphere", nl(sc.atmosphere)],
-      ["Present", names(sc.present_character_ids)], ["Objects", chips(sc.notable_objects)],
+      ["Present", names(sc.present_character_ids)], ["Here", chips(sc.notable_objects)],
+      [`${esc(w.player.name)} carries`, chips(w.inventory || [])],
       ["Scene goal", `<span class="secret">${nl(sc.scene_goal)}</span>`],
-      ["Current beat", w.current_beat ? `<span class="chip">${esc(w.current_beat.kind)}</span> ${statusChip(w.beat_status || "in_progress")} ${nl(w.current_beat.description)}` : ""]])}</div>
+      ["Current beat", beat ? `<span class="chip">${esc(beat.kind)}</span>${beat.pressure ? ` <span class="chip pressure-${esc(beat.pressure)}">${esc(beat.pressure)}</span>` : ""} ${statusChip(w.beat_status || "in_progress")} ${nl(beat.description)}` : ""],
+      ["OOC wishes", (w.ooc_notes || []).length ? list(w.ooc_notes) : undefined]])}</div>
       <div class="box"><h3>This scene</h3>${list(summaries)}</div>
       <div class="box"><h3>Earlier scenes</h3>${list(w.scene_summaries.map((s, i) => `Scene ${i + 1}: ${s}`))}</div>
       ${(w.avoid_phrases || []).length ? `<div class="box"><h3>Writer: avoid repeating</h3>${chips(w.avoid_phrases)}</div>` : ""}`;
@@ -257,7 +290,8 @@ const PANEL_RENDERERS = {
     return `<div class="box">${kv([["Chapter", `${w.chapter || 1}${w.chapter_title ? ` · ${esc(w.chapter_title)}` : ""}`],
         ["Arc state", statusChip(w.arc_state || "active") + (w.finale_ending ? ` → ${esc(w.finale_ending)}` : "")],
         ["Premise", nl(a.premise)], ["Central question", nl(a.central_question)],
-        ["Pacing", `${w.turn - (w.scene_start_turn || 0)} turns in scene · ${stalled} since last advance · beats: ${chips((w.beat_history || []).slice(-6))}`]])}</div>
+        ["Pacing", `${w.turn - (w.scene_start_turn || 0)} turns in scene · ${stalled} since anything consequential · ${w.turn - (w.last_arc_turn || 0)} since the arc moved`],
+        ["Recent beats", recentBeats(w)]])}</div>
       <h3>Milestones</h3>${a.milestones.map((m) => `<div class="milestone box">${statusChip(w.milestone_status[m.id] || "pending")} <b>${esc(m.id)} · ${esc(m.title)}</b>
         <div class="muted">${nl(m.completion_condition)}</div></div>`).join("")}
       <h3>Possible endings</h3>${list(a.possible_endings.map((e) => `${e.title}: ${e.conditions}`))}
@@ -311,6 +345,7 @@ function renderHeader() {
   $("#send").disabled = locked;
   $("#input").disabled = state === "awaiting_choice" || state === "ended";
   $("#undo").disabled = game.busy || w.turn < 1;
+  $("#fork").disabled = game.busy;
 }
 
 function render() { renderHeader(); renderChat(); renderPanel(); }
@@ -377,6 +412,42 @@ async function undo() {
   poll();
 }
 
+async function reroll() {
+  if (game.busy) return;
+  try {
+    await postJSON(`/api/games/${encodeURIComponent(game.id)}/reroll`);
+    game.busy = true;
+    renderHeader();
+  } catch (err) {
+    alertInline(err.message);
+  }
+  poll();
+}
+
+async function swipe(index) {
+  if (game.busy) return;
+  try {
+    await postJSON(`/api/games/${encodeURIComponent(game.id)}/swipe`, { index });
+  } catch (err) {
+    alertInline(err.message);
+  }
+  poll();
+}
+
+async function fork(turn) {
+  if (game.busy) return;
+  // open the tab synchronously (popup blockers allow it inside the click), then point it at the fork
+  const tab = window.open("about:blank", "_blank");
+  try {
+    const r = await postJSON(`/api/games/${encodeURIComponent(game.id)}/fork`, turn == null ? {} : { turn });
+    const url = `/play?game=${encodeURIComponent(r.game_id)}`;
+    if (tab) tab.location.href = url; else window.location.href = url;
+  } catch (err) {
+    if (tab) tab.close();
+    alertInline(err.message);
+  }
+}
+
 function alertInline(message) {
   game.entries.push({ id: 1e9 + game.entries.length, kind: "system", text: message, turn: 0 });
   renderChat();
@@ -395,6 +466,11 @@ document.addEventListener("click", (ev) => {
   if (p) { game.panel = p.dataset.panel; storageSet(PANEL_KEY, game.panel); renderPanel(); }
   const c = ev.target.closest("[data-choice]");
   if (c) choose(c.dataset.choice);
+  const s = ev.target.closest("[data-swipe]");
+  if (s && !s.disabled) swipe(Number(s.dataset.swipe));
+  if (ev.target.closest("[data-reroll]")) reroll();
+  const f = ev.target.closest("[data-fork]");
+  if (f) fork(f.dataset.fork === "" ? null : Number(f.dataset.fork));
 });
 $("#composer").addEventListener("submit", send);
 $("#input").addEventListener("keydown", (ev) => {

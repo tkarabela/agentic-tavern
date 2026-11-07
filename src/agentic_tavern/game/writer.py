@@ -106,6 +106,14 @@ Stop when it is {player.name}'s turn.
 {sample}""".replace("\n\n\n", "\n\n")
 
 
+OOC_PATTERN = re.compile(r"\(\([^)]*(?:\)(?!\))[^)]*)*\)\)|\[\s*OOC\b[^\]]*\]|\bOOC:[^\n]*", re.IGNORECASE)
+
+
+def strip_ooc(text: str) -> str:
+    """The player's input without out-of-character remarks: ((…)), [OOC …], OOC: … (the writer never sees them)."""
+    return re.sub(r"[ \t]{2,}", " ", OOC_PATTERN.sub("", text)).strip()
+
+
 def window_start(before_turn: int) -> int:
     """First turn of the history window; moves only every WRITER_HISTORY_CHUNK turns."""
     return max(0, (before_turn - WRITER_HISTORY_MIN) // WRITER_HISTORY_CHUNK * WRITER_HISTORY_CHUNK)
@@ -177,7 +185,7 @@ def _history(game: GameState, start: int, before_turn: int) -> list[dict]:
         if e.turn < start or e.turn >= before_turn or not e.text or e.kind not in P.STORY_KINDS:
             continue
         if e.kind == "player":
-            pending = e.text
+            pending = strip_ooc(e.text)
         elif e.kind == "prose":
             user = e.prompt or pending
             if user:
@@ -203,7 +211,7 @@ def writer_messages(game: GameState, player_text: str, sheet: BeatSheet, correct
     messages = _history(game, start, before)
     if messages and messages[0]["role"] == "assistant":  # strict chat templates want user first
         messages.insert(0, {"role": "user", "content": "[Begin the story.]"})
-    opener = {"turn": player_text, "opening": "[Begin the story.]", "chapter": "[Begin the next chapter.]",
+    opener = {"turn": player_text or f"[{game.player.name} continues.]", "opening": "[Begin the story.]", "chapter": "[Begin the next chapter.]",
               "epilogue": "[Write the epilogue: the story ends here.]"}[purpose]
     final = f"{opener}\n\n{_note(sheet, game, correction)}"
     if messages and messages[-1]["role"] == "user":

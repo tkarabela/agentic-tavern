@@ -15,6 +15,12 @@
   <aside class="sidebar">
     <section class="panel">
       <h2>Player</h2>
+      <div class="player-picker">
+        <select id="player-select" title="Saved player identities"></select>
+        <button type="button" id="player-save" class="secondary" title="Save the form into the selected identity">Save</button>
+        <button type="button" id="player-save-new" class="secondary" title="Save the form as a new identity">Save as new</button>
+        <button type="button" id="player-delete" class="secondary" title="Delete the selected identity (click twice)">Delete</button>
+      </div>
       <form id="player-form" autocomplete="off">
         <div class="row2">
           <label>Name <input name="name" required></label>
@@ -28,6 +34,7 @@
         <label>Content boundaries <textarea name="content_boundaries" rows="2"></textarea></label>
         <label class="check"><input type="checkbox" name="force_refresh"> Force refresh (ignore cached card analysis)</label>
         <button type="submit" id="ingest-btn">Ingest all cards</button>
+        <p id="run-note" class="muted run-note"></p>
       </form>
     </section>
     <section class="panel">

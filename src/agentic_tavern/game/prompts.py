@@ -14,6 +14,7 @@ Prompt layout is cache-friendly (design doc §12), so a local planner server can
 
 import json
 
+from ..config import GameSettings, game_settings
 from ..models import PLAYER_ID, CharacterRecord
 from ..prompts import player_profile_text
 from .models import ActorProposal, GameState, PlayerAction
@@ -73,7 +74,9 @@ def public_scene(game: GameState) -> str:
     sc = game.scene
     present = ", ".join(f"{name_of(game, i)} ({i})" for i in sc.present_character_ids) or "(nobody)"
     objects = "; ".join(sc.notable_objects) or "(none noted)"
-    return f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\nNotable objects: {objects}"
+    carried = "; ".join(game.inventory) or "(nothing noted)"
+    return (f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
+            f"Notable things here: {objects}\n{game.player.name} carries: {carried}")
 
 
 def _entry_line(game: GameState, e) -> str:
@@ -111,9 +114,30 @@ def scene_history(game: GameState) -> str:
     return "\n".join(chapters + scenes) or "(this is the first scene)"
 
 
-def known_events(game: GameState, cid: str) -> str:
+def known_events(game: GameState, cid: str, settings: GameSettings | None = None) -> str:
+    """The ledger events a character knows, capped so the actor prompt stays bounded in long games.
+
+    Always kept: seed events (backstory knowledge) and reveals made to the character. Of the rest, the recent ones
+    (between actor_recent_events - actor_event_chunk + 1 and actor_recent_events of them: older events are dropped a
+    whole chunk at a time, so the list only grows at its end between drops and a server's prefix cache keeps
+    matching), plus the actor_own_events most recent dropped ones the character acted in itself. Order is kept.
+    Limits come from ``models.toml [game]``.
+    """
+    s = settings or game_settings()
     known = set(game.knowledge.get(cid, []))
-    lines = [f"- [{e.id}] {e.description}" for e in game.ledger if e.id in known]
+    events = [e for e in game.ledger if e.id in known]
+    always = {e.id for e in events if e.source in ("seed", "reveal")}
+    rest = [e for e in events if e.id not in always]
+    over = len(rest) - s.actor_recent_events
+    dropped = -(-over // s.actor_event_chunk) * s.actor_event_chunk if over > 0 else 0
+    older, recent = rest[:dropped], rest[dropped:]
+    keep = always | {e.id for e in recent}
+    own = [e for e in older if cid in e.actor_ids]
+    keep |= {e.id for e in (own[-s.actor_own_events:] if s.actor_own_events else [])}
+    lines = [f"- [{e.id}] {e.description}" for e in events if e.id in keep]
+    omitted = len(events) - len(lines)
+    if omitted:
+        lines.insert(0, f"(…{omitted} older events you witnessed are not listed; you remember them only vaguely)")
     return "\n".join(lines) or "(nothing recorded)"
 
 
@@ -122,19 +146,45 @@ def thread_list(game: GameState) -> list[dict]:
             for t in game.threads]
 
 
+STALL_TURNS = 3  # turns in which nothing consequential happened
+ARC_DRIFT_TURNS = 6  # turns the story has moved without touching the arc
+
+
+def recent_beats(game: GameState, n: int = 4) -> str:
+    kinds = game.beat_history[-n:]
+    pressures = game.pressure_history[-len(kinds):] if game.pressure_history else []
+    pressures = [""] * (len(kinds) - len(pressures)) + pressures
+    return ", ".join(f"{k}/{p}" if p else k for k, p in zip(kinds, pressures)) or "(none)"
+
+
 def pacing(game: GameState) -> str:
     stalled = game.turn - game.last_advance_turn
+    drift = game.turn - game.last_arc_turn
     lines = [
         f"Turns in this scene: {game.scene_turns} (soft limit {SCENE_SOFT_TURNS})",
-        f"Turns since the story last advanced: {stalled}",
-        f"Recent beat kinds (oldest first): {', '.join(game.beat_history[-4:]) or '(none)'}",
+        f"Turns since anything consequential happened: {stalled}",
+        f"Turns since the planned arc (milestones/threads) last moved: {drift}",
+        f"Recent beats, kind/pressure (oldest first): {recent_beats(game)}",
         f"Previous beat status: {game.beat_status}",
     ]
+    if game.pressure_history[-1:] == ["high"]:
+        lines.append("THE LAST BEAT WAS HIGH PRESSURE: let this one breathe (low or medium).")
     if game.scene_turns >= SCENE_SOFT_TURNS:
-        lines.append("THE SCENE HAS RUN LONG: look for its exit (a cut, a departure, an interruption, a time skip).")
-    if stalled >= 3:
-        lines.append("THE STORY IS STALLING: the next beat must advance, complicate or surprise. No breather.")
+        lines.append("THE SCENE HAS RUN LONG: look for a natural exit (a cut, a departure, an interruption, a time skip).")
+    if stalled >= STALL_TURNS:
+        lines.append("THE STORY IS IDLING: something should change — news, an arrival, a shift in someone's mood or plan. "
+                     "It need not be a confrontation or a dilemma.")
+    elif drift >= ARC_DRIFT_TURNS:
+        lines.append("THE PLAYER IS FOLLOWING THEIR OWN PATH: build on it. Adapt the arc to it (new threads or a "
+                     "revision) rather than pulling them back.")
     return "\n".join(lines)
+
+
+def ooc_wishes(game: GameState) -> str:
+    if not game.ooc_notes:
+        return ""
+    return ("\n\nPLAYER'S OUT-OF-CHARACTER WISHES (honour them unless they would break the story's consistency):\n"
+            + "\n".join(f"- {n}" for n in game.ooc_notes))
 
 
 def _chapter_arc(game: GameState) -> str:
@@ -154,6 +204,9 @@ remarks (in (( )) or [ ]).
 - Judge each attempted world change against the scene and world rules: 'impossible' only if it contradicts \
 established facts (an absent object, an absent person, broken physics); 'questionable' if it is risky or uncertain.
 - observable_by_npcs must exclude anything hidden (secret actions, thoughts).
+- Classify any out-of-character remark in ooc_request: "((Finish this chapter.))" or "((let's end the arc here))" -> \
+end_chapter; "((wrap up this scene))" -> end_scene; "((skip to the next morning))" -> skip_time; any other wish about \
+the story ("((make her less clingy))", "((more action please))") -> steer. Copy the remark into ooc_note.
 - Use character ids exactly as listed."""
 
 
@@ -170,18 +223,33 @@ DIRECTOR_SYSTEM = f"""You are the Director of an interactive-fiction engine. You
 what the player does. You steer the story between player turns by choosing the next beat.
 
 - Propose 2-4 candidate beats and score each 0-3 on: payoff (advances an established thread), plausibility, \
-npc_motive (driven by an NPC's own goals), reversibility, player_agency (opens real choices). Choose one.
-- Keep momentum. Read the PACING block: never choose a breather right after a breather or while the story is \
-stalling; when the scene has run long, choose a beat that brings it to an end or cuts away.
+npc_motive (driven by an NPC's own goals), reversibility, player_fit (builds on what the player is doing and cares \
+about). Choose one.
+- THE PLAYER LEADS. When the player pursues something of their own — a side interest, a relationship, small talk, \
+leaving, resting — follow it and give it consequences. Bring the arc back in only through NPC motives and natural \
+openings, never by forcing it. Milestones are possibilities, not a schedule.
+- PRESSURE FOLLOWS A CURVE. Give each beat a pressure. Most beats are low or medium: texture, character, a shift \
+the player may pick up or ignore. A dilemma, ultimatum or threat that forces an immediate choice is high pressure — \
+normally at most one per scene, never two in a row, and after one, let the story breathe. Not every beat needs the \
+player to resolve something.
+- Keep the story alive without pushing: read the PACING block. When nothing consequential has happened for a while, \
+let something change (news, an arrival, an NPC acting on their own goals) — it need not be a confrontation. When the \
+scene has run long, choose a beat that brings it to a natural end or cuts away.
 - Vary the rhythm: never two surprises in a row; let an advance or complication land between them.
-- If the player is passive, let an NPC act on their own goals; the world does not wait.
 - A surprise must alter an existing thread or NPC plan, follow from established facts, carry a cost, leave an \
-observable consequence and offer the player a choice. Prefer the planned surprises when their setup exists.
-- Respect milestone preconditions, but do not let the story idle waiting for them.
+observable consequence and open new possibilities. Prefer the planned surprises when their setup exists.
+- Respect milestone preconditions; do not force them to happen.
 - Give private directions to NPCs as wants/attempts, never as scripted lines.
-- Revise the arc (arc_revision_reason + new_milestones) only when the player has defeated, ignored or transformed \
-its premise. Never railroad toward a fixed ending.
+- The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
+of it only through what they can perceive later (consequences, traces, news).
+- When the player has started something of their own worth following, add it as a new thread (new_threads, new ids).
+- Revise the arc (arc_revision_reason + new_milestones) when the player has defeated, ignored, transformed or \
+walked away from its premise: build the new milestones on what the player is actually doing. Never railroad toward \
+a fixed ending.
 - Use ids exactly as listed; '{PLAYER_ID}' is the player."""
+
+AFTER_OOC_NOTE = """The player just asked (out of character) to {what}. The new scene picks up after it: do not put \
+pressure on a sleeping, resting or absent player; open the scene gently and let them act first."""
 
 FINALE_NOTE = """ALL MILESTONES OF THIS ARC ARE DONE. Stage the finale of this chapter: pick the possible ending that best \
 fits what has actually happened (set finale_ending to its title, or a short title of your own if none fits), and \
@@ -201,10 +269,13 @@ def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
     profiles = [c.model_dump(include={"id", "name", "goals", "secrets", "fears"}) for c in game.base.characters]
     npc_now = {c.id: {"mood": game.npc_state[c.id].mood, "current_intent": game.npc_state[c.id].current_intent}
                for c in game.base.characters if c.id in game.npc_state}
-    beat = game.current_beat.description if game.current_beat else "(none yet)"
+    beat = f"[{game.current_beat.kind}/{game.current_beat.pressure}] {game.current_beat.description}" if game.current_beat else "(none yet)"
     finale = f"\n\n{FINALE_NOTE}" if game.arc_state == "finale" else ""
     if game.finale_ending:
         finale += f"\nThe finale is steering toward: {game.finale_ending}"
+    if game.pending_ooc:
+        finale += "\n\n" + AFTER_OOC_NOTE.format(what=game.pending_ooc)
+    finale = ooc_wishes(game) + finale  # a wish made this turn is already the last one in the list
     return (
         # chapter-static
         f"{_chapter_arc(game)}\n\nPOSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
@@ -228,7 +299,8 @@ prose in your voice, so give the gist of your speech (speech_intent), not polish
 - You know ONLY what is in your record, your known events and what you perceived. Do not use knowledge you lack.
 - Keep it to one short beat: one thing you say and/or one action. Silence or a small gesture is fine when that is \
 what {name} would do.
-- If nothing demands a reaction, push your own immediate goal forward. You are not furniture.
+- You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
+needs you to press {player} — read THE MOMENT; sometimes just be present, react, or go about your business.
 - You may attempt things, but you never decide outcomes, and never decide what the player says, does or feels.
 - Keep your secrets unless you deliberately choose to reveal one; if you do, list it in reveals with the recipients \
 (who can hear you).
@@ -241,19 +313,30 @@ YOUR PRIVATE RECORD:
 def actor_system(game: GameState, cid: str) -> str:
     c = characters(game)[cid]
     record = c.model_dump(exclude={"source_card_id", "id"})
-    return system(game, ACTOR_SYSTEM.format(name=c.name, record=_json(record)))
+    return system(game, ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record)))
+
+
+MOMENT = {
+    "low": "low pressure — a quiet moment; no need to press anyone, just be yourself in it",
+    "medium": "medium pressure — something is shifting; react to it in your own way",
+    "high": "high pressure — this is a moment that matters; act on what you want",
+}
 
 
 def actor_user(game: GameState, cid: str, action: PlayerAction) -> str:
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
     state = f"Mood: {rt.mood}\nCurrent intent: {rt.current_intent}\nStance toward {game.player.name}: {rt.stance_toward_player}" if rt else ""
+    pressure = game.current_beat.pressure if game.current_beat else "medium"
+    if action.ooc_request == "end_chapter":
+        pressure = "low"
     return (
         f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid)}\n\n"  # append-only: grows at the end
         f"WHERE YOU ARE:\n{public_scene(game)}\n\nWHAT YOU HAVE WITNESSED RECENTLY:\n{transcript(game, viewer=cid)}\n\n"
         f"YOUR CURRENT STATE:\n{state}\n\n"
         f"JUST NOW, {game.player.name} (the player): {action.observable_by_npcs or action.summary}\n\n"
         + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
+        + f"THE MOMENT: {MOMENT.get(pressure, MOMENT['medium'])}\n\n"
         + "What do you do in this beat?"
     )
 
@@ -272,23 +355,45 @@ Resolve once, fairly.
 '{PLAYER_ID}' when the player did). Whispered/hidden things have narrow witness lists and public=false.
 - scene_update only for real changes. Close the scene (scene_closed + scene_summary) on a location/time jump, when \
 the scene goal is resolved, or — once the scene has run long — at the first natural pause.
+- Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
+When that changes (or the location changes), give the complete new list in scene_update.objects. What the player takes, is given or buys goes to player_gains; \
+what they give away, drop or use up goes to player_loses. A thing held for a moment is neither.
+- story_moved: did anything consequential change this turn (a relationship, a plan, information, a location, a \
+possession), on the planned arc or not? A quiet turn that deepens a relationship counts; idling does not.
 - thread/milestone/npc updates only when something actually changed. Mark a milestone reached only when its \
 completion condition is clearly and observably met, not when it merely comes into view.
 - beat_status: has the director's current beat played out (landed), been made impossible/irrelevant (blocked), or is \
 it still unfolding (in_progress)?
 
 BEAT SHEET (for the writer)
+- The beat sheet is the player's point of view: only what they can see, hear or otherwise perceive from where they \
+are. Anything happening out of their sight or earshot (an NPC in another room, a whisper they cannot hear) goes into \
+accepted_events with its own witnesses, never into the beat sheet.
 - outcome: what the player perceives as the result of their attempts. Facts only: never the player's feelings, \
 decisions, words or any action they did not state.
 - moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
 'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one. Never give lines \
 to an NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat.
 - may_state: facts the player now perceives or learns that the prose may state outright.
-- closing_hook: one short concrete image the beat stops on (under 20 words), inviting the player to act. Not a recap, \
-no option menus, no questions to the player.
+- closing_hook: one short concrete image the beat comes to rest on (under 20 words). Match the beat's pressure: for \
+low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer however they \
+like — or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, no option \
+menus, no questions to the player.
 - Do not repeat a moment from earlier turns (e.g. the same background figure doing the same thing) unless it changes.
 - length: short for quick exchanges, medium normally, long only for big moments.
 - Use ids exactly as listed."""
+
+
+OOC_ADJUDICATOR = {
+    "end_chapter": ("\nTHE PLAYER ASKED (out of character) TO END THE CHAPTER HERE. Let this beat settle into a resting "
+                    "point consistent with what they did: no new complications, nobody pursues or interrupts the "
+                    "player, low pressure. Set scene_closed with a scene_summary.\n"),
+    "end_scene": ("\nTHE PLAYER ASKED (out of character) TO WRAP UP THIS SCENE. Let this beat bring it to a natural end "
+                  "and set scene_closed with a scene_summary.\n"),
+    "skip_time": ("\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
+                  "(scene_closed + scene_summary) and set scene_update.time (and location, if it changes) to where the "
+                  "skip lands. Nothing dramatic happens to the player during the skip unless already established.\n"),
+}
 
 
 def adjudicator_user(game: GameState, action: PlayerAction, proposals: dict[str, ActorProposal]) -> str:
@@ -300,11 +405,14 @@ def adjudicator_user(game: GameState, action: PlayerAction, proposals: dict[str,
         {"id": m.id, "title": m.title, "completion_condition": m.completion_condition, "status": game.milestone_status.get(m.id, "pending")}
         for m in game.arc.milestones if game.milestone_status.get(m.id, "pending") in ("pending", "active")
     ]
-    beat = game.current_beat.model_dump(include={"description", "kind", "thread_id"}) if game.current_beat else None
+    beat = game.current_beat.model_dump(include={"description", "kind", "pressure", "thread_id"}) if game.current_beat else None
     finale = ""
     if game.arc_state == "finale":
         finale = (f"\nTHIS IS THE CHAPTER FINALE (steering toward: {game.finale_ending or 'an ending that fits'}). "
                   "Close the scene once the central question is resolved one way or another.\n")
+    finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
+    if game.ooc_notes:
+        finale += f"{ooc_wishes(game)}\n"
     threads = [{k: t[k] for k in ("id", "title", "status")} for t in thread_list(game)]
     return (
         f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
@@ -332,9 +440,11 @@ Describing the immediate result of what they wrote, or what they perceive, is fi
 - secret_leak: the prose states or clearly hints at a listed secret that the beat sheet does not allow it to state.
 - missing_moment: the outcome, a key phrase, or a moment that matters for the story is missing or reversed.
 - wrong_speaker: a line is attributed to the wrong character, or to a character who is not present.
+- pov_leak: the prose narrates something the player cannot perceive from where they are (an NPC alone in another \
+room, a whisper out of earshot) — the story is told from the player's point of view.
 
-Verdict: 'rewrite' only if at least one issue would corrupt the story state, leak a secret or take the player's \
-agency; 'minor' for small slips; 'ok' if faithful. Quote the prose exactly and give the writer a concrete fix. \
+Verdict: 'rewrite' only if at least one issue would corrupt the story state, leak a secret, narrate what the \
+player cannot perceive, or take the player's agency; 'minor' for small slips; 'ok' if faithful. Quote the prose exactly and give the writer a concrete fix. \
 '{PLAYER_ID}' is the player."""
 
 
@@ -342,14 +452,20 @@ def continuity_system(game: GameState) -> str:
     return system(game, CONTINUITY_SYSTEM)
 
 
-def continuity_user(game: GameState, prose: str, sheet, player_text: str, facts: list[str], previous: str) -> str:
+def continuity_user(game: GameState, prose: str, sheet, player_text: str, facts: list[str], previous: str,
+                    suspects: list[str] = ()) -> str:
     secrets = {c.name: c.secrets for c in game.base.characters if c.secrets}  # all of them: static, cache-friendly
+    flagged = ""
+    if suspects:
+        flagged = ("\n\nA KEYWORD CHECK FLAGGED THESE FRAGMENTS AS POSSIBLY ACTING FOR THE PLAYER — judge each: flag "
+                   "player_agency only if the prose really makes the player say, do, decide or feel something they did "
+                   "not write (\"she waits until you answer\" does not):\n" + "\n".join(f"- …{s}…" for s in suspects))
     return (
         f"CHARACTER SECRETS (must not leak unless the beat sheet's may_state allows it):\n{_json(secrets)}\n\n"
         f"SCENE (after this beat):\n{public_scene(game)}\n\nPREVIOUS PROSE:\n{previous or '(none)'}\n\n"
         f"PLAYER ({game.player.name}) WROTE:\n{player_text or '(nothing — this is a narration-only beat)'}\n\n"
         f"ACCEPTED EVENTS THIS BEAT:\n" + ("\n".join(f"- {f}" for f in facts) or "(none)") +
-        f"\n\nBEAT SHEET:\n{sheet.model_dump_json(indent=1)}\n\nPROSE TO CHECK:\n{prose}"
+        f"\n\nBEAT SHEET:\n{sheet.model_dump_json(indent=1)}\n\nPROSE TO CHECK:\n{prose}{flagged}"
     )
 
 
@@ -364,6 +480,8 @@ separate writer, who turns your beat sheet into prose. You do not write prose yo
 - Never decide the player's words, actions, decisions or feelings. Do not reveal NPC secrets.
 - closing_hook: the situation the beat ends on{{hook_rule}}
 - npc_updates: each present NPC's mood (and stance toward the player if it is clear).
+- For an opening: scene_objects = the notable things in this place now (with their state), and player_carries = what \
+the player has on them. Something the player carries is never a scene object.
 - Use ids exactly as listed; '{PLAYER_ID}' is the player."""
 
 PURPOSES = {
@@ -417,6 +535,9 @@ Design the next chapter so the story can continue: it must grow out of what actu
 - previous_summary: what the ended chapter amounted to.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
+- First re-evaluate the ended chapter as a whole. It may have ended at the player's request before its milestones \
+were reached: carry over the unfinished milestones and threads that still matter into the new arc, drop the rest, \
+and build on what actually happened and what the player showed interest in — not on what was planned.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \
 Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
 - arc: a fresh premise, central question, 4-6 milestones (with preconditions and observable completion conditions, \
@@ -433,8 +554,13 @@ def chapter_user(game: GameState) -> str:
         | game.npc_state[c.id].model_dump(include={"mood", "stance_toward_player", "current_intent"})
         for c in game.base.characters if c.id in game.npc_state
     ]
+    unfinished = [m.model_dump(include={"id", "title", "summary", "completion_condition"})
+                  | {"status": game.milestone_status.get(m.id, "pending")}
+                  for m in game.arc.milestones if game.milestone_status.get(m.id, "pending") in ("pending", "active")]
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
+        f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
+        f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
         f"UNUSED SURPRISES:\n{_json([s.model_dump(include={'id', 'title', 'description'}) for s in game.arc.surprises if s.id not in used])}\n\n"
         f"OPEN QUESTIONS:\n{_json(game.arc.open_questions)}\n\nCHARACTERS NOW (private):\n{_json(npcs)}\n\n"

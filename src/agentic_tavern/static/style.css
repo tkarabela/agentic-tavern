@@ -198,3 +198,19 @@ tr.chosen td { background: var(--chip); }
 .chip.verdict-ok { background: var(--ok); color: #fff; }
 .chip.verdict-minor { background: var(--run); color: #fff; }
 .chip.verdict-rewrite { background: var(--err); color: #fff; }
+
+/* --- 0.3.0: swipes, forks, pressure, players --- */
+.link-btn { width: auto; background: none; color: var(--accent); padding: 0 4px; font-size: 12px; }
+.link-btn:disabled { color: var(--muted); }
+.fork-btn { margin-left: auto; opacity: .55; }
+.msg.prose:hover .fork-btn { opacity: 1; }
+.swipe-bar { align-self: flex-start; display: flex; gap: 6px; align-items: center; font-size: 12px; margin-top: -4px; }
+.swipe-bar .link-btn { font-size: 13px; }
+.small-btn { padding: 3px 10px; font-size: 12px; }
+.chip.pressure-low { background: var(--cached); color: #fff; }
+.chip.pressure-medium { background: var(--run); color: #fff; }
+.chip.pressure-high { background: var(--err); color: #fff; }
+.player-picker { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; margin-bottom: 10px; }
+.player-picker button { width: auto; padding: 5px 9px; font-size: 12px; }
+.run-note { font-size: 12px; margin: 6px 0 0; }
+.ingest-one { width: auto; }
