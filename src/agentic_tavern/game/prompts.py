@@ -17,6 +17,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
+from agentic_tavern.cards import render_macros
 from agentic_tavern.config import GameSettings, NlpSettings, game_settings, nlp_settings
 from agentic_tavern.models import PLAYER_ID, CharacterRecord
 from agentic_tavern.prompts import player_profile_text
@@ -34,6 +35,7 @@ SCENE_SOFT_TURNS = 8  # after this many turns a scene should look for its exit
 STORY_KINDS = ("player", "prose", "narration", "dialogue")
 WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
 FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
+GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
 EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
 # Summed idf of the words a proposal shares with an event: at least this much (a few rare words), and at least this
 # share of the best event's score. A recalled fact stands well above the rest (0.3.1 + NLP games: 35 vs 17).
@@ -98,17 +100,25 @@ def system(game: GameState, role: str) -> str:
 
 
 def carried(game: GameState, viewer: str | None = None) -> str:
-    """What the player carries. An NPC viewer sees only what is not concealed; everyone else sees it all, marked."""
+    """What the player is known to carry. An NPC viewer sees only what is not concealed; everyone else sees it all,
+    marked. Assumed items (implied by the card, never stated by the player) are not established: see ``assumed``."""
+    items = [i for i in game.inventory if not i.assumed]
     if viewer and viewer != PLAYER_ID:
-        return "; ".join(i.name for i in game.inventory if not i.concealed) or "(nothing noted)"
+        return "; ".join(i.name for i in items if not i.concealed) or "(nothing noted)"
     return (
-        "; ".join(f"{i.name} (hidden)" if i.concealed else i.name for i in game.inventory)
+        "; ".join(f"{i.name} (hidden)" if i.concealed else i.name for i in items)
         or "(nothing noted)"
     )
 
 
+def assumed(game: GameState) -> str:
+    """Items the engine assumed the player has (planner roles only): the player may confirm or deny them."""
+    return "; ".join(i.name for i in game.inventory if i.assumed)
+
+
 def public_scene(game: GameState, viewer: str | None = None) -> str:
-    """The scene. ``viewer``: an NPC id (sees only the visible part of the inventory) or 'player' (the writer)."""
+    """The scene. ``viewer``: an NPC id (sees only the visible part of the inventory) or 'player' (the writer).
+    Only planner roles (no viewer) see the assumed items; nobody may treat them as established."""
     sc = game.scene
     present = ", ".join(f"{name_of(game, i)} ({i})" for i in sc.present_character_ids) or "(nobody)"
     objects = "; ".join(sc.notable_objects) or "(none noted)"
@@ -118,9 +128,15 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
         holder = f"{game.player.name} visibly carries"
     else:
         holder = f"{game.player.name} carries"
+    maybe = assumed(game) if viewer is None else ""
+    unconfirmed = (
+        f"\n{game.player.name} may also carry (unconfirmed — only {game.player.name} can confirm or deny): {maybe}"
+        if maybe
+        else ""
+    )
     return (
         f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
-        f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}"
+        f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}{unconfirmed}"
     )
 
 
@@ -378,6 +394,15 @@ structured action. You never add anything the player did not state, and you neve
 remarks (in (( )) or [ ]).
 - Judge each attempted world change against the scene and world rules: 'impossible' only if it contradicts \
 established facts (an absent object, an absent person, broken physics); 'questionable' if it is risky or uncertain.
+- The player has authority over facts about their own character — what they carry, their body, who they are, their \
+past, what they know. What the player has established: their profile, what they stated or did earlier, and what this \
+input establishes outside their spoken words (actions, hidden actions, thoughts, OOC notes). Their narration is the \
+truth ("he turns out his pockets, which are empty"). A claim in their spoken words is true too — about something not \
+established yet, it establishes it — unless it contradicts what they have established: then it is a bluff. List \
+each bluff in bluffs with the truth, and judge only the attempt to deceive, never the fact. Only the player \
+establishes these facts: what the narrator or another character said or assumed about them (a demand for "your \
+phone", a bulge an NPC claims to see) establishes nothing, and what the player "may also carry (unconfirmed)" is \
+not established either — a claim that contradicts only those is true, not a bluff.
 - observable_by_npcs is what EVERY present character perceives: exclude anything hidden (secret actions, thoughts) \
 and the content of whispers.
 - Whispered words, a note passed to one person, something shown only to one person: put the words or content \
@@ -427,7 +452,10 @@ something they do not know.
 repeat a promise. Never script forgetting either: do not direct an NPC to deny, doubt or withhold what the player \
 told them, or hedge on whether they were told. Direct them to respond; they recall what they actually know.
 - Never invent facts about the player's past, possessions, relationships or earlier words; only the player \
-establishes those.
+establishes those. When the player states such a fact about themselves, it is true: never choose a beat that proves \
+them wrong or has the world produce evidence against it (an NPC may still doubt them). Unconfirmed items are not \
+established. A claim listed in the action's bluffs is a lie: NPCs may see through it or not, and the truth may come \
+out.
 - exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
 - The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
 of it only through what they can perceive later (consequences, traces, news).
@@ -520,6 +548,8 @@ what {name} would do.
 - You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
 needs you to press {player} — read THE MOMENT; sometimes just be present, react, or go about your business.
 - You may attempt things, but you never decide outcomes, and never decide what the player says, does or feels.
+- What {player} has on them is what WHERE YOU ARE says you can see. You may suspect them of hiding something and \
+press them, but never claim to see, feel or find something on {player} that is not listed there.
 - Keep your secrets unless you deliberately choose to reveal one; if you do, list it in reveals with the recipients \
 (who can hear you).
 - Respect your portrayal boundaries and the player's content boundaries.
@@ -600,13 +630,25 @@ this beat and hand a beat sheet to a separate writer, who turns it into prose. Y
 ADJUDICATION
 - The player's stated attempts happen as attempts; you decide uncertain outcomes consistently with the world rules. \
 Impossible attempts do not succeed — record them in rejected with a reason.
-- Accept, modify or reject each NPC proposal; reject what contradicts established state. NPC proposals conflict? \
-Resolve once, fairly.
+- The player has authority over facts about their own character: what they carry, their body, who they are, their \
+past, what they know. When they state such a fact or show it (turning out empty pockets), it is true — accept it — \
+unless the player's action lists it in bluffs. What they "may also carry (unconfirmed)" was only assumed: never use \
+it against them. An NPC may doubt or disbelieve a true claim, but the world never proves it wrong: no item turns up, \
+no evidence appears. A denied unconfirmed item goes to player_loses; one the player uses or mentions having goes to \
+player_gains.
+- A bluff is a lie the player tells — but only if its truth rests on the player's own profile, words or actions. If \
+it rests only on the narration, an NPC's words or an unconfirmed item, it is no bluff: the claim is true. Record what \
+a real bluffer claimed as something they said ("the player claims to be a \
+police officer"), never as a fact: the truth listed with the bluff stands, and an item they hide this turn goes to \
+player_gains as concealed. NPCs believe the bluff or not by what they know and perceive; decide uncertain outcomes \
+as usual — the truth may come out (a search finds the hidden phone).
+- Accept, modify or reject each NPC proposal; reject a proposal that contradicts established state. NPC proposals \
+conflict? Resolve once, fairly.
 - An NPC can only use what they know: modify or reject a proposal or moment in which an NPC uses a private event \
 they did not witness (WHO KNOWS WHAT) or the player's private_speech without being in private_to_ids.
 - accepted_events: what actually happened, with witness_ids = everyone present who could perceive it (include \
 '{PLAYER_ID}' when the player did). Whispered/hidden things have narrow witness lists and public=false.
-- Record what the player establishes: a fact they state (about themselves, their past, a person, a place), \
+- Record what the player establishes: a fact they state that is not a bluff (about themselves, their past, a person, a place), \
 something they give, a promise or deal they make. Each is an accepted event with actor_ids ['{PLAYER_ID}'] that \
 keeps their names, titles and key terms verbatim (e.g. "the player says her mentor is Ottoline Vask of \
 Harrowmere"). Only the player establishes facts about the player's past: never commit ones they did not state.
@@ -799,7 +841,9 @@ detail, gestures, expressions and paraphrased dialogue are NOT problems.
 - contradiction: conflicts with the scene, the accepted events or the earlier prose (who is present, where things \
 are, what already happened, a person's pronouns or gender as the player profile, the events or the earlier prose \
 give them).
-- player_agency: the prose makes the player say, do, decide, think or feel anything beyond their own input. \
+- player_agency: the prose makes the player say, do, decide, think or feel anything beyond their own input, or \
+contradicts what the player wrote about their own character (an item they said they lack turns up on them), \
+unless the accepted events record it as a bluff. \
 Describing the immediate result of what they wrote, or what they perceive, is fine.
 - secret_leak: the prose states or clearly hints at a listed secret that the beat sheet does not allow it to state.
 - missing_moment: the outcome, a key phrase, or a moment that matters for the story is missing or reversed.
@@ -866,14 +910,16 @@ separate writer, who turns your beat sheet into prose. You do not write prose yo
 - closing_hook: the situation the beat ends on{{hook_rule}}
 - npc_updates: each present NPC's mood (and stance toward the player if it is clear).
 - For an opening: scene_objects = the notable things in this place now (with their state), and player_carries = what \
-the player has on them (concealed if hidden on them). Something the player carries is never a scene object.
+the player has on them (concealed if hidden on them). Something the player carries is never a scene object. Only \
+the player profile establishes what the player has: anything else they plausibly carry (because the card or the \
+scene implies it) is assumed = true, and the beat sheet never shows it.
 - Use ids exactly as listed; '{PLAYER_ID}' is the player."""
 
 PURPOSES = {
     "opening": (
         (
             "Plan the opening beat of the story: establish the opening scene, adapted to the player integration, "
-            "following the card's first message for situation and the primary character's entrance."
+            "following the card's opening for situation and the primary character's entrance."
         ),
         ", inviting the player to act. No option menus, no questions to the player.",
     ),
@@ -907,6 +953,15 @@ def opening_user(game: GameState) -> str:
         else {}
     )
     situation = base.analysis.opening_situation if base.analysis else ""
+    if (
+        game.greeting
+    ):  # an alternate opening: the analysis summarised the card's first message, not this one
+        text = render_macros(game.card_first_mes, base.card_name, game.player.name).strip()
+        if len(text) > GREETING_CHARS:
+            text = text[:GREETING_CHARS].rsplit(" ", 1)[0] + " …"
+        situation = (
+            f"(the player chose the card's alternate opening {game.greeting}; follow it)\n{text}"
+        )
     return (
         f"PLAYER INTEGRATION:\n{_json(integration)}\n\nOPENING SITUATION FROM THE CARD:\n{situation}\n\n"
         f"OPENING SCENE:\n{public_scene(game)}\nSCENE GOAL (private): {game.scene.scene_goal}"

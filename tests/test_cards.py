@@ -4,6 +4,7 @@ import pytest
 
 from agentic_tavern.cards import (
     CardParseError,
+    NormalizedCard,
     load_cards,
     normalize_card,
     render_macros,
@@ -50,3 +51,18 @@ def test_lenient_models_coerce_llm_shape_slips():
     assert integ.undecided_player_intent == ["one thing"]
     analysis = CardAnalysis.model_validate({"canon_facts": None, "style_directives": [1, "x"]})
     assert analysis.style_directives == ["1", "x"]
+
+
+def test_greetings_list_the_first_message_then_the_alternates():
+    card = NormalizedCard(
+        card_id="c",
+        source_file="c.json",
+        spec="v2",
+        name="C",
+        first_mes="one",
+        alternate_greetings=["two", "three"],
+    )
+    assert card.greetings == ["one", "two", "three"] and card.greeting(2) == "three"
+    for bad in (3, -1):
+        with pytest.raises(IndexError):
+            card.greeting(bad)

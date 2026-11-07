@@ -10,6 +10,7 @@ const PLAYER_KEY = "tavern.player";
 const app = {
   cards: [], states: {}, selected: null, sub: "overview", rawCards: {}, pollTimer: null,
   players: [], playerSlug: "", runs: [], runId: null, runPlayer: null, ingesting: false,
+  openings: {},  // card id -> chosen opening (0 = the first message)
 };
 
 // Shared helpers ($, esc, nl, list, chips, kv, knowledge, api, renderCall, ...) live in common.js.
@@ -157,11 +158,41 @@ async function refreshGames() {
 async function startGame(cardId) {
   const s = app.states[cardId];
   try {
-    const { game_id } = await postJSON("/api/games", { run_id: s.run_id, card_id: cardId });
+    const { game_id } = await postJSON("/api/games", { run_id: s.run_id, card_id: cardId, greeting: app.openings[cardId] || 0 });
     window.location.href = `/play?game=${encodeURIComponent(game_id)}`;
   } catch (e) {
     $("#global-status").textContent = `Could not start game: ${e.message}`;
+    refreshModelStatus();
   }
+}
+
+// Cards with several openings (alternate greetings): pick which one the game starts from.
+function openingPicker(s) {
+  const id = s.card_id;
+  const card = app.cards.find((c) => c.card_id === id);
+  if (!card || (card.greetings || 1) < 2) return { picker: "", preview: "" };
+  const raw = app.rawCards[id];
+  if (!raw) api(`/api/cards/${encodeURIComponent(id)}`).then((data) => { app.rawCards[id] = data; if (app.selected === id) render(); });
+  const fill = (t) => String(t || "").replace(/\{\{char\}\}/gi, card.name).replace(/\{\{user\}\}/gi, s.player.name);
+  const texts = raw ? [raw.first_mes, ...(raw.alternate_greetings || [])].map(fill) : [];
+  const pick = app.openings[id] || 0;
+  const snippet = (t) => { const x = t.replace(/\s+/g, " ").trim(); return x.length > 70 ? x.slice(0, 70) + "…" : x; };
+  const options = Array.from({ length: card.greetings }, (_, i) =>
+    `<option value="${i}" ${i === pick ? "selected" : ""}>${i + 1}${i === 0 ? " (first message)" : ""}${texts[i] ? " — " + esc(snippet(texts[i])) : ""}</option>`).join("");
+  return {
+    picker: `<label class="opening-pick" title="This card has ${card.greetings} openings. Any but the first costs two extra LLM calls the first time it is played in this run.">Opening <select data-opening="${esc(id)}">${options}</select></label>`,
+    preview: texts[pick] ? `<details class="box opening-preview" data-key="opening-${esc(id)}"><summary>Opening ${pick + 1} of ${card.greetings}</summary>${md(texts[pick])}</details>` : "",
+  };
+}
+
+// --- model status ------------------------------------------------------------------
+
+function renderModelStatus(d) {
+  const el = $("#model-status");
+  if (d.error) { el.innerHTML = `${statusDot({ status: "error", message: d.error })} models: ${esc(d.error)}`; return; }
+  const { roles, models } = d;
+  const one = (role) => `${statusDot(roles[role])}${esc(role)}: ${esc(models[role].model)}`;
+  el.innerHTML = models.single_model ? `${statusDot(roles.planner)}${esc(models.planner.model)}` : `${one("planner")} · ${one("writer")}`;
 }
 
 async function refreshRuns() {
@@ -200,9 +231,11 @@ const RENDERERS = {
     const set = a.setting;
     const sc = s.scene;
     const playable = s.run_id && s.stages.validate.status === "done" && !s.error;
+    const opening = playable ? openingPicker(s) : { picker: "", preview: "" };
     return `<div class="play-bar"><button type="button" class="play-btn" data-play="${esc(s.card_id)}" ${playable ? "" : "disabled"}>▶ Play this story</button>
+      ${opening.picker}
       <span class="muted">${playable ? `Starts a new game from run ${esc(s.run_id)}.` : "Available once ingestion of this card has finished."}</span>
-      ${ingestOneButton(s.card_id)}</div>
+      ${ingestOneButton(s.card_id)}</div>${opening.preview}
     <div class="grid">
       <div class="box"><h3>Card</h3>${kv([
         ["Kind", `<span class="chip">${esc(a.card_kind)}</span>`],
@@ -414,6 +447,11 @@ $("#player-form").addEventListener("submit", (ev) => startIngest(ev));
 $("#player-form").addEventListener("input", updateRunNote);
 $("#load-run-btn").addEventListener("click", () => loadRun().catch(report));
 $("#player-select").addEventListener("change", (ev) => choosePlayer(ev.target.value).catch(report));
+document.addEventListener("change", (ev) => {
+  const o = ev.target.closest("[data-opening]");
+  if (o) { app.openings[o.dataset.opening] = Number(o.value); render(); }
+});
+const refreshModelStatus = watchModelStatus(renderModelStatus);
 $("#player-save").addEventListener("click", () => savePlayer(false).catch(report));
 $("#player-save-new").addEventListener("click", () => savePlayer(true).catch(report));
 $("#player-delete").addEventListener("click", () => deletePlayer().catch(report));

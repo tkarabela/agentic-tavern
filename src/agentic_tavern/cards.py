@@ -52,6 +52,17 @@ class NormalizedCard(BaseModel):
     character_book: list[LoreEntry] = Field(default_factory=list)
     depth_prompt: str = ""
 
+    @property
+    def greetings(self) -> list[str]:
+        """The card's openings: the first message, then the alternate greetings."""
+        return [self.first_mes, *self.alternate_greetings]
+
+    def greeting(self, index: int) -> str:
+        """Opening ``index`` (0 = the first message); IndexError if the card has no such opening."""
+        if index < 0:
+            raise IndexError(index)
+        return self.greetings[index]
+
     def char_counts(self) -> dict[str, int]:
         fields = (
             "description",

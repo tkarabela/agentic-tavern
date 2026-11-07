@@ -215,9 +215,19 @@ function renderStepData(s) {
   catch (err) { return `<pre>${esc(JSON.stringify(s.data, null, 2))}</pre>`; }
 }
 
+// The opening failed (e.g. bad credentials) or never finished: nothing can be played until it is written.
+function openingMissing() {
+  const w = game.world;
+  return !!w && w.turn < 1 && (w.chapter || 1) === 1 &&
+    !game.entries.some((e) => (e.kind === "prose" || e.kind === "narration") && e.text && !e.streaming);
+}
+
 function swipeBar() {
   // Swipes: alternative outcomes of the latest turn (each a full re-run of the turn from its pre-turn state).
   const w = game.world;
+  if (w && !game.busy && openingMissing()) {
+    return `<div class="swipe-bar"><button type="button" class="link-btn" data-retry-start title="Start the story over and write its opening again (e.g. after fixing the model settings)">↻ Retry the opening</button></div>`;
+  }
   if (!w || game.busy || w.turn < 1) return "";
   const n = w.swipe_count || 1, i = w.swipe_index || 0;
   const arrows = n > 1 ? `<button type="button" class="link-btn" data-swipe="${i - 1}" ${i <= 0 ? "disabled" : ""} title="previous variant">‹</button>
@@ -320,7 +330,7 @@ function renderPanel() {
 }
 
 // A model chip; ⚠ when the server's context is below what the engine's prompts need (it would cut them silently).
-function modelChip(m, cls, role, icon = "") {
+function modelChip(m, cls, role, icon = "", status = null) {
   const ctx = m.context
     ? `context ${m.context.toLocaleString()} tokens (${m.context_source})`
     : "context size unknown (the server does not report it; set context = N in models.toml)";
@@ -329,7 +339,7 @@ function modelChip(m, cls, role, icon = "") {
 ⚠ below the recommended ${m.recommended_context.toLocaleString()}: prompts get cut or rejected`
     : "";
   return `<span class="chip ${cls}${m.context_low ? " ctx-low" : ""}" title="${esc(role)} (${esc(m.source)})
-${esc(ctx)}${esc(low)}">${icon}${esc(m.model)}${m.context_low ? ` ⚠ ${Math.round(m.context / 1024)}k ctx` : ""}</span>`;
+${esc(ctx)}${esc(low)}">${statusDot(status)}${icon}${esc(m.model)}${m.context_low ? ` ⚠ ${Math.round(m.context / 1024)}k ctx` : ""}</span>`;
 }
 
 function renderHeader() {
@@ -340,9 +350,10 @@ function renderHeader() {
   $("#game-meta").textContent = `chapter ${w.chapter || 1} · turn ${w.turn} · scene ${w.scene_index + 1} · ${w.scene.location}`;
   if (game.models) {
     const m = game.models;
+    const st = game.status || {};
     $("#models").innerHTML = m.single_model
-      ? modelChip(m.planner, "", "planner and writer are the same model")
-      : modelChip(m.planner, "role-planner", "planner", "🧭 ") + modelChip(m.writer, "role-writer", "writer", "✒ ");
+      ? modelChip(m.planner, "", "planner and writer are the same model", "", st.planner)
+      : modelChip(m.planner, "role-planner", "planner", "🧭 ", st.planner) + modelChip(m.writer, "role-writer", "writer", "✒ ", st.writer);
   }
   const img = $("#game-avatar");
   if (img.hidden) { img.src = `/api/cards/${encodeURIComponent(w.card_id)}/avatar`; img.hidden = false; }
@@ -357,7 +368,7 @@ function renderHeader() {
        <button type="button" data-choice="end" class="secondary">Epilogue &amp; end</button>
        <button type="button" data-choice="continue">Continue story</button>`;
   const locked = game.busy || state === "awaiting_choice" || state === "ended";
-  $("#send").disabled = locked;
+  $("#send").disabled = locked || openingMissing();
   $("#input").disabled = state === "awaiting_choice" || state === "ended";
   $("#undo").disabled = game.busy || w.turn < 1;
   $("#fork").disabled = game.busy;
@@ -380,6 +391,7 @@ async function poll() {
       game.entries.sort((a, b) => a.id - b.id);
     }
     const changed = r.full || r.entries.length || r.busy !== game.busy || r.current_step !== game.currentStep;
+    if (game.busy && !r.busy && r.entries.some((e) => e.kind === "system" && /failed/i.test(e.text || ""))) refreshModelStatus();
     Object.assign(game, { seq: r.seq, epoch: r.epoch, world: r.world, models: r.models, busy: r.busy, currentStep: r.current_step });
     if (changed) render();
   } catch (err) {
@@ -439,6 +451,18 @@ async function reroll() {
   poll();
 }
 
+async function retryStart() {
+  if (game.busy) return;
+  try {
+    await postJSON(`/api/games/${encodeURIComponent(game.id)}/retry-start`);
+    game.busy = true;
+    renderHeader();
+  } catch (err) {
+    alertInline(err.message);
+  }
+  poll();
+}
+
 async function swipe(index) {
   if (game.busy) return;
   try {
@@ -464,6 +488,7 @@ async function fork(turn) {
 }
 
 function alertInline(message) {
+  refreshModelStatus();
   game.entries.push({ id: 1e9 + game.entries.length, kind: "system", text: message, turn: 0 });
   renderChat();
 }
@@ -484,6 +509,7 @@ document.addEventListener("click", (ev) => {
   const s = ev.target.closest("[data-swipe]");
   if (s && !s.disabled) swipe(Number(s.dataset.swipe));
   if (ev.target.closest("[data-reroll]")) reroll();
+  if (ev.target.closest("[data-retry-start]")) retryStart();
   const f = ev.target.closest("[data-fork]");
   if (f) fork(f.dataset.fork === "" ? null : Number(f.dataset.fork));
 });
@@ -495,6 +521,11 @@ $("#undo").addEventListener("click", undo);
 $("#show-internals").checked = storageGet(INTERNALS_KEY, true);
 $("#show-internals").addEventListener("change", applyInternals);
 applyInternals();
+
+const refreshModelStatus = watchModelStatus((d) => {
+  game.status = d.error ? { planner: { status: "error", message: d.error }, writer: { status: "error", message: d.error } } : d.roles;
+  renderHeader();
+});
 
 if (!game.id) {
   $("#game-title").textContent = "No game selected";

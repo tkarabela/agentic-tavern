@@ -1,3 +1,4 @@
+from agentic_tavern import config
 from agentic_tavern.config import load_models
 from agentic_tavern.llm import Models, clean_prose
 
@@ -129,3 +130,14 @@ def test_timeout_applies_to_an_endpoint_from_elsewhere(tmp_path, monkeypatch):
         and cfg["writer"].timeout == 900
         and cfg["planner"].timeout is None
     )
+
+
+def test_models_fingerprint_changes_with_the_config_files(tmp_path):
+    models = tmp_path / "models.toml"
+    before = config.models_fingerprint(models, tmp_path)
+    assert config.models_fingerprint(models, tmp_path) == before
+    (tmp_path / "llm-access.txt").write_text("Model: m\n", encoding="utf-8")
+    after = config.models_fingerprint(models, tmp_path)
+    assert after != before
+    models.write_text("[planner]\n", encoding="utf-8")
+    assert config.models_fingerprint(models, tmp_path) != after

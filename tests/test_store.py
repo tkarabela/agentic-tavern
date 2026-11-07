@@ -8,7 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agentic_tavern import config, ingest, server
+from agentic_tavern.cards import NormalizedCard
 from agentic_tavern.game import engine, routes, store
+from agentic_tavern.llm import LLMConfigError
 from agentic_tavern.models import PlayerProfile, SessionState
 
 
@@ -22,10 +24,17 @@ def client(tmp_path, monkeypatch):
     async def detect_context():
         return None
 
+    async def status(*, refresh=False):
+        state = "auth_error" if refresh else "ok"
+        return {
+            "planner": {"status": state, "message": "x"},
+            "writer": {"status": state, "message": "x"},
+        }
+
     fake_models = SimpleNamespace(
-        describe=lambda: {"single_model": True}, detect_context=detect_context
+        describe=lambda: {"single_model": True}, detect_context=detect_context, status=status
     )
-    monkeypatch.setattr(routes, "_client", lambda: fake_models)
+    monkeypatch.setattr(routes, "models_client", lambda: fake_models)
     outcomes = iter(f"outcome {i}" for i in range(100))
 
     async def fake_turn(game, text, models):  # a whole turn, minus the LLMs: a new outcome each run
@@ -54,6 +63,7 @@ def prose(g):
 
 def new_game(client: TestClient, base: SessionState) -> str:
     game = engine.new_game(base, "")
+    engine._add(game, "narration", text="the opening")  # turns are refused until the opening exists
     store.save(game)
     return game.game_id
 
@@ -210,3 +220,72 @@ def test_single_card_ingestion_adds_to_the_run_of_the_same_player(client, monkey
     other = ingest_cards(["b"], PlayerProfile(name="V").model_dump(), run_id=first["run_id"])
     assert not other["added_to_run"] and other["run_id"] != first["run_id"]
     assert client.get("/api/runs").json()[0]["player"]["name"] in ("Kael", "V")
+
+
+# --- 0.3.3: a failed opening can be retried; alternate openings; model status ---------------------------------
+
+
+def ingested_run(base_state: SessionState) -> None:
+    ingest.save_state(ingest.start_run(base_state.player, "run1"), base_state)
+
+
+def test_a_failed_opening_can_be_retried(client, base_state, monkeypatch):
+    ingested_run(base_state)
+    attempts = []
+
+    async def fake_start(game, models, card=None):
+        attempts.append(card)
+        await asyncio.sleep(0.01)
+        if len(attempts) == 1:
+            msg = "planner (m @ http://x/v1, from models.toml): authentication failed (401)"
+            raise LLMConfigError(msg)
+        engine._add(game, "prose", text="the opening")
+
+    monkeypatch.setattr(engine, "start_game", fake_start)
+    gid = client.post("/api/games", json={"run_id": "run1", "card_id": "test-card"}).json()[
+        "game_id"
+    ]
+    g = wait(client, gid)
+    assert any("authentication failed" in e["text"] for e in g["entries"] if e["kind"] == "system")
+    assert client.post(f"/api/games/{gid}/turn", json={"text": "hi"}).status_code == 409
+    assert client.post(f"/api/games/{gid}/retry-start").status_code == 202
+    g = wait(client, gid)
+    assert prose(g) == ["the opening"] and not [e for e in g["entries"] if e["kind"] == "system"]
+    assert g["world"]["game_id"] == gid
+    assert client.post(f"/api/games/{gid}/retry-start").status_code == 409  # already written
+    assert prose(play(client, gid, "hi")) == ["the opening", "outcome 0"]
+
+
+def test_a_game_starts_from_the_chosen_opening(client, base_state, monkeypatch):
+    ingested_run(base_state)
+    started = []
+
+    async def fake_start(game, models, card=None):
+        started.append((game.greeting, game.card_first_mes, card))
+
+    monkeypatch.setattr(engine, "start_game", fake_start)
+    body = {"run_id": "run1", "card_id": "test-card", "greeting": 1}
+    assert (
+        client.post("/api/games", json=body).status_code == 404
+    )  # no card file: first opening only
+    card = NormalizedCard(
+        card_id="test-card",
+        source_file="t.png",
+        spec="v2",
+        name="Test",
+        first_mes="Bar.",
+        alternate_greetings=["Roof."],
+    )
+    monkeypatch.setattr(routes, "_card", lambda _card_id: card)
+    assert client.post("/api/games", json=body | {"greeting": 2}).status_code == 400
+    gid = client.post("/api/games", json=body).json()["game_id"]
+    wait(client, gid)
+    assert started == [(1, "Roof.", card)]
+
+
+def test_models_status_endpoint(client):
+    r = client.get("/api/models/status").json()
+    assert r["roles"]["planner"]["status"] == "ok" and r["models"] == {"single_model": True}
+    assert client.get("/api/models/status?refresh=true").json()["roles"]["writer"]["status"] == (
+        "auth_error"
+    )

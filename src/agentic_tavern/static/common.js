@@ -61,3 +61,23 @@ function renderPreservingOpen(container, html) {
     else if (closed.has(d.dataset.key)) d.open = false;
   });
 }
+
+// --- model online status (planner / writer) ----------------------------------------------
+const STATUS_TEXT = { ok: "online", auth_error: "credentials rejected", unreachable: "unreachable", error: "error", unknown: "checking…" };
+
+function statusDot(s) {
+  const st = (s && s.status) || "unknown";
+  const tip = `${STATUS_TEXT[st] || st}${s && s.message ? ": " + s.message : ""}`;
+  return `<span class="status-dot ${esc(st)}" title="${esc(tip)}"></span>`;
+}
+
+// Check /api/models/status now and every minute; returns a function that forces a fresh check (after a failure).
+function watchModelStatus(onUpdate, intervalMs = 60000) {
+  const check = async (refresh) => {
+    try { onUpdate(await api(`/api/models/status${refresh ? "?refresh=true" : ""}`)); }
+    catch (e) { onUpdate({ error: e.message }); }
+  };
+  check(false);
+  setInterval(() => check(false), intervalMs);
+  return () => check(true);
+}

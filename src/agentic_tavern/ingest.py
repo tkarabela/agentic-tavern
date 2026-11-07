@@ -294,6 +294,73 @@ async def _player_independent_stages(
     return analysis, characters
 
 
+async def _opening_stages(
+    state: SessionState,
+    card: NormalizedCard,
+    llm: LLMClient,
+    analysis: CardAnalysis,
+    characters: list[CharacterRecord],
+) -> None:
+    """Stages 4-5 for ``state.greeting``: fit the player in, then the Director's threads, opening scene and arc."""
+    player = state.player
+    async with _stage(state, "player"):
+        integration = await llm.structured(
+            stage="player",
+            label="player integration",
+            system=prompts.PLAYER_SYSTEM,
+            user=prompts.player_user(card, analysis, characters, player, state.greeting),
+            output=PlayerIntegration,
+            trace=state.trace,
+            temperature=0.6,
+            require=("in_world_role", "npc_views", "hooks"),
+        )
+        for view in integration.npc_views:
+            record = _find_character(characters, view.character_id)
+            if record:
+                view.character_id = record.id
+                record.stance_toward_player = view.stance
+                record.history_with_player = view.history_with_player
+                record.beliefs_about_player = view.beliefs
+        state.player_integration = substitute_player(integration, player.name)
+        state.characters = [substitute_player(c, player.name) for c in characters]
+
+    async with _stage(state, "director"):
+        plan = await llm.structured(
+            stage="director",
+            label="director plan",
+            system=prompts.DIRECTOR_SYSTEM,
+            user=prompts.director_user(
+                card,
+                state.analysis or analysis,
+                state.characters,
+                state.player_integration,
+                player,
+                state.greeting,
+            ),
+            output=DirectorPlan,
+            trace=state.trace,
+            temperature=0.8,
+            require=(
+                "threads",
+                "opening_scene.location",
+                "arc.premise",
+                "arc.milestones",
+                "arc.surprises",
+            ),
+        )
+        plan = substitute_player(plan, player.name)
+        state.threads, state.scene, state.arc, state.events = (
+            plan.threads,
+            plan.opening_scene,
+            plan.arc,
+            plan.seed_events,
+        )
+
+    async with _stage(state, "validate") as stage:
+        state.validation_warnings = validate_state(state)
+        stage.detail = f"{len(state.validation_warnings)} warning(s)"
+
+
 async def ingest_card(
     state: SessionState,
     card: NormalizedCard,
@@ -303,6 +370,8 @@ async def ingest_card(
     run_dir: Path | None = None,
 ) -> SessionState:
     player = state.player
+    if run_dir:
+        clear_openings(run_dir, card.card_id)  # prepared from an earlier ingestion of this card
     try:
         async with _stage(state, "parse") as stage:
             stage.detail = f"{card.spec}, {card.total_chars():,} chars"
@@ -317,58 +386,7 @@ async def ingest_card(
             analysis.card_kind = "multi_character"  # the model tends to miss group cards
         state.analysis = substitute_player(analysis, player.name)
         state.characters = characters
-
-        async with _stage(state, "player"):
-            integration = await llm.structured(
-                stage="player",
-                label="player integration",
-                system=prompts.PLAYER_SYSTEM,
-                user=prompts.player_user(card, analysis, characters, player),
-                output=PlayerIntegration,
-                trace=state.trace,
-                temperature=0.6,
-                require=("in_world_role", "npc_views", "hooks"),
-            )
-            for view in integration.npc_views:
-                record = _find_character(characters, view.character_id)
-                if record:
-                    view.character_id = record.id
-                    record.stance_toward_player = view.stance
-                    record.history_with_player = view.history_with_player
-                    record.beliefs_about_player = view.beliefs
-            state.player_integration = substitute_player(integration, player.name)
-            state.characters = [substitute_player(c, player.name) for c in characters]
-
-        async with _stage(state, "director"):
-            plan = await llm.structured(
-                stage="director",
-                label="director plan",
-                system=prompts.DIRECTOR_SYSTEM,
-                user=prompts.director_user(
-                    card, state.analysis, state.characters, state.player_integration, player
-                ),
-                output=DirectorPlan,
-                trace=state.trace,
-                temperature=0.8,
-                require=(
-                    "threads",
-                    "opening_scene.location",
-                    "arc.premise",
-                    "arc.milestones",
-                    "arc.surprises",
-                ),
-            )
-            plan = substitute_player(plan, player.name)
-            state.threads, state.scene, state.arc, state.events = (
-                plan.threads,
-                plan.opening_scene,
-                plan.arc,
-                plan.seed_events,
-            )
-
-        async with _stage(state, "validate") as stage:
-            state.validation_warnings = validate_state(state)
-            stage.detail = f"{len(state.validation_warnings)} warning(s)"
+        await _opening_stages(state, card, llm, analysis, characters)
     except Exception as exc:  # noqa: BLE001 - any stage failure is recorded on the session state
         state.error = f"{type(exc).__name__}: {exc}"
         for s in state.stages.values():
@@ -380,6 +398,33 @@ async def ingest_card(
     return state
 
 
+async def prepare_opening(
+    base: SessionState,
+    card: NormalizedCard,
+    llm: LLMClient,
+    greeting: int,
+    *,
+    trace: list[LLMCall] | None = None,
+) -> SessionState:
+    """The session state for one of the card's alternate openings: ``base`` (a complete ingestion of the card) with
+    the player and director stages re-run for opening ``greeting``. Raises on failure (the caller reports it).
+    ``trace``: where the LLM calls are recorded as they happen (default: a new list)."""
+    card.greeting(greeting)  # IndexError for an opening the card does not have
+    state = base.model_copy(deep=True)
+    state.greeting, state.error, state.validation_warnings = greeting, None, []
+    state.trace = trace if trace is not None else []
+    for name, stage in state.stages.items():
+        if name in ("player", "director", "validate"):
+            state.stages[name] = StageStatus()
+        else:
+            stage.status, stage.detail = "cached", "from the run"
+    if state.analysis is None:
+        msg = "this card's ingestion is incomplete"
+        raise ValueError(msg)
+    await _opening_stages(state, card, llm, state.analysis, state.characters)
+    return state
+
+
 # --- runs -----------------------------------------------------------------------
 
 
@@ -388,6 +433,38 @@ def save_state(run_dir: Path, state: SessionState) -> None:
     (run_dir / f"{state.card_id}.json").write_text(
         state.model_dump_json(indent=1), encoding="utf-8"
     )
+
+
+def _openings_dir(run_dir: Path) -> Path:
+    return (
+        run_dir / "openings"
+    )  # a subfolder: load_run reads every *.json in the run dir as a card state
+
+
+def _opening_path(run_dir: Path, card_id: str, greeting: int) -> Path:
+    return _openings_dir(run_dir) / f"{card_id}.{greeting}.json"
+
+
+def save_opening(run_dir: Path, state: SessionState) -> None:
+    path = _opening_path(run_dir, state.card_id, state.greeting)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(state.model_dump_json(indent=1), encoding="utf-8")
+
+
+def load_opening(run_dir: Path, card_id: str, greeting: int) -> SessionState | None:
+    """A prepared alternate opening of this run's card (None if not prepared yet or unreadable)."""
+    path = _opening_path(run_dir, card_id, greeting)
+    if not path.exists():
+        return None
+    try:
+        return SessionState.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+
+
+def clear_openings(run_dir: Path, card_id: str) -> None:
+    for path in _openings_dir(run_dir).glob(f"{card_id}.*.json"):
+        path.unlink(missing_ok=True)
 
 
 def start_run(player: PlayerProfile, run_id: str) -> Path:

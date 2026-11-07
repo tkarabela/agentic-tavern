@@ -164,6 +164,31 @@ def _context(section: dict) -> int | None:
     return value
 
 
+_CONFIG_ENV = (
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "LLM_MODEL",
+    "WRITER_BASE_URL",
+    "WRITER_API_KEY",
+    "WRITER_MODEL",
+)
+
+
+def models_fingerprint(models_file: Path | None = None, root: Path | None = None) -> tuple:
+    """Changes whenever a source ``load_models`` reads changes, so a long-lived client can pick up fixed settings."""
+    root = root or PROJECT_ROOT
+    files = (models_file or MODELS_FILE, root / "llm-access.txt", root / "llm-access-local.txt")
+    stats: list[tuple[str, int | None, int | None]] = []
+    for path in files:
+        try:
+            st = path.stat()
+        except OSError:
+            stats.append((str(path), None, None))
+        else:
+            stats.append((str(path), st.st_mtime_ns, st.st_size))
+    return (*stats, *(os.environ.get(k) for k in _CONFIG_ENV))
+
+
 def load_llm_config() -> LLMConfig:
     """The planner config (used by ingestion)."""
     return load_models()["planner"]

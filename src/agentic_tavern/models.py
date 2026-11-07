@@ -334,6 +334,7 @@ class SessionState(BaseModel):
     source_file: str
     run_id: str = ""
     player: PlayerProfile
+    greeting: int = 0  # the card opening the player and director stages followed (0 = first_mes)
     stages: dict[str, StageStatus] = Field(
         default_factory=lambda: {s: StageStatus() for s in STAGES}
     )

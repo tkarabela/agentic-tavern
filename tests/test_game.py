@@ -3,6 +3,8 @@ from typing import Any
 
 import pytest
 
+from agentic_tavern import ingest
+from agentic_tavern.cards import NormalizedCard
 from agentic_tavern.config import LLMConfig
 from agentic_tavern.game import engine, store
 from agentic_tavern.game import prompts as P
@@ -31,9 +33,13 @@ from agentic_tavern.game.models import (
 )
 from agentic_tavern.llm import LLMError, Models
 from agentic_tavern.models import (
+    CardAnalysis,
     DirectorArc,
+    DirectorPlan,
     LLMCall,
     Milestone,
+    NPCView,
+    PlayerIntegration,
     SceneSnapshot,
     SessionState,
     Thread,
@@ -1212,3 +1218,150 @@ def test_memory_denials_are_forgotten_after_their_scene(game):
     assert (
         "T5.3" in text and "T6.1" in text
     )  # the player's own words; a denial in the current scene
+
+
+# --- 0.3.3: the player has authority over their own character; alternate openings; failed openings ---------------
+
+
+def test_assumed_items_are_not_established(game):
+    game.inventory = [
+        CarriedItem(name="a wallet with cash"),
+        CarriedItem(name="a phone, in his pocket", assumed=True),
+    ]
+    planner_view = P.public_scene(game)
+    assert "Kael carries: a wallet with cash\n" in planner_view
+    assert "may also carry (unconfirmed — only Kael can confirm or deny): a phone" in planner_view
+    actor = P.actor_user(game, "lucy", PlayerAction(summary="x"))
+    assert "phone" not in actor and "Kael visibly carries: a wallet with cash" in actor
+    note = W.writer_messages(game, "hi", sheet())[-1]["content"]
+    assert "phone" not in note  # the writer never narrates an assumption as fact
+
+
+def test_the_player_confirms_or_denies_assumed_items(game):
+    game.inventory = [
+        CarriedItem(name="a phone, in his pocket", assumed=True),
+        CarriedItem(name="a wallet", assumed=True),
+    ]
+    su = SceneUpdate(player_loses=["a phone"], player_gains=[CarriedItem(name="a wallet")])
+    changes = engine.commit(game, {}, Adjudication(scene_update=su))
+    assert game.inventory == [CarriedItem(name="a wallet")]
+    assert "✓ carried: a wallet (confirmed)" in str(changes)
+
+
+def test_the_opening_records_assumed_items(game):
+    plan = NarrationPlan(
+        beat_sheet=sheet(outcome=""),
+        player_carries=[
+            CarriedItem(name="a map case"),
+            CarriedItem(name="a phone", assumed=True),
+        ],
+    )
+    asyncio.run(
+        engine.start_game(
+            game, models(FakeLLM({"opening": [plan]}), FakeLLM({}, prose=['Lucy looks up. "Hey."']))
+        )
+    )
+    assert game.inventory == [
+        CarriedItem(name="a map case"),
+        CarriedItem(name="a phone", assumed=True),
+    ]
+
+
+def test_prompts_give_the_player_authority_over_their_own_character():
+    assert "authority over facts about their own character" in P.ADJUDICATOR_SYSTEM
+    assert "the world never proves it wrong" in P.ADJUDICATOR_SYSTEM
+    assert "reject a proposal that contradicts established state" in P.ADJUDICATOR_SYSTEM
+    assert "authority over facts about their own character" in P.INTERPRETER_SYSTEM
+    assert "never claim to see, feel or find something on {player}" in P.ACTOR_SYSTEM
+    assert "never choose a beat that proves" in P.DIRECTOR_SYSTEM
+    assert "assumed = true" in P.NARRATION_PLAN_SYSTEM
+    assert "an item they said they lack turns up" in P.CONTINUITY_SYSTEM
+
+
+def test_bluffs_are_lies_not_facts():
+    assert "then it is a bluff" in P.INTERPRETER_SYSTEM
+    assert "the player profile" in (PlayerAction.model_fields["bluffs"].description or "")
+    assert "unless the player's action lists it in bluffs" in P.ADJUDICATOR_SYSTEM
+    assert "never as a fact: the truth listed with the bluff stands" in P.ADJUDICATOR_SYSTEM
+    assert "it is no bluff: the claim is true" in P.ADJUDICATOR_SYSTEM
+    assert "establishes nothing" in P.INTERPRETER_SYSTEM
+    assert "a fact they state that is not a bluff" in P.ADJUDICATOR_SYSTEM
+    assert "bluffs is a lie" in P.DIRECTOR_SYSTEM
+    assert "record it as a bluff" in P.CONTINUITY_SYSTEM
+    assert PlayerAction().bluffs == []  # older interpreter outputs and saves still validate
+
+
+def test_old_saves_have_no_assumed_items_and_the_first_opening(game):
+    raw = game.model_dump()
+    raw.pop("greeting")
+    raw["inventory"] = [{"name": "a map case", "concealed": False}]
+    old = GameState.model_validate(raw)
+    assert old.greeting == 0 and old.inventory == [CarriedItem(name="a map case")]
+
+
+def test_an_alternate_opening_is_prepared_and_cached(base_state, tmp_path, monkeypatch):
+    monkeypatch.setattr(ingest, "RUNS_DIR", tmp_path)
+    base_state.analysis = CardAnalysis()
+    card = NormalizedCard(
+        card_id="test-card",
+        source_file="t.png",
+        spec="v2",
+        name="Test",
+        first_mes="In the bar.",
+        alternate_greetings=["On the roof at dawn, {{user}}."],
+    )
+    game = engine.new_game(base_state, card.greeting(1), 1)
+    planner = FakeLLM(
+        {
+            "player": [
+                PlayerIntegration(
+                    in_world_role="a fixer",
+                    npc_views=[NPCView(character_id="lucy", stance="wary")],
+                    hooks=["a job"],
+                )
+            ],
+            "director": [
+                DirectorPlan(
+                    threads=[Thread(id="t9", title="The roof")],
+                    opening_scene=SceneSnapshot(location="Roof", present_character_ids=["lucy"]),
+                    arc=DirectorArc(premise="q", milestones=[Milestone(id="m1", title="Dawn")]),
+                )
+            ],
+            "opening": [NarrationPlan(beat_sheet=sheet(outcome=""))],
+        }
+    )
+    asyncio.run(
+        engine.start_game(game, models(planner, FakeLLM({}, prose=['Lucy looks up. "Hey."'])), card)
+    )
+    assert planner.calls[:2] == ["player integration", "director plan"]
+    assert game.base.greeting == 1 and game.scene.location == "Roof"
+    assert [t.id for t in game.threads] == ["t9"] and game.thread_status == {"t9": "open"}
+    assert game.npc_state["lucy"].stance_toward_player == "wary"
+    step = next(e.step for e in game.transcript if e.step and e.step.name == "prepare")
+    assert step.title == "Prepare opening 2" and step.status == "done"
+    assert "On the roof at dawn, Kael." in step.calls[0].messages[0]["content"]
+    assert "alternate opening 1" in P.opening_user(game) and "On the roof" in P.opening_user(game)
+    cached = ingest.load_opening(tmp_path / "run1", "test-card", 1)
+    assert cached is not None and cached.scene and cached.scene.location == "Roof"
+
+    again = engine.new_game(
+        cached, card.greeting(1), 1
+    )  # a later game reuses it: no extra LLM calls
+    planner = FakeLLM({"opening": [NarrationPlan(beat_sheet=sheet(outcome=""))]})
+    asyncio.run(
+        engine.start_game(
+            again, models(planner, FakeLLM({}, prose=['Lucy looks up. "Hey."'])), card
+        )
+    )
+    assert "player integration" not in planner.calls and planner.calls[0] == "opening plan"
+    ingest.clear_openings(tmp_path / "run1", "test-card")  # re-ingesting the card drops it
+    assert ingest.load_opening(tmp_path / "run1", "test-card", 1) is None
+
+
+def test_a_failed_opening_blocks_play_until_written(game):
+    assert engine.opening_missing(game)
+    planner = FakeLLM({"opening": [NarrationPlan(beat_sheet=sheet(outcome=""))]})
+    asyncio.run(
+        engine.start_game(game, models(planner, FakeLLM({}, prose=['Lucy looks up. "Hey."'])))
+    )
+    assert not engine.opening_missing(game)

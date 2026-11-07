@@ -104,6 +104,14 @@ summary { cursor: pointer; }
 /* --- inspector additions --- */
 .play-bar { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; }
 .play-btn { width: auto; padding: 8px 16px; font-weight: 600; }
+.opening-pick { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.opening-pick select { width: auto; max-width: 32em; }
+.opening-preview { margin: 0 0 12px; }
+.opening-preview p { margin: 6px 0; }
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; background: var(--muted); }
+.status-dot.ok { background: var(--ok); }
+.status-dot.auth_error, .status-dot.unreachable, .status-dot.error { background: var(--err); }
+.model-status { white-space: nowrap; }
 .game-list { list-style: none; padding: 0; margin: 0; font-size: 13px; }
 .game-list li { padding: 3px 0; }
 a { color: var(--accent); }

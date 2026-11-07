@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from agentic_tavern.cards import load_cards
-from agentic_tavern.config import DATA_DIR, load_models
-from agentic_tavern.ingest import load_run
+from agentic_tavern.cards import NormalizedCard, load_cards
+from agentic_tavern.config import DATA_DIR, load_models, models_fingerprint
+from agentic_tavern.ingest import load_opening, load_run, run_dir_of
 from agentic_tavern.llm import Models
 
 from . import engine, store
@@ -22,16 +22,26 @@ router = APIRouter(prefix="/api/games")
 _games: dict[str, GameState] = {}
 _tasks: set[asyncio.Task] = set()
 _models: Models | None = None
+_models_source: tuple | None = None  # models_fingerprint() of the config _models was built from
 
 
-def _client() -> Models:
-    global _models  # noqa: PLW0603 - lazily built process-wide client
-    if _models is None:
+def models_client() -> Models:
+    """The process-wide model clients, rebuilt whenever models.toml, llm-access*.txt or the env vars change (so
+    fixed credentials apply without a restart)."""
+    global _models, _models_source  # noqa: PLW0603 - lazily built process-wide client
+    source = models_fingerprint()
+    if _models is None or (_models_source is not None and source != _models_source):
         try:
             _models = Models.from_configs(load_models())
         except RuntimeError as exc:
             raise HTTPException(500, str(exc)) from exc
+        _models_source = source
     return _models
+
+
+def _card(card_id: str) -> NormalizedCard | None:
+    cards, _ = load_cards(DATA_DIR)
+    return next((c for c in cards if c.card_id == card_id), None)
 
 
 def _get(game_id: str) -> GameState:
@@ -78,6 +88,7 @@ def _spawn(
 class NewGame(BaseModel):
     run_id: str
     card_id: str
+    greeting: int = 0  # the card's opening: 0 = first message, n = alternate greeting n
 
 
 class TurnRequest(BaseModel):
@@ -139,14 +150,41 @@ async def create_game(req: NewGame) -> dict[str, object]:
         raise HTTPException(404, "card not in run")
     if base.error or not base.arc or not base.characters:
         raise HTTPException(400, "this card's ingestion is incomplete")
-    cards, _ = load_cards(DATA_DIR)
-    first_mes = next((c.first_mes for c in cards if c.card_id == req.card_id), "")
-    llm = _client()
-    game = engine.new_game(base, first_mes)
+    card = _card(req.card_id)
+    if req.greeting and card is None:
+        raise HTTPException(404, "the card file is gone; only its first opening can be played")
+    try:
+        opening = card.greeting(req.greeting) if card else ""
+    except IndexError as exc:
+        raise HTTPException(400, f"the card has no opening {req.greeting}") from exc
+    llm = models_client()
+    if req.greeting:  # prepared by an earlier game? otherwise start_game prepares it
+        base = load_opening(run_dir_of(req.run_id), req.card_id, req.greeting) or base
+    game = engine.new_game(base, opening, req.greeting)
     _games[game.game_id] = game
     store.save(game)
-    _spawn(game, engine.start_game(game, llm))
+    _spawn(game, engine.start_game(game, llm, card))
     return {"game_id": game.game_id}
+
+
+@router.post("/{game_id}/retry-start", status_code=202, response_model=None)
+async def retry_start(game_id: str) -> dict[str, object]:
+    """Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over cleanly."""
+    game = _get(game_id)
+    if game.busy:
+        raise HTTPException(409, "a turn is running")
+    if not engine.opening_missing(game):
+        raise HTTPException(409, "the opening has already been written")
+    models = models_client()
+    base = game.base
+    if base.greeting != game.greeting:
+        base = load_opening(run_dir_of(game.run_id), game.card_id, game.greeting) or base
+    fresh = engine.new_game(base, game.card_first_mes, game.greeting)
+    fresh.created_at, fresh.title = game.created_at, game.title
+    fresh = _replace(game_id, game, fresh)
+    store.save(fresh)
+    _spawn(fresh, engine.start_game(fresh, models, _card(game.card_id)))
+    return {"accepted": True}
 
 
 @router.get("", response_model=None)
@@ -157,7 +195,7 @@ async def list_games() -> list[dict[str, object]]:
 @router.get("/{game_id}", response_model=None)
 async def get_game(game_id: str, since: int = 0, epoch: int = -1) -> dict[str, object]:
     game = _get(game_id)
-    models = _client()
+    models = models_client()
     await models.detect_context()  # asks the servers once per process, then cached
     full = since == 0 or epoch != game.epoch
     entries = game.transcript if full else [e for e in game.transcript if e.seq > since]
@@ -198,10 +236,12 @@ async def take_turn(game_id: str, req: TurnRequest) -> dict[str, object]:
             if game.arc_state == "awaiting_choice"
             else "the story has ended",
         )
+    if engine.opening_missing(game):
+        raise HTTPException(409, "the opening has not been written yet — retry it first")
     text = req.text.strip()
     if not text:
         raise HTTPException(400, "empty input")
-    models = _client()
+    models = models_client()
     _begin(game, LastAction(kind="turn", text=text))
     _spawn(game, engine.run_turn(game, text, models))
     return {"accepted": True, "turn": game.turn + 1}
@@ -216,7 +256,7 @@ async def chapter_choice(game_id: str, req: ChapterRequest) -> dict[str, object]
         raise HTTPException(409, "the chapter has not ended")
     if req.choice not in ("end", "continue"):
         raise HTTPException(400, "choice must be 'end' or 'continue'")
-    models = _client()
+    models = models_client()
     _begin(game, LastAction(kind="chapter", choice=req.choice))
     _spawn(game, _replay(game, models))
     return {"accepted": True}
@@ -261,7 +301,7 @@ async def reroll(game_id: str) -> dict[str, object]:
     previous = store.load_snapshot(game) if game.last_action and game.turn >= 1 else None
     if previous is None:
         raise HTTPException(400, "nothing to reroll")
-    models = _client()
+    models = models_client()
     count = store.variant_count(game)
     if count == 0:
         game.swipe_index = 0

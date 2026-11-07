@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from . import players
 from .cards import NormalizedCard, load_cards
 from .config import DATA_DIR, load_llm_config
+from .game import routes as game_routes
 from .game.routes import router as game_router
 from .ingest import (
     ingest_all,
@@ -96,11 +97,19 @@ def list_cards() -> JSONDict:
                 "tags": c.tags,
                 "total_chars": c.total_chars(),
                 "avatar": c.source_file.lower().endswith(".png"),
+                "greetings": len(c.greetings),
             }
             for c in cards
         ],
         "errors": errors,
     }
+
+
+@app.get("/api/models/status")
+async def models_status(refresh: bool = False) -> JSONDict:  # noqa: FBT001, FBT002 - a query flag
+    """Are the planner and writer endpoints online and accepting our credentials? (cached for a few seconds)"""
+    models = game_routes.models_client()  # looked up at call time: tests replace it
+    return {"roles": await models.status(refresh=refresh), "models": models.describe()}
 
 
 @app.get("/api/cards/{card_id}")

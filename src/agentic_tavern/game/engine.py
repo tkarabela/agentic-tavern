@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, TypedDict
 
-from agentic_tavern import nlp
+from agentic_tavern import ingest, nlp
 from agentic_tavern.config import nlp_settings
 from agentic_tavern.llm import LLMError, Models
 from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState, Thread
@@ -52,7 +52,9 @@ from .writer import agency_violations
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
 
-VERSION = "0.3.1"
+    from agentic_tavern.cards import NormalizedCard
+
+VERSION = "0.3.3"
 MAX_ACTORS = 2
 SCHEDULE_THRESHOLD = 2.0
 DIRECTOR_PERIOD = 6
@@ -103,6 +105,7 @@ CONTINUITY_CHECK = os.environ.get("TAVERN_CONTINUITY_CHECK", "1").lower() not in
 
 STEP_TITLES = {
     "seed": "Seed ledger",
+    "prepare": "Prepare opening",
     "opening": "Opening plan",
     "interpreter": "Interpreter",
     "director": "Director",
@@ -228,8 +231,12 @@ def _resolve(game: GameState, ids: list[str], *, allow_player: bool = True) -> l
 # --- game creation / opening -------------------------------------------------------------
 
 
-def new_game(base: SessionState, card_first_mes: str = "") -> GameState:
-    """Build the initial game state from an ingested session (deterministic, no LLM)."""
+def new_game(base: SessionState, card_first_mes: str = "", greeting: int = 0) -> GameState:
+    """Build the initial game state from an ingested session (deterministic, no LLM).
+
+    ``greeting``: the card opening to play (0 = its first message); ``card_first_mes`` is that opening's text. For an
+    alternate opening ``base`` may still be the first message's ingestion: ``start_game`` then prepares the opening.
+    """
     game_id = store.new_game_id()
     game = GameState(
         game_id=game_id,
@@ -242,22 +249,33 @@ def new_game(base: SessionState, card_first_mes: str = "") -> GameState:
         player=base.player,
         base=base,
         card_first_mes=card_first_mes,
+        greeting=greeting,
         version=VERSION,
-        scene=base.scene.model_copy(deep=True) if base.scene else SceneSnapshot(),
-        arc=base.arc.model_copy(deep=True) if base.arc else DirectorArc(),
-        threads=[t.model_copy(deep=True) for t in base.threads],
-        thread_status={t.id: "open" for t in base.threads},
-        milestone_status={m.id: "pending" for m in (base.arc.milestones if base.arc else [])},
     )
+    apply_base(game, base)
+    return game
+
+
+def apply_base(game: GameState, base: SessionState) -> None:
+    """(Re)set everything the ingestion decided: scene, arc, threads, NPC state and the seed ledger."""
+    game.base = base
+    game.scene = base.scene.model_copy(deep=True) if base.scene else SceneSnapshot()
+    game.arc = base.arc.model_copy(deep=True) if base.arc else DirectorArc()
+    game.threads = [t.model_copy(deep=True) for t in base.threads]
+    game.thread_status = {t.id: "open" for t in base.threads}
+    game.milestone_status = {m.id: "pending" for m in (base.arc.milestones if base.arc else [])}
     game.scene.present_character_ids = _resolve(game, game.scene.present_character_ids)
     if PLAYER_ID not in game.scene.present_character_ids:
         game.scene.present_character_ids.append(PLAYER_ID)
-    for c in base.characters:
-        game.npc_state[c.id] = NPCRuntime(
+    game.npc_state = {
+        c.id: NPCRuntime(
             current_intent=c.goals.immediate[0] if c.goals.immediate else "",
             stance_toward_player=c.stance_toward_player,
         )
+        for c in base.characters
+    }
     game.knowledge = {cid: [] for cid in [*(c.id for c in base.characters), PLAYER_ID]}
+    game.ledger = []
     for i, e in enumerate(base.events, 1):
         rec = EventRecord(
             id=e.id or f"e{i}",
@@ -273,7 +291,31 @@ def new_game(base: SessionState, card_first_mes: str = "") -> GameState:
         game.ledger.append(rec)
         for cid in {*rec.witness_ids, *rec.actor_ids}:
             game.knowledge.setdefault(cid, []).append(rec.id)
-    return game
+
+
+def opening_missing(game: GameState) -> bool:
+    """True while the story has no opening yet (it failed, or has not finished): only a retry makes sense then."""
+    return (
+        game.turn == 0
+        and game.chapter == 1
+        and not any(
+            e.kind in ("prose", "narration") and e.text and not e.streaming for e in game.transcript
+        )
+    )
+
+
+async def _prepare_opening(game: GameState, models: Models, card: NormalizedCard) -> None:
+    """Run the player and director ingestion stages for the game's alternate opening, cache it in the run."""
+    async with _step(game, "prepare", title=f"Prepare opening {game.greeting + 1}") as st:
+        state = await ingest.prepare_opening(
+            game.base, card, models.planner, game.greeting, trace=st.calls
+        )
+        ingest.save_opening(ingest.run_dir_of(game.run_id), state)
+        apply_base(game, state)
+        st.summary = (
+            f"{len(state.threads)} threads · {len(state.arc.milestones) if state.arc else 0} milestones · "
+            f"opens at {state.scene.location if state.scene else '?'}"
+        )
 
 
 async def _plan_narration(
@@ -300,7 +342,7 @@ async def _plan_narration(
                     dict.fromkeys(o.strip() for o in plan.scene_objects if o.strip())
                 )
             for item in plan.player_carries:
-                _carry(game, item)
+                _carry(game, item, assumed=item.assumed)
         st.summary = (
             f"{len(plan.beat_sheet.moments)} moments · ends on: {plan.beat_sheet.closing_hook}"
         )
@@ -308,7 +350,13 @@ async def _plan_narration(
     return plan
 
 
-async def start_game(game: GameState, models: Models) -> None:
+async def start_game(game: GameState, models: Models, card: NormalizedCard | None = None) -> None:
+    """Write the story's opening. ``card``: needed only when an alternate opening still has to be prepared."""
+    if game.base.greeting != game.greeting:
+        if card is None:
+            msg = f"opening {game.greeting} is not prepared and the card is not available"
+            raise ValueError(msg)
+        await _prepare_opening(game, models, card)
     async with _step(game, "seed") as st:
         st.summary = f"{len(game.ledger)} seed events; " + ", ".join(
             f"{P.name_of(game, cid)} knows {len(ev)}" for cid, ev in game.knowledge.items()
@@ -1099,19 +1147,23 @@ def _find_item(items: list[CarriedItem], name: str) -> CarriedItem | None:
     return best if best and _same_item(best.name, name) >= ITEM_OVERLAP else None
 
 
-def _carry(game: GameState, item: CarriedItem) -> str:
-    """Add ``item`` to the inventory, replacing the same item in an older wording or state; returns a change note."""
-    item = CarriedItem(name=item.name.strip(), concealed=item.concealed)
+def _carry(game: GameState, item: CarriedItem, *, assumed: bool = False) -> str:
+    """Add ``item`` to the inventory, replacing the same item in an older wording or state (an assumed item the
+    player now has becomes confirmed); returns a change note. ``assumed``: the opening only implied it."""
+    item = CarriedItem(name=item.name.strip(), concealed=item.concealed, assumed=assumed)
     if not item.name:
         return ""
+    marks = (" (hidden)" if item.concealed else "") + (" (assumed)" if assumed else "")
     old = _find_item(game.inventory, item.name)
     if old is None:
         game.inventory.append(item)
-        return f"+ carried: {item.name}" + (" (hidden)" if item.concealed else "")
+        return f"+ carried: {item.name}{marks}"
     if old == item:
         return ""
     game.inventory[game.inventory.index(old)] = item
-    return f"~ carried: {old.name} → {item.name}" + (" (hidden)" if item.concealed else "")
+    if old.assumed and not assumed and old.name == item.name:
+        return f"✓ carried: {item.name} (confirmed)"
+    return f"~ carried: {old.name} → {item.name}{marks}"
 
 
 def _unrecorded_speech(

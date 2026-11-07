@@ -8,7 +8,14 @@ import types
 import typing
 from typing import Any, Literal, cast, get_args, get_origin
 
-from openai import AsyncOpenAI
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    AsyncOpenAI,
+    AuthenticationError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from pydantic import BaseModel, ValidationError
 
 from .context import (
@@ -31,6 +38,9 @@ if typing.TYPE_CHECKING:
 
 MAX_TOKENS = 16000
 TIMEOUT_S = 240
+STATUS_TIMEOUT_S = 5.0  # the online check (GET /models)
+STATUS_TTL_S = 30.0  # how long an online check's result is reused
+LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
 
 
 def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
@@ -89,6 +99,19 @@ def _lookup(model: BaseModel, path: str) -> object:
 
 class LLMError(RuntimeError):
     pass
+
+
+class LLMConfigError(LLMError):
+    """The endpoint refused the request in a way retrying cannot fix (bad credentials, unknown model or URL)."""
+
+
+# Status errors that mean the configuration is wrong: retrying only burns time (0.3.2 feedback).
+_CONFIG_ERRORS = (AuthenticationError, PermissionDeniedError, NotFoundError)
+_CONFIG_PROBLEM = {
+    401: "authentication failed",
+    403: "access denied",
+    404: "model or URL not found",
+}
 
 
 JSON_NUDGE = "Use exactly the field names from the structure above and fill every field. Respond with the JSON object now."
@@ -167,6 +190,48 @@ class LLMClient:
             estimate=estimate_tokens(messages),
             context=self.context.tokens if self.context else None,
         )
+
+    def config_error(self, exc: APIStatusError) -> LLMConfigError:
+        """A readable error naming the role, endpoint and config source that refused the request."""
+        cfg = self.config
+        problem = _CONFIG_PROBLEM.get(exc.status_code, "request refused")
+        return LLMConfigError(
+            f"{cfg.role} ({cfg.model} @ {cfg.base_url}, from {cfg.source or 'config'}): {problem} "
+            f"({exc.status_code}) — check the {cfg.role} settings; {type(exc).__name__}: {exc}"[
+                :1000
+            ]
+        )
+
+    async def check_status(self) -> dict[str, str]:
+        """Is the endpoint online and does it accept our key? One cheap GET /models, no retries.
+
+        status: ok | auth_error | unreachable | error.
+        """
+        client = self._client.with_options(timeout=STATUS_TIMEOUT_S, max_retries=0)
+        try:
+            page = await client.models.list()
+        except (AuthenticationError, PermissionDeniedError) as exc:
+            return {"status": "auth_error", "message": self.config_error(exc).args[0]}
+        except NotFoundError:
+            return {"status": "ok", "message": "reachable (the server lists no models)"}
+        except APIConnectionError as exc:  # includes timeouts
+            return {
+                "status": "unreachable",
+                "message": f"{self.config.base_url}: {type(exc).__name__}: {exc}",
+            }
+        except Exception as exc:  # noqa: BLE001 - any other failure is reported, not raised
+            return {"status": "error", "message": f"{type(exc).__name__}: {exc}"[:500]}
+        ids = {m.id for m in page.data}
+        if ids and self.config.model not in ids:
+            listed = ", ".join(sorted(ids)[:LISTED_MODELS]) + (
+                " …" if len(ids) > LISTED_MODELS else ""
+            )
+            return {
+                "status": "ok",
+                "message": f"online; the server lists {listed}, not '{self.config.model}' "
+                "(fine for a server that runs a single model)",
+            }
+        return {"status": "ok", "message": "online"}
 
     def describe(self) -> dict:
         ctx = self.context
@@ -251,11 +316,13 @@ class LLMClient:
                         if on_delta:
                             on_delta(text)
                     finish = chunk.choices[0].finish_reason or finish
-            except Exception as exc:  # noqa: BLE001 - network / API errors: recorded on the call and retried
+            except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
                 call.latency_s = round(time.perf_counter() - started, 2)
                 call.raw_response = text
                 call.error = _error_text(exc)
                 last_error = call.error
+                if isinstance(exc, _CONFIG_ERRORS):
+                    raise self.config_error(exc) from exc
                 continue
             call.latency_s = round(time.perf_counter() - started, 2)
             call.raw_response = text
@@ -327,10 +394,12 @@ class LLMClient:
                     response_format={"type": "json_object"},
                     **params,
                 )
-            except Exception as exc:  # noqa: BLE001 - network / API errors: recorded on the call and retried
+            except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
                 call.latency_s = round(time.perf_counter() - started, 2)
                 call.error = _error_text(exc)
                 last_error = call.error
+                if isinstance(exc, _CONFIG_ERRORS):
+                    raise self.config_error(exc) from exc
                 continue
             call.latency_s = round(time.perf_counter() - started, 2)
             choice = response.choices[0]
@@ -391,6 +460,9 @@ class Models:
     def __init__(self, planner: LLMClient, writer: LLMClient | None = None) -> None:
         self.planner = planner
         self.writer = writer or planner
+        self._status: dict[str, dict[str, str]] = {}
+        self._status_at = 0.0
+        self._status_lock = asyncio.Lock()
 
     @classmethod
     def from_configs(cls, configs: dict[str, LLMConfig]) -> Models:
@@ -402,6 +474,21 @@ class Models:
     def single_model(self) -> bool:
         a, b = self.planner.config, self.writer.config
         return (a.base_url, a.model) == (b.base_url, b.model)
+
+    async def status(self, *, refresh: bool = False) -> dict[str, dict[str, str]]:
+        """Online status per role (see ``LLMClient.check_status``), reused for ``STATUS_TTL_S`` seconds."""
+        async with self._status_lock:
+            if refresh or not self._status or time.monotonic() - self._status_at > STATUS_TTL_S:
+                a, b = self.planner.config, self.writer.config
+                if (a.base_url, a.api_key, a.model) == (b.base_url, b.api_key, b.model):
+                    planner = writer = await self.planner.check_status()
+                else:
+                    planner, writer = await asyncio.gather(
+                        self.planner.check_status(), self.writer.check_status()
+                    )
+                self._status = {"planner": planner, "writer": writer}
+                self._status_at = time.monotonic()
+            return self._status
 
     async def detect_context(self) -> None:
         await asyncio.gather(self.planner.detect_context(), self.writer.detect_context())

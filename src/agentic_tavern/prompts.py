@@ -112,7 +112,13 @@ equivalents and note it in friction_points.
 contradicts the player profile; explain any reconciliation in friction_points.
 - NPC beliefs must be epistemically plausible: a stranger knows only what they can observe.
 - Never decide the player's actions, feelings, or choices. Hooks are situations and opportunities, not decisions.
+- Never invent the player's possessions, injuries or past beyond the player profile and what the card states \
+about {{user}}; only the player establishes those.
 - Produce exactly one npc_views entry per listed character, using their ids."""
+
+
+def _opening_label(greeting: int) -> str:
+    return f"ALTERNATE OPENING {greeting}" if greeting else "FIRST MESSAGE"
 
 
 def player_profile_text(player: PlayerProfile) -> str:
@@ -125,6 +131,7 @@ def player_user(
     analysis: CardAnalysis,
     characters: list[CharacterRecord],
     player: PlayerProfile,
+    greeting: int = 0,
 ) -> str:
     chars = "\n".join(
         f"- id={c.id} | {c.name} ({c.role}): {c.summary} Goals now: {'; '.join(c.goals.immediate)}"
@@ -133,7 +140,8 @@ def player_user(
     return (
         f"PLAYER PROFILE ({{{{user}}}} in the card refers to this person):\n{player_profile_text(player)}\n\n"
         f"CARD ANALYSIS:\n{_dump(analysis)}\n\nCHARACTERS:\n{chars}\n\n"
-        f"CARD FIRST MESSAGE (opening situation):\n{render_macros(card.first_mes, card.name, player.name)}"
+        f"CARD {_opening_label(greeting)} (opening situation):\n"
+        f"{render_macros(card.greeting(greeting), card.name, player.name)}"
     )
 
 
@@ -150,7 +158,9 @@ conditions, and must never require a specific player decision.
 and how to foreshadow it), carry a cost, leave an observable consequence, and offer the player a meaningful choice. \
 Reject pure novelty.
 - Drive the story from the NPCs' own goals, secrets and fears.
-- The opening scene should follow the card's first message, adapted to the player integration.
+- The opening scene should follow the card's opening (given last), adapted to the player integration. An \
+alternate opening may start somewhere other than the card analysis and canon facts describe: for the opening scene \
+and the seed events, it takes precedence.
 - Seed events record what already happened (backstory) and what starts the story (opening), with witnesses \
 (who knows it first-hand).
 - Use character ids exactly as given; use '{PLAYER_ID}' for the player. Thread ids like t1, milestones m1, surprises s1, events e1.
@@ -163,6 +173,7 @@ def director_user(
     characters: list[CharacterRecord],
     integration: PlayerIntegration,
     player: PlayerProfile,
+    greeting: int = 0,
 ) -> str:
     char_view = [
         c.model_dump(
@@ -190,5 +201,6 @@ def director_user(
         + "\n".join(f"- {f}" for f in analysis.canon_facts)
         + f"\n\nCONTENT NOTES: {'; '.join(analysis.content_notes) or '(none)'}\n\n"
         f"CHARACTERS:\n{json.dumps(char_view, ensure_ascii=False, indent=1)}\n\n"
-        f"CARD OPENING (first message):\n{render_macros(card.first_mes, card.name, player.name)}"
+        f"CARD OPENING ({_opening_label(greeting).lower()}):\n"
+        f"{render_macros(card.greeting(greeting), card.name, player.name)}"
     )

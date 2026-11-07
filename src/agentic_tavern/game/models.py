@@ -27,6 +27,11 @@ class CarriedItem(BaseModel):
         "true if it is hidden on the player (tucked in a boot, under a coat) so others cannot see it",
         default=False,
     )
+    assumed: bool = _f(
+        "Openings only: true if the player never said they carry it (the card or the scene merely implies it); "
+        "only the player can confirm or deny an assumed item",
+        default=False,
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -61,6 +66,14 @@ class PlayerAction(BaseModel):
     target_ids: list[str] = _f("ids of characters the player's actions are aimed at", [])
     proposed_events: list[ProposedEvent] = _f(
         "World changes the player attempts, each judged for feasibility", []
+    )
+    bluffs: list[str] = _f(
+        "Claims the player makes in their spoken words about their own character (what they carry, who they are, "
+        "their past) that contradict what the player has established: the player profile, what they stated or did "
+        "earlier, or what this input establishes outside their spoken words (an action, a hidden action, a thought, "
+        "an OOC note). What the narrator or NPCs said about the player, and unconfirmed items, establish nothing. "
+        "Each as 'claims ... — the truth: ...'. Empty if none.",
+        [],
     )
     materiality: Literal["minor", "material", "scene_change"] = _f(
         "minor = small talk / small gesture; material = changes relationships, plans, resources or a thread; scene_change = leaves, travels or skips time",
@@ -298,7 +311,10 @@ class NarrationPlan(BaseModel):
         "Openings only: the notable things in this place now, with their state (not what the player carries)",
         [],
     )
-    player_carries: list[CarriedItem] = _f("Openings only: what the player has on them", [])
+    player_carries: list[CarriedItem] = _f(
+        "Openings only: what the player has on them (assumed = true for what only the card or scene implies)",
+        [],
+    )
 
 
 class ChapterPlan(BaseModel):
@@ -408,7 +424,8 @@ class GameState(BaseModel):
     run_id: str
     player: PlayerProfile
     base: SessionState
-    card_first_mes: str = ""
+    card_first_mes: str = ""  # the chosen opening's text (the writer's flavour sample)
+    greeting: int = 0  # 0.3.3: the card's opening (0 = first_mes, n = alternate_greetings[n - 1])
     epoch: int = 0  # bumped on undo so clients know to reload
     turn: int = 0
     seq: int = 0
