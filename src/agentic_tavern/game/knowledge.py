@@ -117,6 +117,26 @@ def known(game: GameState, cid: str) -> tuple[list[EventRecord], set[str], list[
     return events, always, [e for e in events if e.id not in always]
 
 
+MIN_NAME_PART = 3  # shorter parts of a name ("Jo", initials) do not count as naming someone
+# honorifics never identify a person on their own ("Mrs." in "Mrs. Pell")
+_TITLES = {"mr", "mrs", "ms", "miss", "dr", "sir", "lady", "lord", "madam", "master", "the"}
+
+
+def mentioning(game: GameState, cid: str, name: str) -> list[EventRecord]:
+    """The ledger events that name ``name`` (in full or by a part of it) but that ``cid`` does not know: what the
+    story says about them behind their back (0.4.1: a person made an actor must fit it)."""
+    knows = set(game.knowledge.get(cid, []))
+    parts = [
+        p
+        for p in re.findall(r"[\w'-]+", name)
+        if len(p) >= MIN_NAME_PART and p.lower() not in _TITLES
+    ] or [name]
+    pattern = re.compile(
+        "|".join(rf"(?<!\w){re.escape(p)}(?!\w)" for p in [name, *parts]), re.IGNORECASE
+    )
+    return [e for e in game.ledger if e.id not in knows and pattern.search(e.description)]
+
+
 def _recent_window(rest: list[EventRecord], recent: int, chunk: int) -> int:
     """How many of ``rest`` (oldest first) fall out of a recent window of ``recent`` events dropped ``chunk`` at a
     time: the list only grows at its end between drops, so a server's prefix cache keeps matching."""

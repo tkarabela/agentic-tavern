@@ -172,12 +172,17 @@ class ValidateStep(BaseModel):
 
 
 class PromoteStep(BaseModel):
-    """0.4.1: a person introduced in play who kept appearing, made an actor (or not, ``error``)."""
+    """0.4.1: a person introduced in play made an actor (or not, ``error``): on their own after enough turns, or at
+    the player's request (``manual``, with an optional canon ``brief``)."""
 
     kind: Literal[StepKind.PROMOTE] = StepKind.PROMOTE
+    manual: bool = False
+    brief: str = ""
     character: CharacterRecord | None = None  # the new record (None if the call failed)
+    backstory: list[str] = []  # the seed events added, as readable lines
     seen_turns: list[int] = []
-    events: list[str] = []  # the ledger events the record was built from
+    events: list[str] = []  # the ledger events they took part in or witnessed
+    mentions: list[str] = []  # the ledger events that name them without their knowing
     error: str = ""
 
 

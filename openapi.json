@@ -3054,6 +3054,17 @@
         "title": "LoreEntry",
         "type": "object"
       },
+      "MakeActorRequest": {
+        "properties": {
+          "brief": {
+            "default": "",
+            "title": "Brief",
+            "type": "string"
+          }
+        },
+        "title": "MakeActorRequest",
+        "type": "object"
+      },
       "Materiality": {
         "enum": [
           "minor",
@@ -3787,8 +3798,21 @@
         "type": "string"
       },
       "PromoteStep": {
-        "description": "0.4.1: a person introduced in play who kept appearing, made an actor (or not, ``error``).",
+        "description": "0.4.1: a person introduced in play made an actor (or not, ``error``): on their own after enough turns, or at\nthe player's request (``manual``, with an optional canon ``brief``).",
         "properties": {
+          "backstory": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Backstory",
+            "type": "array"
+          },
+          "brief": {
+            "default": "",
+            "title": "Brief",
+            "type": "string"
+          },
           "character": {
             "anyOf": [
               {
@@ -3818,6 +3842,19 @@
             "title": "Kind",
             "type": "string"
           },
+          "manual": {
+            "default": false,
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "mentions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Mentions",
+            "type": "array"
+          },
           "seen_turns": {
             "default": [],
             "items": {
@@ -3829,9 +3866,13 @@
         },
         "required": [
           "kind",
+          "manual",
+          "brief",
           "character",
+          "backstory",
           "seen_turns",
           "events",
+          "mentions",
           "error"
         ],
         "title": "PromoteStep",
@@ -5633,6 +5674,105 @@
           }
         },
         "summary": "Chapter Choice"
+      }
+    },
+    "/api/games/{game_id}/characters/{character_id}/make-actor": {
+      "post": {
+        "description": "Give a person introduced in play an actor of their own, built like a card character's (record, view of the\nplayer, backstory events); the brief is canon. Runs in the background, recorded as a step.",
+        "operationId": "make_actor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "character_id",
+            "required": true,
+            "schema": {
+              "title": "Character Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeActorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Make Actor"
       }
     },
     "/api/games/{game_id}/entries/{entry_id}/calls": {

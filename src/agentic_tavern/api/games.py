@@ -34,6 +34,7 @@ from .schemas import (
     GameCreated,
     GameSummary,
     GameView,
+    MakeActorRequest,
     NewGame,
     RerollAccepted,
     SwipeRequest,
@@ -197,6 +198,16 @@ async def take_turn(game_id: str, req: TurnRequest, games: GamesDep) -> TurnAcce
 @router.post("/{game_id}/chapter", status_code=202)
 async def chapter_choice(game_id: str, req: ChapterRequest, games: GamesDep) -> Accepted:
     games.choose_chapter(game_id, req.choice)
+    return Accepted()
+
+
+@router.post("/{game_id}/characters/{character_id}/make-actor", status_code=202)
+async def make_actor(
+    game_id: str, character_id: str, req: MakeActorRequest, games: GamesDep
+) -> Accepted:
+    """Give a person introduced in play an actor of their own, built like a card character's (record, view of the
+    player, backstory events); the brief is canon. Runs in the background, recorded as a step."""
+    games.make_actor(game_id, character_id, req.brief)
     return Accepted()
 
 

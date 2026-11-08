@@ -144,6 +144,10 @@ class SwipeRequest(BaseModel):
     index: int
 
 
+class MakeActorRequest(BaseModel):
+    brief: str = ""  # the player's description of the person: canon (traits, past, ties); empty: from the story
+
+
 class ForkRequest(BaseModel):
     turn: int | None = None  # fork the state right after this turn (default: now)
 

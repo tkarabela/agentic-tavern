@@ -13,6 +13,7 @@ Prompt layout is cache-friendly (design doc §12), so a local planner server can
 """
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 from agentic_tavern.cards import render_macros
@@ -521,32 +522,73 @@ def actor_system(game: GameState, cid: str) -> str:
 # the most recent events a newcomer took part in or witnessed, shown to the promotion call
 PROMOTE_EVENTS = 60
 
-PROMOTE_SYSTEM = """You turn a person who came into this story during play (not one of the card's characters) into \
-a full character record, so they can act on their own from now on.
+PROMOTE_SYSTEM = f"""You are the Casting agent of an interactive-fiction engine. A person who came into this story \
+during play (not one of the card's characters) now gets an actor of their own. You build what the engine builds for \
+a card's characters when it reads the card: their PRIVATE character record, how they see the player, and the \
+backstory events behind them — so an actor model can portray them faithfully from now on.
 
-- Build the record from what the story has shown of them: the events below and who they are said to be. Keep \
-everything they said and did, and every fact about them, exactly as established.
-- Fill the gaps modestly and plausibly for the world and their role: manner, voice, goals, fears. Invent nothing \
-that contradicts the events, no grand backstory, and no secret that would rewrite what has happened.
-- knowledge: only what they could know from these events or their role (provenance 'inferred' unless an event \
-states it). Use the names exactly as the events give them.
-- voice.sample_lines: 2-3 short lines in their voice, ideally what they actually said, in the story's language.
-- Never decide anything about the player's feelings, past or choices."""
+Sources, in order of authority:
+1. THE PLAYER'S BRIEF, if there is one, is canon: the player has authority over the people they bring into the \
+story. Everything it states is true and must be in the record (traits, past, relationships, secrets, wants), even \
+where you would have chosen otherwise. Build the rest around it.
+2. The story so far. What the events state as fact stands: never contradict it. What a character says about this \
+person (a judgement, a rumour, a guess) is that character's view, not necessarily the truth — though it should stay \
+understandable why they see them that way.
+3. The world, their role, and the characters they are tied to: fill every remaining gap plausibly.
+
+Rules:
+- Only describe this person. Other characters appear in relationships and in backstory events.
+- Knowledge is epistemic: list what THIS person knows; put important blind spots in knowledge_limits. Mark facts \
+from the brief or the events as provenance 'card', your extrapolations as 'inferred'. They know nothing of the events \
+listed under WHAT THE STORY SAYS ABOUT THEM unless they were there or would plausibly have heard.
+- backstory_events: what happened before the story that shapes them now — above all their shared history with \
+characters already in the story — each with who knows about it first-hand. It must fit those characters' records \
+(RELATED CHARACTERS): add to their past, never change what their records state. Do not repeat what the story \
+already records.
+- The player: stance_toward_player, history_with_player and beliefs_about_player hold only what this person could \
+plausibly know. Never invent the player's past, possessions or relationships, or decide their feelings or choices; \
+a backstory event may involve '{PLAYER_ID}' only if the brief or the story states it.
+- voice.sample_lines: 2-3 short lines in their voice (from the brief or what they actually said, if anything), in \
+the story's language.
+- Use character ids as listed (or names for people in the story); '{PLAYER_ID}' is the player.
+- Respect the player's tone preferences and content boundaries."""
 
 
-def promote_user(game: GameState, cid: str) -> str:
+def _related(game: GameState, cid: str, events: Sequence[EventRecord], texts: Sequence[str]) -> str:
+    """The records of the characters tied to ``cid`` (in the same events, or named in its brief or note)."""
+    chars = characters(game)
+    ids = {i for e in events for i in (*e.actor_ids, *e.witness_ids)}
+    words = set(re.findall(r"[\w'-]+", " ".join(texts).lower()))
+    ids |= {c.id for c in chars.values() if c.name.strip() and c.name.lower().split()[0] in words}
+    return "\n".join(
+        f"- {_json(chars[i].model_dump(include={'id', 'name', 'summary', 'backstory', 'relationships'}))}"
+        for i in chars
+        if i in ids and i != cid
+    )
+
+
+def promote_user(game: GameState, cid: str, brief: str = "") -> str:
     c = characters(game)[cid]
-    events, _, _ = K.known(game, cid)
-    lines = [
-        f"- [{e.id}] (turn {e.turn}, {e.location or 'somewhere'})"
-        + (" [they acted]" if cid in e.actor_ids else "")
-        + f" {e.description}"
-        for e in events[-PROMOTE_EVENTS:]
-    ]
+    known, _, _ = K.known(game, cid)
+    about = K.mentioning(game, cid, c.name)
+
+    def lines(events: Sequence[EventRecord]) -> str:
+        return "\n".join(
+            f"- [{e.id}] (turn {e.turn}, {e.location or 'somewhere'})"
+            + (" [they acted]" if cid in e.actor_ids else "")
+            + f" {e.description}"
+            for e in events[-PROMOTE_EVENTS:]
+        )
+
+    related = _related(game, cid, [*known, *about], [brief, c.summary])
     return (
         f"PERSON: {c.name} (id {cid})\nWHO THEY ARE SAID TO BE: {c.summary or '(not said)'}\n\n"
-        f"EVERYTHING THEY TOOK PART IN OR WITNESSED:\n{chr(10).join(lines) or '(nothing recorded)'}\n\n"
-        f"WHERE THINGS STAND:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}"
+        f"THE PLAYER'S BRIEF (canon):\n{brief.strip() or '(none: build them from the story)'}\n\n"
+        f"WHAT THE STORY SAYS ABOUT THEM (events they were not part of):\n{lines(about) or '(nothing)'}\n\n"
+        f"WHAT THEY TOOK PART IN OR WITNESSED:\n{lines(known) or '(nothing yet)'}\n\n"
+        f"RELATED CHARACTERS (their records; add to their past, never change it):\n{related or '(none)'}\n\n"
+        f"EARLIER:\n{scene_history(game)}\n\nWHERE THINGS STAND:\n{public_scene(game)}\n\n"
+        f"RECENT TRANSCRIPT:\n{transcript(game)}"
     )
 
 

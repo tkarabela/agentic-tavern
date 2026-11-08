@@ -1,16 +1,21 @@
-"""Promote: a person introduced in play (``GameWorld.extras``) who keeps acting or speaking becomes an actor of their
-own. One planner call builds their character record from the events they took part in; from the next turn the
-scheduler can pick them like a card character. Runs after the turn's prose, so it never delays it, and a failed call
-only leaves them voiced by the adjudicator a while longer."""
+"""Promote: a person introduced in play (``GameWorld.extras``) becomes an actor of their own. It happens on its own
+to someone who keeps acting or speaking (after the turn's prose, so it never delays it), or when the player asks
+for it ("Make actor", ``sessions.make_actor``), optionally with a brief that is canon.
+
+One planner call builds what ingestion builds for a card's characters: the character record, their view of the
+player, and backstory events, which join the ledger as seed events known to everyone the call says knows them (a
+card character remembers the shared past too). From the next turn the scheduler can pick them like a card
+character; a failed call leaves them voiced by the adjudicator."""
 
 import contextlib
 from typing import TYPE_CHECKING
 
 from agentic_tavern.game import prompts as P
-from agentic_tavern.game.enums import StepKind
-from agentic_tavern.game.ids import is_adhoc
-from agentic_tavern.game.knowledge import known
+from agentic_tavern.game.enums import EventSource, StepKind
+from agentic_tavern.game.ids import is_adhoc, resolve
+from agentic_tavern.game.knowledge import known, mentioning
 from agentic_tavern.game.llm_schemas import Promotion
+from agentic_tavern.game.state import EventRecord
 from agentic_tavern.game.steps import PromoteStep
 from agentic_tavern.game.transcript import step
 from agentic_tavern.models import CastRole, CharacterRecord
@@ -24,6 +29,7 @@ if TYPE_CHECKING:
 PROMOTE_AFTER = 3  # turns a newcomer acted or spoke in before they get an actor of their own
 RETRY_AFTER = 5  # turns to wait after a failed promotion
 MAX_PER_TURN = 1  # promotions per turn (each is a planner call)
+MAX_BACKSTORY = 5  # backstory events kept from one promotion
 
 
 def due(game: GameState) -> list[str]:
@@ -40,30 +46,70 @@ def due(game: GameState) -> list[str]:
 
 
 def promoted(game: GameState, cid: str, p: Promotion) -> CharacterRecord:
-    """``cid``'s new record: the promotion's, under the same id and name (their knowledge and ledger carry over)."""
+    """``cid``'s new record: the promotion's, under the same id. The name stays the story's; a fuller form of it
+    from a brief ("Patrick" -> "Patrick Moore") is taken."""
     old = P.characters(game)[cid]
-    data = p.model_dump(exclude={"stance_toward_player", "history_with_player"})
+    name = p.name.strip()
+    if not name.lower().startswith(old.name.lower()):
+        name = old.name
+    data = p.model_dump(exclude={"backstory_events", "name"})
     return CharacterRecord(
-        **data
-        | {
-            "name": old.name,
-            "summary": data["summary"] or old.summary,
-        },
+        **data | {"summary": data["summary"] or old.summary},
+        name=name,
         id=cid,
         source_card_id=old.source_card_id,
         role=CastRole.SECONDARY,
-        stance_toward_player=p.stance_toward_player,
-        history_with_player=p.history_with_player,
     )
 
 
-async def _promote(game: GameState, ctx: TurnContext, cid: str) -> None:
+def add_backstory(game: GameState, cid: str, p: Promotion) -> list[EventRecord]:
+    """The promotion's backstory events, as seed events in the ledger, known to everyone they name as knowing them
+    (always the promoted person). Names that are nobody in the cast are left out."""
+    added = []
+    taken = {e.id for e in game.ledger}
+    for i, pe in enumerate(p.backstory_events[:MAX_BACKSTORY], 1):
+        if not pe.description.strip():
+            continue
+        actors = resolve(game, pe.actor_ids)
+        witnesses = resolve(game, pe.witness_ids)
+        if cid not in actors and cid not in witnesses:
+            witnesses.append(cid)
+        rid = f"{cid}.b{i}"
+        while rid in taken:
+            rid += "'"
+        taken.add(rid)
+        rec = EventRecord(
+            id=rid,
+            turn=0,
+            scene=0,
+            location=pe.where,
+            actor_ids=actors,
+            description=pe.description.strip(),
+            witness_ids=witnesses,
+            public=False,
+            source=EventSource.SEED,
+        )
+        game.ledger.append(rec)
+        for k in {*actors, *witnesses}:
+            game.knowledge.setdefault(k, []).append(rid)
+        added.append(rec)
+    return added
+
+
+async def promote_character(
+    game: GameState, ctx: TurnContext, cid: str, brief: str = "", *, manual: bool = False
+) -> None:
+    """Make ``cid``, a voiced newcomer, an actor. Raises if the call fails (after recording it in the step)."""
     rt = game.npc_state[cid]
     name = P.name_of(game, cid)
-    async with step(game, StepKind.PROMOTE, title=f"Promote · {name}") as st:
+    title = f"{'Make actor' if manual else 'Promote'} · {name}"
+    async with step(game, StepKind.PROMOTE, title=title) as st:
         data = PromoteStep(
+            manual=manual,
+            brief=brief.strip(),
             seen_turns=sorted(set(rt.seen_turns)),
             events=[e.id for e in known(game, cid)[0][-P.PROMOTE_EVENTS :]],
+            mentions=[e.id for e in mentioning(game, cid, name)[-P.PROMOTE_EVENTS :]],
         )
         st.data = data.model_dump()
         try:
@@ -71,7 +117,7 @@ async def _promote(game: GameState, ctx: TurnContext, cid: str) -> None:
                 stage="promote",
                 label=f"promote: {name}",
                 system=P.system(game, P.PROMOTE_SYSTEM),
-                user=P.promote_user(game, cid),
+                user=P.promote_user(game, cid, brief),
                 output=Promotion,
                 trace=st.calls,
                 temperature=0.6,
@@ -84,11 +130,20 @@ async def _promote(game: GameState, ctx: TurnContext, cid: str) -> None:
             raise
         record = promoted(game, cid, p)
         game.extras = [record if c.id == cid else c for c in game.extras]
-        if p.stance_toward_player:
-            rt.stance_toward_player = p.stance_toward_player
+        rt.stance_toward_player = p.stance_toward_player or rt.stance_toward_player
+        if not rt.current_intent and record.goals.immediate:
+            rt.current_intent = record.goals.immediate[0]
+        backstory = add_backstory(game, cid, p)
         data.character = record
+        data.backstory = [
+            f"{e.id} {e.description} — known by {', '.join(P.name_of(game, k) for k in sorted({*e.actor_ids, *e.witness_ids}))}"
+            for e in backstory
+        ]
         st.data = data.model_dump()
-        st.summary = f"{name} is now an actor: {record.summary}"
+        st.summary = f"{record.name} is now an actor: {record.summary}" + (
+            f" · {len(backstory)} backstory event(s)" if backstory else ""
+        )
+    game.touch()
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:  # noqa: ARG001 - the uniform stage signature
@@ -96,4 +151,4 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:  # noqa: A
     for cid in due(game):
         # recorded in the step; the newcomer stays voiced by the adjudicator
         with contextlib.suppress(Exception):
-            await _promote(game, ctx, cid)
+            await promote_character(game, ctx, cid)

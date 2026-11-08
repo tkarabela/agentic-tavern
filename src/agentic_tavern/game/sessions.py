@@ -13,6 +13,8 @@ from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundEr
 
 from .context import TurnContext
 from .enums import ActionKind, ArcState, ChapterChoice, StepStatus
+from .ids import is_adhoc
+from .stages.promote import promote_character
 from .state import GameState, LastAction
 from .story import continue_story, end_story, new_game, opening_missing, start_game
 from .transcript import add_system
@@ -26,6 +28,9 @@ if TYPE_CHECKING:
     from agentic_tavern.models import SessionState
     from agentic_tavern.settings import SettingsSource
     from agentic_tavern.storage import Storage
+
+
+MAX_BRIEF = 4000  # characters in a "Make actor" brief
 
 
 class GameSessions:
@@ -236,6 +241,27 @@ class GameSessions:
         ctx = self._context(game)
         self._begin(game, LastAction(kind=ActionKind.CHAPTER, choice=choice))
         self._spawn(game, self._replay(game, ctx))
+
+    def make_actor(self, game_id: str, character_id: str, brief: str = "") -> None:
+        """Give a person introduced in play an actor of their own now, in the background; ``brief`` (the player's
+        description of them) is canon. Not a turn: no snapshot, so undoing the latest turn also undoes this."""
+        game = self._idle(game_id)
+        c = next((x for x in game.extras if x.id == character_id), None)
+        if c is None:
+            raise NotFoundError("no such person introduced in play")
+        if not is_adhoc(c):
+            raise ConflictError(f"{c.name} is already an actor")
+        if len(brief) > MAX_BRIEF:
+            raise InvalidRequestError(f"the brief is longer than {MAX_BRIEF} characters")
+        ctx = self._context(game)
+
+        async def work() -> None:
+            with suppress(
+                Exception
+            ):  # the step shows the failure; they stay voiced by the adjudicator
+                await promote_character(game, ctx, character_id, brief, manual=True)
+
+        self._spawn(game, work())
 
     def undo(self, game_id: str) -> int:
         """Return to the state before the latest turn; returns the turn now current."""

@@ -10,6 +10,7 @@ from agentic_tavern.models import (
     BaseModel,
     CharacterExtraction,
     DirectorArc,
+    Knowledge,
     Milestone,
     SceneSnapshot,
     Thread,
@@ -64,12 +65,30 @@ class NewPerson(BaseModel):
     note: str = _f("Who they are, in a few words (e.g. 'Evelyn's housekeeper')")
 
 
-class Promotion(CharacterExtraction):
-    """0.4.1: the record a person introduced in play gets when they become an actor."""
+class PastEvent(BaseModel):
+    """Something that happened before the story (or off-page): a seed event for a person made an actor."""
 
-    stance_toward_player: str = _f("Their attitude toward the player now, as the events show it")
+    description: str = _f("What happened, in one or two sentences, with names")
+    where: str = ""
+    actor_ids: list[str] = _f("ids (or names) of who did it", [])
+    witness_ids: list[str] = _f("ids (or names) of everyone who knows about it first-hand", [])
+
+
+class Promotion(CharacterExtraction):
+    """0.4.1: the record a person introduced in play gets when they become an actor, built the way ingestion builds
+    a card character's: the character record, their view of the player, and the backstory events behind them."""
+
+    stance_toward_player: str = _f("Their attitude toward the player now")
     history_with_player: str = _f(
-        "What they and the player have been through together, in one or two sentences"
+        "What they and the player have been through together, in one or two sentences ('strangers' is valid)"
+    )
+    beliefs_about_player: list[Knowledge] = _f(
+        "What they know or believe about the player. Only what they could plausibly know.", []
+    )
+    backstory_events: list[PastEvent] = _f(
+        "1-5 events from their past that matter now, especially shared history with characters in the story, each "
+        "with who knows it first-hand. Not events the story already records.",
+        [],
     )
 
 

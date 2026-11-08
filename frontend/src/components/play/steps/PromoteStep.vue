@@ -9,8 +9,16 @@ defineProps<{ data: StepOf<"promote"> }>();
 
 <template>
   <dl class="kv">
-    <KvRow label="Seen in turns" :text="data.seen_turns.join(', ')" />
-    <KvRow label="Built from" :text="`${String(data.events.length)} events`" />
+    <KvRow v-if="data.manual" label="Asked by" text="the player (Make actor)" />
+    <KvRow v-else label="Seen in turns" :text="data.seen_turns.join(', ')" />
+    <KvRow v-if="data.brief" label="Brief (canon)"
+      ><span class="nl">{{ data.brief }}</span></KvRow
+    >
+    <KvRow
+      label="Built from"
+      :text="`${String(data.events.length)} events they know, ${String(data.mentions.length)} that name them`"
+    />
+    <KvRow v-if="data.backstory.length" label="Backstory"><PlainList :items="data.backstory" /></KvRow>
     <KvRow v-if="data.error" label="Error"
       ><span class="warn">{{ data.error }}</span></KvRow
     >

@@ -7,6 +7,7 @@ from agentic_tavern.game import prompts as P
 from agentic_tavern.game import story
 from agentic_tavern.game.enums import EntryKind
 from agentic_tavern.game.ids import cast, is_adhoc, register, resolve, resolve_one
+from agentic_tavern.game.knowledge import mentioning
 from agentic_tavern.game.llm_schemas import (
     AcceptedEvent,
     Adjudication,
@@ -15,6 +16,7 @@ from agentic_tavern.game.llm_schemas import (
     Moment,
     NarrationPlan,
     NewPerson,
+    PastEvent,
     PlayerAction,
     Promotion,
     SceneUpdate,
@@ -26,7 +28,7 @@ from agentic_tavern.game.stages.validate import validate_turn
 from agentic_tavern.game.state import Entry
 from agentic_tavern.game.steps import step_data
 from agentic_tavern.game.turn import run_turn
-from agentic_tavern.models import CastRole
+from agentic_tavern.models import CastRole, Knowledge
 from tests.fakes import FakeLLM, models, sheet
 
 # --- ids ------------------------------------------------------------------------------------------------------------
@@ -243,6 +245,102 @@ def test_a_newcomer_seen_in_three_turns_is_promoted(game):
     assert st.name == "promote" and st.status == "done"
     assert step_data(st.name, st.data).kind == "promote"
     assert promote.due(game) == []
+
+
+def _patrick(game):
+    """Patrick, mentioned at dinner but never met: what the story says about him is in events he does not know."""
+    game.turn = 2
+    cid = register(game, "Patrick", "a guy from Lucy's class")
+    commit(
+        game,
+        {},
+        Adjudication(
+            accepted_events=[
+                AcceptedEvent(
+                    description="Lucy says Patrick sits two rows back and only talks about his car",
+                    actor_ids=["lucy"],
+                    witness_ids=["lucy", "player"],
+                    public=False,
+                )
+            ]
+        ),
+    )
+    return cid
+
+
+def test_the_promotion_sees_what_the_story_says_about_them_and_the_brief(game):
+    cid = _patrick(game)
+    about = mentioning(game, cid, "Patrick")
+    assert [e.description for e in about] == [
+        "Lucy says Patrick sits two rows back and only talks about his car"
+    ]
+    assert mentioning(game, cid, "Mrs. Pell") == []  # a title alone names nobody
+    user = P.promote_user(game, cid, "Lucy's lab partner last year; they fell out over a project.")
+    said, known_part = user.split("WHAT THE STORY SAYS ABOUT THEM", 1)[1].split(
+        "WHAT THEY TOOK PART IN", 1
+    )
+    assert "two rows back" in said and "two rows back" not in known_part
+    assert "THE PLAYER'S BRIEF (canon):\nLucy's lab partner last year" in user
+    related = user.split("RELATED CHARACTERS", 1)[1].split("EARLIER:", 1)[0]
+    assert (
+        '"id": "lucy"' in related and '"backstory"' in related
+    )  # Lucy: in the event and the brief
+    assert '"id": "kiwi"' not in related
+    assert "is canon" in P.PROMOTE_SYSTEM
+
+
+def test_make_actor_builds_a_record_and_a_shared_past_from_the_brief(game):
+    cid = _patrick(game)
+    ledger_before = len(game.ledger)
+    planner = FakeLLM(
+        {
+            "promote": [
+                Promotion(
+                    name="Patrick Moore",  # a fuller form of the story's name is taken
+                    summary="Lucy's former lab partner, a car-obsessed classmate.",
+                    traits=["earnest", "talkative"],
+                    secrets=["still has Lucy's notes from the project"],
+                    stance_toward_player="curious",
+                    history_with_player="strangers",
+                    beliefs_about_player=[Knowledge(fact="Lucy's friend", provenance="inferred")],
+                    backstory_events=[
+                        PastEvent(
+                            description="Patrick and Lucy were lab partners and fell out over a project",
+                            actor_ids=["Patrick", "Lucy"],
+                            witness_ids=["Lucy Kushinada"],
+                        ),
+                        PastEvent(
+                            description="Patrick rebuilt his first car with his uncle",
+                            actor_ids=["Uncle Bob"],  # nobody in the cast: dropped, Patrick added
+                        ),
+                        PastEvent(description="  "),  # empty: skipped
+                    ],
+                )
+            ]
+        }
+    )
+    brief = "Lucy's lab partner last year; they fell out over a project."
+    asyncio.run(promote.promote_character(game, models(planner), cid, brief, manual=True))
+    c = P.characters(game)[cid]
+    assert c.role == CastRole.SECONDARY and c.name == "Patrick Moore" and c.id == cid
+    assert c.secrets == ["still has Lucy's notes from the project"]
+    assert (
+        c.history_with_player == "strangers" and c.beliefs_about_player[0].fact == "Lucy's friend"
+    )
+    assert resolve_one(game, "Patrick") == cid  # still found by the name the story used
+    shared, car = game.ledger[ledger_before:]
+    assert shared.id == f"{cid}.b1" and shared.source == "seed" and shared.turn == 0
+    assert set(shared.actor_ids) == {cid, "lucy"} and not shared.public
+    assert shared.id in game.knowledge["lucy"] and shared.id in game.knowledge[cid]
+    assert shared.id not in game.knowledge["player"]
+    assert car.actor_ids == [] and car.witness_ids == [cid]
+    # Lucy's actor now remembers the shared past (seed events are always listed)
+    assert "fell out over a project" in P.known_events(game, "lucy")
+    st = game.transcript[-1].step
+    data = step_data(st.name, st.data)
+    assert st.title == "Make actor · Patrick" and data.manual and data.brief == brief
+    assert len(data.backstory) == 2 and data.mentions and "is now an actor" in st.summary
+    assert "THE PLAYER'S BRIEF (canon):\nLucy's lab partner" in st.calls[0].messages[0]["content"]
 
 
 def test_a_failed_promotion_leaves_them_voiced_and_waits(game):

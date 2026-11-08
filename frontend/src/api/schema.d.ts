@@ -107,6 +107,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/characters/{character_id}/make-actor": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make Actor
+     * @description Give a person introduced in play an actor of their own, built like a card character's (record, view of the
+     *     player, backstory events); the brief is canon. Runs in the background, recorded as a step.
+     */
+    post: operations["make_actor"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}/entries/{entry_id}/calls": {
     parameters: {
       query?: never;
@@ -2193,6 +2214,14 @@ export interface components {
        */
       name: string;
     };
+    /** MakeActorRequest */
+    MakeActorRequest: {
+      /**
+       * Brief
+       * @default
+       */
+      brief: string;
+    };
     /**
      * Materiality
      * @enum {string}
@@ -2643,9 +2672,20 @@ export interface components {
     Pressure: "low" | "medium" | "high";
     /**
      * PromoteStep
-     * @description 0.4.1: a person introduced in play who kept appearing, made an actor (or not, ``error``).
+     * @description 0.4.1: a person introduced in play made an actor (or not, ``error``): on their own after enough turns, or at
+     *     the player's request (``manual``, with an optional canon ``brief``).
      */
     PromoteStep: {
+      /**
+       * Backstory
+       * @default []
+       */
+      backstory: string[];
+      /**
+       * Brief
+       * @default
+       */
+      brief: string;
       character: components["schemas"]["CharacterRecord"] | null;
       /**
        * Error
@@ -2662,6 +2702,16 @@ export interface components {
        * @enum {string}
        */
       kind: "promote";
+      /**
+       * Manual
+       * @default false
+       */
+      manual: boolean;
+      /**
+       * Mentions
+       * @default []
+       */
+      mentions: string[];
       /**
        * Seen Turns
        * @default []
@@ -3698,6 +3748,78 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["ChapterRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  make_actor: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+        character_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MakeActorRequest"];
       };
     };
     responses: {

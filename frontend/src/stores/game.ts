@@ -159,6 +159,18 @@ export const useGameStore = defineStore("game", () => {
     act(() => call(client.POST("/api/games/{game_id}/retry-start", { params: path() })), true);
   const swipe = (index: number) =>
     act(() => call(client.POST("/api/games/{game_id}/swipe", { params: path(), body: { index } })), false);
+  /** Give a person introduced in play an actor of their own; `brief` (the player's description) is canon. */
+  const makeActor = (characterId: string, brief: string) =>
+    act(
+      () =>
+        call(
+          client.POST("/api/games/{game_id}/characters/{character_id}/make-actor", {
+            params: { path: { game_id: id.value ?? "", character_id: characterId } },
+            body: { brief },
+          }),
+        ),
+      true,
+    );
 
   /** Copy the game (as it stands after `turn`, or now) into a new game, opened in a new tab. */
   async function fork(turn: number | null = null): Promise<void> {
@@ -202,6 +214,7 @@ export const useGameStore = defineStore("game", () => {
     reroll,
     retryStart,
     swipe,
+    makeActor,
     fork,
   };
 });

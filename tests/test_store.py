@@ -16,10 +16,11 @@ from agentic_tavern.api.deps import Services
 from agentic_tavern.cards import CardLibrary, NormalizedCard
 from agentic_tavern.game import sessions, story, transcript
 from agentic_tavern.game.enums import ArcState, EntryKind
+from agentic_tavern.game.ids import register
 from agentic_tavern.game.state import StepInfo
 from agentic_tavern.llm.client import LLMConfigError
 from agentic_tavern.llm.trace import LLMCall
-from agentic_tavern.models import PlayerProfile, SessionState
+from agentic_tavern.models import CastRole, PlayerProfile, SessionState
 from agentic_tavern.settings import Paths
 from tests.fakes import model_info
 
@@ -143,6 +144,38 @@ def test_reroll_and_swipe_between_variants(client, services, base_state):
         prose(g) == ["outcome 0", "outcome 1"]
         and g["world"]["last_action"]["text"] == "give it back"
     )
+
+
+def test_make_actor_runs_in_the_background_with_the_brief(
+    client, services, base_state, monkeypatch
+):
+    calls = []
+
+    async def fake_promote(
+        game, ctx, cid, brief="", *, manual=False
+    ):  # the planner call, minus the LLM
+        calls.append((cid, brief, manual))
+        await asyncio.sleep(0.01)
+        game.extras[0].role = CastRole.SECONDARY
+
+    monkeypatch.setattr(sessions, "promote_character", fake_promote)
+    game = story.new_game(base_state, "")
+    transcript.add(game, EntryKind.NARRATION, text="the opening")
+    register(game, "Patrick", "a classmate")
+    register(game, "Daniel", "another classmate")
+    services.storage.games.save(game)
+    gid = game.game_id
+
+    url = f"/api/games/{gid}/characters/patrick/make-actor"
+    r = client.post(url, json={"brief": "Lucy's ex lab partner."})
+    assert r.status_code == 202
+    g = wait(client, gid)
+    assert calls == [("patrick", "Lucy's ex lab partner.", True)]
+    assert g["world"]["extras"][0]["role"] == "secondary"
+    assert client.post(url, json={}).status_code == 409  # already an actor
+    assert client.post(f"/api/games/{gid}/characters/lucy/make-actor", json={}).status_code == 404
+    long = client.post(url.replace("patrick", "daniel"), json={"brief": "x" * 5000})
+    assert long.status_code == 400  # longer than MAX_BRIEF
 
 
 def test_undo_drops_variants(client, services, base_state):

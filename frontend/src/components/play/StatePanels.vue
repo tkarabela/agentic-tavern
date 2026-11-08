@@ -38,7 +38,13 @@ watch(panel, (p) => {
   </nav>
   <div v-if="game.world && game.base">
     <ScenePanel v-if="panel === 'scene'" :world="game.world" />
-    <CastPanel v-else-if="panel === 'cast'" :world="game.world" :characters="game.characters" />
+    <CastPanel
+      v-else-if="panel === 'cast'"
+      :world="game.world"
+      :characters="game.characters"
+      :busy="game.busy"
+      @make-actor="(cid, brief) => void game.makeActor(cid, brief)"
+    />
     <KnowledgePanel v-else-if="panel === 'knowledge'" :world="game.world" :characters="game.characters" />
     <ArcPanel v-else-if="panel === 'arc'" :world="game.world" />
     <LedgerPanel v-else-if="panel === 'ledger'" :world="game.world" />
