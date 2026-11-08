@@ -164,7 +164,9 @@ class GameWorld(BaseModel):
     )
     ooc_notes: list[str] = []  # the player's standing out-of-character wishes
     pending_ooc: str = ""  # an OOC request (end_scene / skip_time) whose effect the next director call must respect
-    inventory: list[CarriedItem] = []  # what the player carries
+    inventory: list[
+        CarriedItem
+    ] = []  # what the player carries (0.4.1: with ids and momentary states)
     last_action: LastAction | None = None  # what produced the current turn (replayed by a swipe)
     swipe_index: int = 0
     swipe_count: int = 1

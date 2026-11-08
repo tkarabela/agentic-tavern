@@ -1,8 +1,9 @@
 // Pure helpers for the game view.
 import type { CarriedItem, EntryView, GameView, SceneUpdate } from "@/api/types";
 
-/** A carried item as a label: "a folded chart (hidden)". */
-export const itemLabel = (i: CarriedItem): string => `${i.name}${i.concealed ? " (hidden)" : ""}`;
+/** A carried item as a label: "a phone (in hand) (hidden)". */
+export const itemLabel = (i: CarriedItem): string =>
+  `${i.name}${i.state ? ` (${i.state})` : ""}${i.concealed ? " (hidden)" : ""}`;
 
 /** A stable hue (0-359) for a character id: their initial's avatar colour. */
 export function hue(id: string): number {
@@ -37,7 +38,7 @@ export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string
     ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`),
     ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`),
     su.objects.length ? `things here → ${su.objects.join("; ")}` : "",
-    ...su.player_gains.map((o) => `+ carried: ${itemLabel(o)}`),
+    ...su.player_gains.map((o) => (o.id ? `~ carried: [${o.id}] ` : "+ carried: ") + itemLabel(o)),
     ...su.player_loses.map((o) => `− carried: ${o}`),
   ].filter(Boolean);
 }

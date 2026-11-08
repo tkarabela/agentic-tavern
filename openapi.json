@@ -984,15 +984,29 @@
             "title": "Concealed",
             "type": "boolean"
           },
+          "id": {
+            "default": "",
+            "description": "Empty for something newly carried; to change an item already carried, its id from the inventory (e.g. 'i2')",
+            "title": "Id",
+            "type": "string"
+          },
           "name": {
             "default": "",
-            "description": "The item, with its state (e.g. 'a folded chart, water-stained')",
+            "description": "What the item is, with lasting properties (e.g. 'a folded chart, water-stained'); never where or how it is held right now",
             "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "default": "",
+            "description": "How it is right now, only while that matters (e.g. 'in hand', 'held to his ear'); empty = put away. Cleared when the location or time changes",
+            "title": "State",
             "type": "string"
           }
         },
         "required": [
+          "id",
           "name",
+          "state",
           "concealed",
           "assumed"
         ],
@@ -4232,7 +4246,7 @@
             "type": "array"
           },
           "player_gains": {
-            "description": "Things the player now carries on them (took, was given, bought), or the new version of a carried item whose state or visibility changed (the old one goes to player_loses)",
+            "description": "Things the player now carries on them (took, was given, bought; id empty), or a carried item that changed (its state, a lasting property or visibility; with its id, replaces that item)",
             "items": {
               "$ref": "#/components/schemas/CarriedItem"
             },
@@ -4240,7 +4254,7 @@
             "type": "array"
           },
           "player_loses": {
-            "description": "Things the player no longer carries (gave away, dropped, used up)",
+            "description": "Ids of carried items (e.g. 'i2') the player no longer carries (gave away, dropped, used up)",
             "items": {
               "type": "string"
             },

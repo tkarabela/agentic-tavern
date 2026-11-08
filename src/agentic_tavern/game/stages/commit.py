@@ -30,6 +30,7 @@ from agentic_tavern.game.world import (
     arc_complete,
     carry,
     find_item,
+    settle_items,
 )
 from agentic_tavern.models import PLAYER_ID
 
@@ -184,13 +185,14 @@ def commit(
 
     scene_changes = []
     su = res.scene_update
-    moved = False
+    moved = elapsed = False
     for field in ("location", "time", "atmosphere"):
         value = getattr(su, field).strip()
         if value and value != getattr(game.scene, field):
             setattr(game.scene, field, value)
             scene_changes.append(f"{field} → {value}")
             moved = moved or field == "location"
+            elapsed = elapsed or field == "time"
     for cid in resolve(game, su.add_present_ids):
         if cid not in game.scene.present_character_ids:
             game.scene.present_character_ids.append(cid)
@@ -207,13 +209,19 @@ def commit(
     elif moved and game.scene.notable_objects:
         game.scene.notable_objects = []
         scene_changes.append("objects cleared (new location)")
-    # what the player carries goes with them; losses first, so "lose the old version + gain the new" replaces it
+    # what the player carries goes with them, but what they held a moment ago is put away when the scene moves on
+    # (before this turn's changes, which may have them take something out again)
+    if (moved or elapsed) and (note := settle_items(game)):
+        scene_changes.append(note)
+    # losses first, so "lose the old version + gain the new" replaces it
     for item in su.player_loses:
         found = find_item(game.inventory, item)
         if found:
             game.inventory.remove(found)
             scene_changes.append(f"− carried: {found.name}")  # noqa: RUF001 - deliberate minus sign in UI text
     scene_changes += [note for gained in su.player_gains if (note := carry(game, gained))]
+    if res.scene_closed and (note := settle_items(game)):  # a new scene starts with nothing in hand
+        scene_changes.append(note)
 
     thread_changes = []
     for u in res.thread_updates:

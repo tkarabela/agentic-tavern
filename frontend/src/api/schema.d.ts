@@ -1041,11 +1041,23 @@ export interface components {
        */
       concealed: boolean;
       /**
+       * Id
+       * @description Empty for something newly carried; to change an item already carried, its id from the inventory (e.g. 'i2')
+       * @default
+       */
+      id: string;
+      /**
        * Name
-       * @description The item, with its state (e.g. 'a folded chart, water-stained')
+       * @description What the item is, with lasting properties (e.g. 'a folded chart, water-stained'); never where or how it is held right now
        * @default
        */
       name: string;
+      /**
+       * State
+       * @description How it is right now, only while that matters (e.g. 'in hand', 'held to his ear'); empty = put away. Cleared when the location or time changes
+       * @default
+       */
+      state: string;
     };
     /** CastEntry */
     CastEntry: {
@@ -2929,12 +2941,12 @@ export interface components {
       objects: string[];
       /**
        * Player Gains
-       * @description Things the player now carries on them (took, was given, bought), or the new version of a carried item whose state or visibility changed (the old one goes to player_loses)
+       * @description Things the player now carries on them (took, was given, bought; id empty), or a carried item that changed (its state, a lasting property or visibility; with its id, replaces that item)
        */
       player_gains: components["schemas"]["CarriedItem"][];
       /**
        * Player Loses
-       * @description Things the player no longer carries (gave away, dropped, used up)
+       * @description Ids of carried items (e.g. 'i2') the player no longer carries (gave away, dropped, used up)
        */
       player_loses: string[];
       /**

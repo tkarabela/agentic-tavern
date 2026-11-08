@@ -34,11 +34,12 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import cast, is_adhoc
+from .world import item_label
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .llm_schemas import ActorProposal, BeatSheet, PlayerAction
+    from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, PlayerAction
     from .state import Entry, EventRecord, GameState
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
@@ -112,19 +113,24 @@ def system(game: GameState, role: str) -> str:
     return f"{shared_context(game)}\n\n# YOUR ROLE\n\n{role}"
 
 
+def _item(item: CarriedItem, *, with_id: bool) -> str:
+    """'[i2] a phone (in hand) (hidden)': the id only for planner roles, which refer to items by it."""
+    ref = f"[{item.id}] " if with_id and item.id else ""
+    return ref + item_label(item) + (" (hidden)" if item.concealed else "")
+
+
 def carried(game: GameState, viewer: str | None = None) -> str:
-    """What the player is known to carry, as ``viewer`` may know it (``K.carried_items``), hidden items marked."""
+    """What the player is known to carry, as ``viewer`` may know it (``K.carried_items``), hidden items marked;
+    planner roles (no viewer) also see each item's id."""
     return (
-        "; ".join(
-            f"{i.name} (hidden)" if i.concealed else i.name for i in K.carried_items(game, viewer)
-        )
+        "; ".join(_item(i, with_id=viewer is None) for i in K.carried_items(game, viewer))
         or "(nothing noted)"
     )
 
 
 def assumed(game: GameState) -> str:
     """Items the engine assumed the player has (planner roles only): the player may confirm or deny them."""
-    return "; ".join(i.name for i in K.assumed_items(game))
+    return "; ".join(_item(i, with_id=True) for i in K.assumed_items(game))
 
 
 def public_scene(game: GameState, viewer: str | None = None) -> str:
@@ -649,8 +655,8 @@ Impossible attempts do not succeed — record them in rejected with a reason.
 past, what they know. When they state such a fact or show it (turning out empty pockets), it is true — accept it — \
 unless the player's action lists it in bluffs. What they "may also carry (unconfirmed)" was only assumed: never use \
 it against them. An NPC may doubt or disbelieve a true claim, but the world never proves it wrong: no item turns up, \
-no evidence appears. A denied unconfirmed item goes to player_loses; one the player uses or mentions having goes to \
-player_gains.
+no evidence appears. A denied unconfirmed item goes to player_loses (its id); one the player uses or mentions having \
+goes to player_gains with its id.
 - A bluff is a lie the player tells — but only if its truth rests on the player's own profile, words or actions. If \
 it rests only on the narration, an NPC's words or an unconfirmed item, it is no bluff: the claim is true. Record what \
 a real bluffer claimed as something they said ("the player claims to be a \
@@ -674,10 +680,14 @@ NPC says it does not remember, record that as what it said, never as a fact abou
 - scene_update only for real changes. Close the scene (scene_closed + scene_summary) on a location/time jump, when \
 the scene goal is resolved, or — once the scene has run long — at the first natural pause.
 - Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
-When that changes (or the location changes), give the complete new list in scene_update.objects. What the player takes, is given or buys goes to player_gains; \
-what they give away, drop or use up goes to player_loses. A thing held for a moment is neither. When a carried item \
-changes (its state, or whether it is concealed on the player), put its old name in player_loses and the new version \
-in player_gains. Mark items hidden on the player as concealed.
+When that changes (or the location changes), give the complete new list in scene_update.objects.
+- What the player carries is listed with ids ([i2]). What they take, are given or buy goes to player_gains (id \
+empty); what they give away, drop or use up goes to player_loses (its id). An item's name says what it is, with \
+lasting properties ('the incident report, signed'); how it is right now ('in hand', 'held to his ear') goes in its \
+state, never in its name. When a carried item changes (its state, a lasting property, or whether it is concealed on \
+the player), give it in player_gains with its id: it replaces that item, so never gain an item already carried \
+without its id. Empty state = put away. States are cleared when the location or time changes. Mark items hidden on \
+the player as concealed.
 - A character the director plans to exit (PLANNED EXITS) leaves only if the beat has them leave: then list them in \
 scene_update.remove_present_ids.
 - story_moved: did anything consequential change this turn (a relationship, a plan, information, a location, a \

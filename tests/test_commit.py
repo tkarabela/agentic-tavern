@@ -81,13 +81,13 @@ def test_objects_belong_to_the_place_and_inventory_to_the_player(game):
         Adjudication(scene_update=SceneUpdate(player_gains=[CarriedItem(name="the shard")])),
     )
     assert game.scene.notable_objects == ["a shard"] and game.inventory == [
-        CarriedItem(name="the shard")
+        CarriedItem(id="i1", name="the shard")
     ]  # no list given: unchanged
     commit(game, {}, Adjudication(scene_update=SceneUpdate(objects=["an empty glass"])))
     assert game.scene.notable_objects == ["an empty glass"]
     commit(game, {}, Adjudication(scene_update=SceneUpdate(location="Kael's flat")))
     assert game.scene.notable_objects == [] and game.inventory == [
-        CarriedItem(name="the shard")
+        CarriedItem(id="i1", name="the shard")
     ]  # new place, same pockets
     commit(game, {}, Adjudication(scene_update=SceneUpdate(player_loses=["shard"])))
     assert game.inventory == []
@@ -188,7 +188,7 @@ def test_carried_items_are_deduplicated_and_replaced(game):
     carry("a brass key")  # a different key
     assert len(game.inventory) == 4
     carry("a brass key", loses=("brass key",), concealed=True)  # hidden in a boot
-    assert game.inventory[-1] == CarriedItem(name="a brass key", concealed=True)
+    assert game.inventory[-1] == CarriedItem(id="i4", name="a brass key", concealed=True)
 
 
 def test_assumed_items_are_not_established(game):
@@ -212,5 +212,42 @@ def test_the_player_confirms_or_denies_assumed_items(game):
     ]
     su = SceneUpdate(player_loses=["a phone"], player_gains=[CarriedItem(name="a wallet")])
     changes = commit(game, {}, Adjudication(scene_update=su))
-    assert game.inventory == [CarriedItem(name="a wallet")]
+    assert game.inventory == [CarriedItem(id="i1", name="a wallet")]
     assert "✓ carried: a wallet (confirmed)" in str(changes)
+
+
+def test_a_carried_item_changes_by_id_and_is_put_away_when_the_scene_moves_on(game):
+    game.turn = 1
+    game.inventory = [
+        CarriedItem(id="i1", name="a phone", assumed=True),
+        CarriedItem(id="i2", name="a wallet", assumed=True),
+    ]
+
+    def turn(su: SceneUpdate) -> None:
+        commit(game, {}, Adjudication(scene_update=su))
+
+    def phone(state: str) -> CarriedItem:
+        return CarriedItem(id="i1", name="Kael's phone", state=state)
+
+    # he reads his messages, then takes a call: the same phone each time (now confirmed), never a second one
+    turn(SceneUpdate(player_gains=[phone("in hand, open to Lucy's messages")]))
+    turn(SceneUpdate(player_gains=[phone("held to his ear")]))
+    assert [(i.id, i.name, i.state, i.assumed) for i in game.inventory] == [
+        ("i1", "Kael's phone", "held to his ear", False),
+        ("i2", "a wallet", "", True),
+    ]
+    assert "Kael carries: [i1] Kael's phone (held to his ear)\n" in P.public_scene(game)
+    assert P.public_scene(game, "player").endswith("You carry: Kael's phone (held to his ear)")
+    # the next morning it is back in his pocket
+    turn(SceneUpdate(time="The next morning"))
+    assert game.inventory[0].state == ""
+    # arriving somewhere with it out: this turn's state survives the move
+    turn(SceneUpdate(location="the overlook", player_gains=[phone("in hand")]))
+    assert game.inventory[0].state == "in hand"
+    commit(game, {}, Adjudication(scene_closed=True, scene_summary="They watched the river."))
+    assert game.inventory[0].state == ""
+    # new items get fresh ids; losses go by id
+    turn(SceneUpdate(player_gains=[CarriedItem(name="a river stone")]))
+    assert game.inventory[-1].id == "i3"
+    turn(SceneUpdate(player_loses=["[i2] the wallet", "i3"]))
+    assert [i.id for i in game.inventory] == ["i1"]

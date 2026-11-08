@@ -25,7 +25,7 @@ from .narration import plan_narration, write_prose
 from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
 from .steps import SeedStep
 from .transcript import add, step
-from .world import add_threads
+from .world import add_threads, settle_items
 
 if TYPE_CHECKING:
     from agentic_tavern.cards import NormalizedCard
@@ -224,6 +224,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     if PLAYER_ID not in scene.present_character_ids:
         scene.present_character_ids.append(PLAYER_ID)
     game.scene = scene
+    settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.turn
     game.arc_state, game.finale_ending = ArcState.ACTIVE, ""
     game.force_director, game.current_beat, game.beat_status = True, None, BeatStatus.IN_PROGRESS

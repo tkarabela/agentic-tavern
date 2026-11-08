@@ -72,10 +72,26 @@ def _last_action(data: Raw) -> None:
         data["last_action"] = {"kind": "turn", "text": typed}
 
 
+def _item_ids(data: Raw) -> None:
+    """0.4.1 gives each carried item an id ('i1', …) that the planner refers to it by. Items saved before keep their
+    names, a momentary state included ('a phone, in hand'): the planner rewrites one by its id when it next changes."""
+    items = [{"name": i} if isinstance(i, str) else i for i in data.get("inventory") or []]
+    data["inventory"] = items
+    taken = {i.get("id") for i in items}
+    n = 0
+    for item in items:
+        if not item.get("id"):
+            n += 1
+            while f"i{n}" in taken:
+                n += 1
+            item["id"] = f"i{n}"
+
+
 UPGRADES: list[tuple[str, Callable[[Raw], None]]] = [
     ("0.2.0", _threads_in_the_world),
     ("0.3.0", _arc_clock),
     ("0.3.0", _last_action),
+    ("0.4.1", _item_ids),
 ]
 
 

@@ -45,8 +45,11 @@ test("scene update lines", () => {
       add_present_ids: ["lucy"],
       remove_present_ids: [],
       objects: [],
-      player_gains: [{ name: "a shard", concealed: true, assumed: false }],
-      player_loses: ["a coin"],
+      player_gains: [
+        { id: "", name: "a shard", state: "", concealed: true, assumed: false },
+        { id: "i2", name: "a phone", state: "in hand", concealed: false, assumed: false },
+      ],
+      player_loses: ["i1"],
     },
     (id) => id.toUpperCase(),
   );
@@ -54,6 +57,7 @@ test("scene update lines", () => {
     "location → the docks",
     "+ LUCY",
     "+ carried: a shard (hidden)",
-    "− carried: a coin",
+    "~ carried: [i2] a phone (in hand)",
+    "− carried: i1",
   ]);
 });

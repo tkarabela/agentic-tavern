@@ -35,7 +35,20 @@ from .enums import (
 class CarriedItem(BaseModel):
     """Something the player carries; NPCs only see the items that are not concealed."""
 
-    name: str = _f("The item, with its state (e.g. 'a folded chart, water-stained')")
+    id: str = _f(
+        "Empty for something newly carried; to change an item already carried, its id from the inventory "
+        "(e.g. 'i2')",
+        default="",
+    )
+    name: str = _f(
+        "What the item is, with lasting properties (e.g. 'a folded chart, water-stained'); never where or how it "
+        "is held right now"
+    )
+    state: str = _f(
+        "How it is right now, only while that matters (e.g. 'in hand', 'held to his ear'); empty = put away. "
+        "Cleared when the location or time changes",
+        default="",
+    )
     concealed: bool = _f(
         "true if it is hidden on the player (tucked in a boot, under a coat) so others cannot see it",
         default=False,
@@ -252,12 +265,13 @@ class SceneUpdate(BaseModel):
         [],
     )
     player_gains: list[CarriedItem] = _f(
-        "Things the player now carries on them (took, was given, bought), or the new version of a carried item "
-        "whose state or visibility changed (the old one goes to player_loses)",
+        "Things the player now carries on them (took, was given, bought; id empty), or a carried item that "
+        "changed (its state, a lasting property or visibility; with its id, replaces that item)",
         [],
     )
     player_loses: list[str] = _f(
-        "Things the player no longer carries (gave away, dropped, used up)", []
+        "Ids of carried items (e.g. 'i2') the player no longer carries (gave away, dropped, used up)",
+        [],
     )
 
 

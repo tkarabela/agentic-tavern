@@ -44,7 +44,7 @@ def test_upgrades_leave_current_saves_alone_and_run_once(game):
 
 def test_old_saves_with_string_inventory_load(game):
     data = game.model_dump() | {"inventory": ["a map case"]}
-    assert load_game(data).inventory == [CarriedItem(name="a map case")]
+    assert load_game(data).inventory == [CarriedItem(id="i1", name="a map case")]
 
 
 def test_old_saves_have_no_assumed_items_and_the_first_opening(game):
@@ -52,4 +52,12 @@ def test_old_saves_have_no_assumed_items_and_the_first_opening(game):
     raw.pop("greeting")
     raw["inventory"] = [{"name": "a map case", "concealed": False}]
     old = load_game(raw)
-    assert old.greeting == 0 and old.inventory == [CarriedItem(name="a map case")]
+    assert old.greeting == 0 and old.inventory == [CarriedItem(id="i1", name="a map case")]
+
+
+def test_old_saves_get_carried_item_ids(game):
+    data = game.model_dump() | {
+        "version": "0.4.0",
+        "inventory": ["a map case", {"name": "a phone, in hand", "id": "i1"}, {"name": "a wallet"}],
+    }
+    assert [i.id for i in load_game(data).inventory] == ["i2", "i1", "i3"]
