@@ -26,17 +26,25 @@ from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.scheduler import schedule
 from agentic_tavern.game.stages.validate import validate_turn
 from agentic_tavern.game.state import Entry
-from agentic_tavern.game.steps import step_data
+from agentic_tavern.game.steps import PromoteStep, step_data
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.models import CastRole, Knowledge
 from tests.fakes import FakeLLM, models, sheet
+
+
+def newcomer(game, name: str, note: str = "") -> str:
+    """``register``, for a name that always gets an id."""
+    cid = register(game, name, note)
+    assert cid is not None
+    return cid
+
 
 # --- ids ------------------------------------------------------------------------------------------------------------
 
 
 def test_register_gives_a_newcomer_an_id_of_their_own(game):
     assert resolve_one(game, "Cordelia") is None
-    cid = register(game, "Cordelia Hart", "Evelyn's sister-in-law")
+    cid = newcomer(game, "Cordelia Hart", "Evelyn's sister-in-law")
     assert cid == "cordelia_hart"
     c = P.characters(game)[cid]
     assert c.role == CastRole.MENTIONED and is_adhoc(c) and c.summary == "Evelyn's sister-in-law"
@@ -80,7 +88,7 @@ def test_ids_of_newcomers_do_not_collide(game):
 
 def test_newcomers_appear_in_the_scene_but_not_the_shared_context(game):
     before = P.shared_context(game)
-    cid = register(game, "Pruett", "a clerk at the shipping office")
+    cid = newcomer(game, "Pruett", "a clerk at the shipping office")
     assert P.shared_context(game) == before  # static: the cache prefix holds
     scene = P.public_scene(game)
     assert (
@@ -95,7 +103,7 @@ def test_newcomers_appear_in_the_scene_but_not_the_shared_context(game):
 
 def test_the_adjudicator_gets_what_present_newcomers_know(game):
     game.turn = 2
-    cid = register(game, "Pruett", "a clerk")
+    cid = newcomer(game, "Pruett", "a clerk")
     commit(
         game,
         {},
@@ -185,7 +193,7 @@ def test_a_newcomer_sharing_a_first_name_is_not_the_card_character(game):
 
 
 def test_voiced_newcomers_are_never_scheduled_until_promoted(game):
-    cid = register(game, "Pruett", "a clerk")
+    cid = newcomer(game, "Pruett", "a clerk")
     game.scene.present_character_ids.append(cid)
     action = PlayerAction(summary="x", addressed_character_ids=[cid])
     scores, picked = schedule(game, action, set())
@@ -196,7 +204,7 @@ def test_voiced_newcomers_are_never_scheduled_until_promoted(game):
 
 
 def test_validate_lets_the_adjudicator_voice_a_newcomer(game):
-    cid = register(game, "Pruett", "a clerk")
+    cid = newcomer(game, "Pruett", "a clerk")
     game.scene.present_character_ids.append(cid)
     res = Adjudication(beat_sheet=sheet(moments=[Moment(who=cid, says="nods")]))
     assert validate_turn(game, {}, res) == []
@@ -217,7 +225,7 @@ def _turn(game):
 
 
 def test_a_newcomer_seen_in_three_turns_is_promoted(game):
-    cid = register(game, "Pruett", "a clerk")
+    cid = newcomer(game, "Pruett", "a clerk")
     game.turn = 5
     _seen(game, cid, [3, 4])
     assert promote.due(game) == []
@@ -250,7 +258,7 @@ def test_a_newcomer_seen_in_three_turns_is_promoted(game):
 def _patrick(game):
     """Patrick, mentioned at dinner but never met: what the story says about him is in events he does not know."""
     game.turn = 2
-    cid = register(game, "Patrick", "a guy from Lucy's class")
+    cid = newcomer(game, "Patrick", "a guy from Lucy's class")
     commit(
         game,
         {},
@@ -338,13 +346,14 @@ def test_make_actor_builds_a_record_and_a_shared_past_from_the_brief(game):
     assert "fell out over a project" in P.known_events(game, "lucy")
     st = game.transcript[-1].step
     data = step_data(st.name, st.data)
+    assert isinstance(data, PromoteStep)
     assert st.title == "Make actor · Patrick" and data.manual and data.brief == brief
     assert len(data.backstory) == 2 and data.mentions and "is now an actor" in st.summary
     assert "THE PLAYER'S BRIEF (canon):\nLucy's lab partner" in st.calls[0].messages[0]["content"]
 
 
 def test_a_failed_promotion_leaves_them_voiced_and_waits(game):
-    cid = register(game, "Pruett", "a clerk")
+    cid = newcomer(game, "Pruett", "a clerk")
     game.turn = 5
     _seen(game, cid, [1, 2, 3])
     planner = FakeLLM({"promote": []})  # the call fails (nothing queued)
