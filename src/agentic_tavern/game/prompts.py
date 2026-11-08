@@ -315,11 +315,12 @@ def pacing(game: GameState) -> str:
 
 
 def ooc_wishes(game: GameState) -> str:
-    if not game.ooc_notes:
+    notes = [*game.ooc_notes, *(f"{n} (for this scene)" for n in game.ooc_scene_notes)]
+    if not notes:
         return ""
     return (
         "\n\nPLAYER'S OUT-OF-CHARACTER WISHES (honour them unless they would break the story's consistency):\n"
-        + "\n".join(f"- {n}" for n in game.ooc_notes)
+        + "\n".join(f"- {n}" for n in notes)
     )
 
 
@@ -364,7 +365,9 @@ whispers to them, but not what.
 - Hiding something on oneself (in a boot, under a coat) is a hidden action: leave it out of observable_by_npcs.
 - Classify any out-of-character remark in ooc_request: "((Finish this chapter.))" or "((let's end the arc here))" -> \
 end_chapter; "((wrap up this scene))" -> end_scene; "((skip to the next morning))" -> skip_time; any other wish about \
-the story ("((make her less clingy))", "((more action please))") -> steer. Copy the remark into ooc_note.
+the story ("((make her less clingy))", "((more action please))") -> steer. Copy the remark into ooc_note. For steer, \
+set ooc_for_now when the remark is about the present moment ("((it's Thursday, she has classes today))") rather than \
+a lasting wish: it then applies only until the scene ends.
 - Use character ids exactly as listed.
 {NEWCOMERS_RULE} A person the player only mentions, or talks about, is new_people too."""
 
@@ -504,6 +507,9 @@ remember it clearly: say so, deflect or ask — never invent names, details or t
 what {name} would do.
 - You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
 needs you to press {player} — read THE MOMENT; sometimes just be present, react, or go about your business.
+- React to what was actually said: never ask what it already answered. speech_intent is only what you would really \
+say aloud, in your own manner; what you are after stays in intent and inner_thought — people rarely name their own \
+subtext.
 - You may attempt things, but you never decide outcomes, and never decide what the player says, does or feels.
 - What {player} has on them is what WHERE YOU ARE says you can see. You may suspect them of hiding something and \
 press them, but never claim to see, feel or find something on {player} that is not listed there.
@@ -709,7 +715,10 @@ accepted_events with its own witnesses, never into the beat sheet.
 decisions, words or any action they did not state.
 - The prose is in the second person: refer to the player as "you" in outcome, moments and may_state.
 - moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
-'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one. Never give lines \
+'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one, and give no \
+key_phrase otherwise. 'says' is only what is said aloud, never an NPC's subtext or aims put into words. Check each \
+line against what the player just said: drop or adjust one that ignores it (e.g. a question their words already \
+answered). Never give lines \
 to an actor NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat. \
 A present person introduced in play who is voiced by the adjudicator (SCENE) speaks and acts through you: 'who' = \
 their id, and what they say or recall must fit WHAT INTRODUCED PEOPLE KNOW. An unnamed passer-by (a clerk, a guard) \
@@ -740,7 +749,10 @@ OOC_ADJUDICATOR = {
     OOCRequest.SKIP_TIME: (
         "\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
         "(scene_closed + scene_summary) and set scene_update.time (and location, if it changes) to where the "
-        "skip lands. Nothing dramatic happens to the player during the skip unless already established.\n"
+        "skip lands. Nothing dramatic happens to the player during the skip unless already established. Check "
+        "what is already arranged (arrivals, departures, appointments, with their day and time): anything due "
+        "before the skip lands has happened by then — land the skip at it or show its result, never at a time "
+        "that contradicts it.\n"
     ),
 }
 
@@ -791,8 +803,8 @@ def adjudicator_user(
             "Close the scene once the central question is resolved one way or another.\n"
         )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
-    if game.ooc_notes:
-        finale += f"{ooc_wishes(game)}\n"
+    if wishes := ooc_wishes(game):
+        finale += f"{wishes}\n"
     if exits:
         finale += (
             f"PLANNED EXITS (director): {', '.join(f'{name_of(game, c)} ({c})' for c in exits)}\n"

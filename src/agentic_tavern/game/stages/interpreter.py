@@ -59,7 +59,12 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 " ".join(m.group(0) for m in W.OOC_PATTERN.finditer(turn.text)) or turn.text
             )
         if action.ooc_request == OOCRequest.STEER and action.ooc_note:
-            game.ooc_notes = [*game.ooc_notes, action.ooc_note.strip()][-OOC_NOTES_LIMIT:]
+            if action.ooc_for_now:
+                game.ooc_scene_notes = [*game.ooc_scene_notes, action.ooc_note.strip()][
+                    -OOC_NOTES_LIMIT:
+                ]
+            else:
+                game.ooc_notes = [*game.ooc_notes, action.ooc_note.strip()][-OOC_NOTES_LIMIT:]
         flagged = [e for e in action.proposed_events if e.feasibility != Feasibility.OK]
         st.summary = f"{action.materiality} · {action.summary}" + (
             f" · {len(flagged)} questionable/impossible" if flagged else ""

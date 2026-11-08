@@ -128,11 +128,16 @@ def test_full_opening_and_turn_with_fake_llm(game):
         )
 
 
-def ooc_turn(game, request, note, adjudication, prose='Lucy nods. "Night."'):
+def ooc_turn(game, request, note, adjudication, prose='Lucy nods. "Night."', *, for_now=False):
     planner = FakeLLM(
         {
             "interpreter": [
-                PlayerAction(summary="Kael goes to bed", ooc_request=request, ooc_note=note)
+                PlayerAction(
+                    summary="Kael goes to bed",
+                    ooc_request=request,
+                    ooc_note=note,
+                    ooc_for_now=for_now,
+                )
             ],
             "director": [
                 DirectorTurn(
@@ -203,6 +208,17 @@ def test_ooc_steer_is_remembered_and_shown(game):
         game, PlayerAction(summary="x"), "periodic check"
     )
     assert "make Lucy less clingy" in P.adjudicator_user(game, PlayerAction(summary="x"), {})
+
+
+def test_an_ooc_note_about_the_moment_lasts_only_until_the_scene_ends(game):
+    ooc_turn(game, "steer", "make Lucy less clingy", Adjudication(beat_sheet=sheet()))
+    ooc_turn(game, "steer", "it's Thursday", Adjudication(beat_sheet=sheet()), for_now=True)
+    assert game.ooc_notes == ["make Lucy less clingy"] and game.ooc_scene_notes == ["it's Thursday"]
+    assert "- it's Thursday (for this scene)" in P.adjudicator_user(
+        game, PlayerAction(summary="x"), {}
+    )
+    ooc_turn(game, "none", "", Adjudication(beat_sheet=sheet(), scene_closed=True))
+    assert game.ooc_notes == ["make Lucy less clingy"] and game.ooc_scene_notes == []
 
 
 def test_planner_prompt_cuts_are_collected(game):

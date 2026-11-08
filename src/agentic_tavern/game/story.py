@@ -233,4 +233,5 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     game.chapter_first_beat = len(game.pressure_history)
     game.avoid_phrases = []
     game.pending_ooc = ""
+    game.ooc_scene_notes = []
     return [f"new threads: {', '.join(new_threads) or 'none'}", f"opens at {scene.location}"]

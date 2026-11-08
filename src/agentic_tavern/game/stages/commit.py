@@ -280,6 +280,7 @@ def commit(
         game.scene_index += 1
         game.scene_start_turn = game.turn
         game.force_director = True
+        game.ooc_scene_notes = []  # remarks about the moment that just ended
         if ooc in (OOCRequest.END_SCENE, OOCRequest.SKIP_TIME):
             game.pending_ooc = CLOSING_REQUESTS[ooc]
 

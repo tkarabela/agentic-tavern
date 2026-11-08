@@ -146,6 +146,11 @@ class PlayerAction(BaseModel):
     ooc_note: str = _f(
         "Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty"
     )
+    ooc_for_now: bool = _f(
+        "steer only: true when the remark is about the present moment ('it's Thursday', 'she has classes today'), "
+        "false for a lasting wish about the story ('make her less clingy')",
+        default=False,
+    )
     ooc_request: OOCRequest = _f(
         "What the OOC remark asks for: end_chapter = finish the chapter/arc here; end_scene = wrap up this scene; "
         "skip_time = jump ahead in time; steer = any other wish about the story; none = no OOC remark",
@@ -222,7 +227,9 @@ class ActorProposal(BaseModel):
     inner_thought: str = _f("Private thought (never shown to others)")
     intent: str = _f("What you are trying to achieve right now")
     speech_intent: str = _f(
-        "What you want to say aloud, as a plain gist - a writer will voice it in your style (empty if silent)"
+        "What you actually say aloud, as a plain gist - a writer will voice it in your style (empty if silent). "
+        "Only words you would really say, the way you would say them; what you are after stays in intent and "
+        "inner_thought"
     )
     key_phrase: str = _f(
         "A short exact phrase that must be said verbatim (a name, a promise, a password), else empty"
@@ -294,7 +301,9 @@ class Moment(BaseModel):
     )
     does: str = _f("What visibly happens or what they do - observable only")
     says: str = _f("Gist of what they say, in plain words (the writer voices it); empty if silent")
-    key_phrase: str = _f("Exact short phrase that must appear verbatim, else empty")
+    key_phrase: str = _f(
+        "The NPC's own key_phrase from their proposal, verbatim; else empty (never invent one)"
+    )
     tone: str = _f("How it comes across (one or two words)")
 
 
@@ -332,7 +341,12 @@ class Adjudication(BaseModel):
         "true if this beat ends the scene (location/time jump or scene goal resolved)",
         default=False,
     )
-    scene_summary: str = _f("If scene_closed: 2-4 sentence factual summary of the scene", "")
+    scene_summary: str = _f(
+        "If scene_closed: 2-4 sentence factual summary of the scene. Keep every arrangement still ahead (who arrives "
+        "or leaves when, appointments, plans), with its day and time exactly as set (e.g. 'Claire lands Friday at "
+        "6:20 a.m.')",
+        "",
+    )
     turn_summary: str = _f("1-2 factual sentences: what happened this turn (for the story log)")
     story_moved: bool = _f(
         "true if something consequential changed this turn - a relationship, a plan, information, a location, a "

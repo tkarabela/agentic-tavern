@@ -163,6 +163,9 @@ class GameWorld(BaseModel):
         0  # last turn a milestone or thread moved (last_advance_turn: anything consequential)
     )
     ooc_notes: list[str] = []  # the player's standing out-of-character wishes
+    ooc_scene_notes: list[
+        str
+    ] = []  # 0.4.1: OOC remarks about the present moment, dropped when the scene ends
     pending_ooc: str = ""  # an OOC request (end_scene / skip_time) whose effect the next director call must respect
     inventory: list[
         CarriedItem

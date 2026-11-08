@@ -564,7 +564,7 @@ export interface components {
       reveals: components["schemas"]["Reveal"][];
       /**
        * Speech Intent
-       * @description What you want to say aloud, as a plain gist - a writer will voice it in your style (empty if silent)
+       * @description What you actually say aloud, as a plain gist - a writer will voice it in your style (empty if silent). Only words you would really say, the way you would say them; what you are after stays in intent and inner_thought
        * @default
        */
       speech_intent: string;
@@ -625,7 +625,7 @@ export interface components {
       scene_closed: boolean;
       /**
        * Scene Summary
-       * @description If scene_closed: 2-4 sentence factual summary of the scene
+       * @description If scene_closed: 2-4 sentence factual summary of the scene. Keep every arrangement still ahead (who arrives or leaves when, appointments, plans), with its day and time exactly as set (e.g. 'Claire lands Friday at 6:20 a.m.')
        * @default
        */
       scene_summary: string;
@@ -1841,6 +1841,11 @@ export interface components {
        */
       ooc_notes: string[];
       /**
+       * Ooc Scene Notes
+       * @default []
+       */
+      ooc_scene_notes: string[];
+      /**
        * Pending Ooc
        * @default
        */
@@ -2015,6 +2020,12 @@ export interface components {
        * @default
        */
       observable_by_npcs: string;
+      /**
+       * Ooc For Now
+       * @description steer only: true when the remark is about the present moment ('it's Thursday', 'she has classes today'), false for a lasting wish about the story ('make her less clingy')
+       * @default false
+       */
+      ooc_for_now: boolean;
       /**
        * Ooc Note
        * @description Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty
@@ -2360,7 +2371,7 @@ export interface components {
       does: string;
       /**
        * Key Phrase
-       * @description Exact short phrase that must appear verbatim, else empty
+       * @description The NPC's own key_phrase from their proposal, verbatim; else empty (never invent one)
        * @default
        */
       key_phrase: string;

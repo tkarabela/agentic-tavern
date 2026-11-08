@@ -46,6 +46,9 @@ const thisScene = computed(() =>
         <span v-else class="muted">—</span>
       </KvRow>
       <KvRow v-if="world.ooc_notes.length" label="OOC wishes"><PlainList :items="world.ooc_notes" /></KvRow>
+      <KvRow v-if="world.ooc_scene_notes.length" label="OOC (this scene)"
+        ><PlainList :items="world.ooc_scene_notes"
+      /></KvRow>
     </dl>
   </div>
   <div class="box">
