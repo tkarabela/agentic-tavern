@@ -36,7 +36,8 @@ export const useGameStore = defineStore("game", () => {
   let applied = 0; // views taken in so far
 
   const streaming = computed(() => entries.value.some((e) => e.streaming));
-  const characters = computed(() => base.value?.characters ?? []);
+  /** The cast: the card's characters, then the people introduced in play (0.4.1). */
+  const characters = computed(() => [...(base.value?.characters ?? []), ...(world.value?.extras ?? [])]);
   /** The card's character when it is the only primary one: their avatar is the card's image. */
   const cardCharacter = computed(() => {
     const primaries = characters.value.filter((c) => c.role === "primary");

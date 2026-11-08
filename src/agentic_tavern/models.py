@@ -18,7 +18,8 @@ PLAYER_ID = "player"
 class CastRole(StrEnum):
     PRIMARY = "primary"  # a character the card is meant to portray
     SECONDARY = "secondary"  # an NPC with real characterization, or present in the opening scene
-    MENTIONED = "mentioned"  # name-only
+    # name-only; in a game, someone introduced in play whom the adjudicator voices (``GameWorld.extras``)
+    MENTIONED = "mentioned"
 
 
 class CardKind(StrEnum):

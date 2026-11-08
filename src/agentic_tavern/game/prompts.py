@@ -32,6 +32,7 @@ from .enums import (
     Purpose,
     ThreadStatus,
 )
+from .ids import cast, is_adhoc
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -57,7 +58,18 @@ def _json(data: object) -> str:
 
 
 def characters(game: GameState) -> dict[str, CharacterRecord]:
-    return {c.id: c for c in game.base.characters}
+    """The cast by id: the card's characters and the people introduced in play."""
+    return {c.id: c for c in cast(game)}
+
+
+def introduced_people(game: GameState) -> str:
+    """People the story introduced (not on the card), for the planner roles. Not in the shared context: it grows."""
+    return "\n".join(
+        f"- id={c.id} | {c.name}"
+        + (f" — {c.summary}" if c.summary else "")
+        + (" (voiced by the adjudicator)" if is_adhoc(c) else " (an actor)")
+        for c in game.extras
+    )
 
 
 def name_of(game: GameState, cid: str) -> str:
@@ -132,9 +144,15 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
         if maybe
         else ""
     )
+    introduced = introduced_people(game) if viewer is None else ""
     return (
         f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
         f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}{unconfirmed}"
+        + (
+            f"\nPeople introduced in play (not on the card; use these ids for them):\n{introduced}"
+            if introduced
+            else ""
+        )
     )
 
 
@@ -305,9 +323,17 @@ def _chapter_arc(game: GameState) -> str:
     return f"{title}\nPREMISE: {arc.premise}\nCENTRAL QUESTION: {arc.central_question}"
 
 
+# --- people introduced in play (0.4.1) ---------------------------------------------
+
+NEWCOMERS_RULE = """- A character id means exactly that character. Someone with a name who is neither in the Cast nor among \
+the people introduced in play is new: list them in new_people (their name, and who they are in a few words) and refer \
+to them by that name. Never give a newcomer a cast id, not even a similar character's, and never merge two people \
+because they share a role or a first name. Unnamed passers-by ("a guard", "the clerk") are not new_people."""
+
+
 # --- interpreter -------------------------------------------------------------------
 
-INTERPRETER_SYSTEM = """You are the Interpreter of an interactive-fiction engine. You turn the player's raw input into a \
+INTERPRETER_SYSTEM = f"""You are the Interpreter of an interactive-fiction engine. You turn the player's raw input into a \
 structured action. You never add anything the player did not state, and you never decide outcomes.
 
 - Player input may mix dialogue (quoted or plain), actions (often in *asterisks* or first person) and out-of-character \
@@ -332,7 +358,8 @@ whispers to them, but not what.
 - Classify any out-of-character remark in ooc_request: "((Finish this chapter.))" or "((let's end the arc here))" -> \
 end_chapter; "((wrap up this scene))" -> end_scene; "((skip to the next morning))" -> skip_time; any other wish about \
 the story ("((make her less clingy))", "((more action please))") -> steer. Copy the remark into ooc_note.
-- Use character ids exactly as listed."""
+- Use character ids exactly as listed.
+{NEWCOMERS_RULE} A person the player only mentions, or talks about, is new_people too."""
 
 
 def interpreter_user(game: GameState, text: str) -> str:
@@ -383,7 +410,9 @@ of it only through what they can perceive later (consequences, traces, news).
 - Revise the arc (arc_revision_reason + new_milestones) when the player has defeated, ignored, transformed or \
 walked away from its premise: build the new milestones on what the player is actually doing. Never railroad toward \
 a fixed ending.
-- Use ids exactly as listed; '{PLAYER_ID}' is the player."""
+- Use ids exactly as listed; '{PLAYER_ID}' is the player. People introduced in play have ids of their own (SCENE \
+lists them): a character id means exactly that character, so never steer a newcomer through a card character's id. \
+Those voiced by the adjudicator take no actor_directions; they may still enter or leave."""
 
 AFTER_OOC_NOTE = """The player just asked (out of character) to {what}. The new scene picks up after it: do not put \
 pressure on a sleeping, resting or absent player; open the scene gently and let them act first."""
@@ -414,16 +443,17 @@ def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
         for s in arc.surprises
     ]
     endings = [e.model_dump() for e in arc.possible_endings]
-    profiles = [
+    profiles = [  # chapter-static, so the people introduced in play join only once promoted to actors
         c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
-        for c in game.base.characters
+        for c in cast(game)
+        if not is_adhoc(c)
     ]
     npc_now = {
         c.id: {
             "mood": game.npc_state[c.id].mood,
             "current_intent": game.npc_state[c.id].current_intent,
         }
-        for c in game.base.characters
+        for c in cast(game)
         if c.id in game.npc_state
     }
     beat = (
@@ -483,6 +513,40 @@ def actor_system(game: GameState, cid: str) -> str:
     record = c.model_dump(exclude={"source_card_id", "id"})
     return system(
         game, ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record))
+    )
+
+
+# --- promotion of a person introduced in play (0.4.1) -------------------------------------------------------------
+
+# the most recent events a newcomer took part in or witnessed, shown to the promotion call
+PROMOTE_EVENTS = 60
+
+PROMOTE_SYSTEM = """You turn a person who came into this story during play (not one of the card's characters) into \
+a full character record, so they can act on their own from now on.
+
+- Build the record from what the story has shown of them: the events below and who they are said to be. Keep \
+everything they said and did, and every fact about them, exactly as established.
+- Fill the gaps modestly and plausibly for the world and their role: manner, voice, goals, fears. Invent nothing \
+that contradicts the events, no grand backstory, and no secret that would rewrite what has happened.
+- knowledge: only what they could know from these events or their role (provenance 'inferred' unless an event \
+states it). Use the names exactly as the events give them.
+- voice.sample_lines: 2-3 short lines in their voice, ideally what they actually said, in the story's language.
+- Never decide anything about the player's feelings, past or choices."""
+
+
+def promote_user(game: GameState, cid: str) -> str:
+    c = characters(game)[cid]
+    events, _, _ = K.known(game, cid)
+    lines = [
+        f"- [{e.id}] (turn {e.turn}, {e.location or 'somewhere'})"
+        + (" [they acted]" if cid in e.actor_ids else "")
+        + f" {e.description}"
+        for e in events[-PROMOTE_EVENTS:]
+    ]
+    return (
+        f"PERSON: {c.name} (id {cid})\nWHO THEY ARE SAID TO BE: {c.summary or '(not said)'}\n\n"
+        f"EVERYTHING THEY TOOK PART IN OR WITNESSED:\n{chr(10).join(lines) or '(nothing recorded)'}\n\n"
+        f"WHERE THINGS STAND:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}"
     )
 
 
@@ -594,9 +658,11 @@ decisions, words or any action they did not state.
 - The prose is in the second person: refer to the player as "you" in outcome, moments and may_state.
 - moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
 'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one. Never give lines \
-to an NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat. \
-Someone outside the cast (a clerk, a guard) gets 'who' = a short label ("the archivist"): never give their lines \
-or actions to a cast member.
+to an actor NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat. \
+A present person introduced in play who is voiced by the adjudicator (SCENE) speaks and acts through you: 'who' = \
+their id, and what they say or recall must fit WHAT INTRODUCED PEOPLE KNOW. An unnamed passer-by (a clerk, a guard) \
+gets 'who' = a short label ("the archivist"). Never give a newcomer's or a passer-by's lines or actions to a cast \
+member.
 - may_state: facts the player now perceives or learns that the prose may state outright.
 - closing_hook: one short concrete image the beat comes to rest on (under 20 words). Match the beat's pressure: for \
 low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer however they \
@@ -604,7 +670,9 @@ like — or not at all; only a high-pressure beat ends on something that demands
 menus, no questions to the player.
 - Do not repeat a moment from earlier turns (e.g. the same background figure doing the same thing) unless it changes.
 - length: short for quick exchanges, medium normally, long only for big moments.
-- Use ids exactly as listed."""
+- Use ids exactly as listed.
+{NEWCOMERS_RULE} A newcomer you list may be used by that name in accepted_events (actor_ids, witness_ids), \
+moments and scene_update in the same answer; add them to scene_update.add_present_ids when they are here."""
 
 
 OOC_ADJUDICATOR = {
@@ -630,7 +698,12 @@ def adjudicator_user(
     action: PlayerAction,
     proposals: dict[str, ActorProposal],
     exits: Sequence[str] = (),
+    recalled: dict[str, list[EventRecord]] | None = None,
+    *,
+    settings: GameSettings = DEFAULT_GAME,
+    nlp: NlpSettings = DEFAULT_NLP,
 ) -> str:
+    """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices."""
     props = {
         cid: p.model_dump(
             include={
@@ -674,6 +747,7 @@ def adjudicator_user(
         )
     threads = [{k: t[k] for k in ("id", "title", "status")} for t in thread_list(game)]
     memory = npc_memory(game, proposals)
+    introduced = introduced_memory(game, recalled, settings=settings, nlp=nlp)
     return (
         f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
         f"EARLIER:\n{scene_history(game)}\n\nWHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
@@ -686,7 +760,44 @@ def adjudicator_user(
             if memory
             else ""
         )
+        + (
+            f"\n\nWHAT INTRODUCED PEOPLE KNOW (the present people you voice; nothing else):\n{introduced}"
+            if introduced
+            else ""
+        )
     )
+
+
+def voiced_present(game: GameState) -> list[str]:
+    """The present people introduced in play whom the adjudicator voices (no actor of their own yet)."""
+    chars = characters(game)
+    return [
+        cid for cid in game.scene.present_character_ids if cid in chars and is_adhoc(chars[cid])
+    ]
+
+
+def introduced_memory(
+    game: GameState,
+    recalled: dict[str, list[EventRecord]] | None = None,
+    *,
+    settings: GameSettings = DEFAULT_GAME,
+    nlp: NlpSettings = DEFAULT_NLP,
+) -> str:
+    """Per present voiced newcomer, the events they know as an actor would see them (``K.listed_events``, plus the
+    older events [nlp] memory recalled for them), in ledger order."""
+    blocks = []
+    for cid in voiced_present(game):
+        mine = (recalled or {}).get(cid)
+        listed, omitted = K.listed_events(game, cid, settings, nlp, mine)
+        keep = {e.id for e in listed} | {e.id for e in mine or ()}
+        omitted -= len(mine or ())
+        lines = [f"  - [{e.id}] {e.description}" for e in game.ledger if e.id in keep]
+        if omitted:
+            lines.insert(0, f"  (…{omitted} older events they remember only vaguely)")
+        blocks.append(
+            f"- {name_of(game, cid)} ({cid}):\n" + ("\n".join(lines) or "  (nothing yet)")
+        )
+    return "\n".join(blocks)
 
 
 def npc_memory(game: GameState, proposals: dict[str, ActorProposal]) -> str:
@@ -741,8 +852,8 @@ def continuity_user(
     missing: Sequence[str] = (),
 ) -> str:
     secrets = {
-        c.name: c.secrets for c in game.base.characters if c.secrets
-    }  # all of them: static, cache-friendly
+        c.name: c.secrets for c in cast(game) if c.secrets
+    }  # all of them: static (newcomers have none until promoted), cache-friendly
     flagged = ""
     if suspects:
         flagged = (
@@ -847,7 +958,7 @@ def chapter_opening_user(game: GameState, time_skip: str) -> str:
 def epilogue_user(game: GameState) -> str:
     npcs = {
         c.name: game.npc_state[c.id].model_dump(include={"mood", "stance_toward_player"})
-        for c in game.base.characters
+        for c in cast(game)
         if c.id in game.npc_state
     }
     return (
@@ -884,7 +995,7 @@ def chapter_user(game: GameState) -> str:
         | game.npc_state[c.id].model_dump(
             include={"mood", "stance_toward_player", "current_intent"}
         )
-        for c in game.base.characters
+        for c in cast(game)
         if c.id in game.npc_state
     ]
     unfinished = [

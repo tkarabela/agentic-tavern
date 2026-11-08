@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import writer as W
 from agentic_tavern.game.enums import Feasibility, OOCRequest, StepKind
-from agentic_tavern.game.ids import resolve
+from agentic_tavern.game.ids import register_all, resolve
 from agentic_tavern.game.knowledge import perceived_by
 from agentic_tavern.game.llm_schemas import PlayerAction
 from agentic_tavern.game.transcript import step, touch
@@ -47,6 +47,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             temperature=0.3,
             require=("summary",),
         )
+        introduced = register_all(game, action.new_people)
         action.addressed_character_ids = resolve(
             game, action.addressed_character_ids, allow_player=False
         )
@@ -65,5 +66,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         )
         if action.ooc_request != OOCRequest.NONE:
             st.summary += f" · OOC {action.ooc_request}: {action.ooc_note}"
+        if introduced:
+            st.summary += f" · introduced: {', '.join(P.name_of(game, c) for c in introduced)}"
         st.data = action.model_dump()
     turn.action = action

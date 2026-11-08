@@ -44,6 +44,7 @@ class StepKind(StrEnum):
     WRITER = "writer"
     CONTINUITY = "continuity"
     VALIDATE = "validate"
+    PROMOTE = "promote"  # 0.4.1: a person introduced in play becomes an actor
     EMPTY = "empty"  # nothing recorded (yet)
     RAW = "raw"  # a record that fits no model
 

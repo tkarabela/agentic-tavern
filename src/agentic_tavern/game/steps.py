@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, TypedDict
 from pydantic import Field, TypeAdapter, ValidationError
 
 from agentic_tavern.llm.status import ModelsInfo
-from agentic_tavern.models import BaseModel, Milestone, SceneSnapshot, Thread
+from agentic_tavern.models import BaseModel, CharacterRecord, Milestone, SceneSnapshot, Thread
 
 from .enums import BeatKind, Pressure, Purpose, ReviewMode, StepKind, Verdict
 from .llm_schemas import (
@@ -128,6 +128,8 @@ class CommitStep(BaseModel):
     """What a turn changed, as readable lines."""
 
     kind: Literal[StepKind.COMMIT] = StepKind.COMMIT
+    # 0.4.1: people the beat brought in, registered as characters of their own
+    introduced: list[str] = []
     events: list[str] = []
     reveals: list[str] = []
     scene: list[str] = []
@@ -169,6 +171,16 @@ class ValidateStep(BaseModel):
     warnings: list[str] = []
 
 
+class PromoteStep(BaseModel):
+    """0.4.1: a person introduced in play who kept appearing, made an actor (or not, ``error``)."""
+
+    kind: Literal[StepKind.PROMOTE] = StepKind.PROMOTE
+    character: CharacterRecord | None = None  # the new record (None if the call failed)
+    seen_turns: list[int] = []
+    events: list[str] = []  # the ledger events the record was built from
+    error: str = ""
+
+
 class EmptyStep(BaseModel):
     """A step that recorded nothing (yet): still running, failed, or one with nothing to show."""
 
@@ -195,6 +207,7 @@ StepData = Annotated[
     | WriterStep
     | ContinuityStep
     | ValidateStep
+    | PromoteStep
     | EmptyStep
     | RawStep,
     Field(discriminator="kind"),

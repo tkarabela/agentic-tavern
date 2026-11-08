@@ -19,6 +19,16 @@ def slugify(text: str, sep: str = "-") -> str:
     return re.sub(r"[^a-z0-9]+", sep, text.lower()).strip(sep)
 
 
+def unique_id(name: str, taken: set[str], fallback: str = "char") -> str:
+    """A character id for ``name`` (its ``_`` slug, or ``fallback``) not in ``taken`` and not the player's; adds it."""
+    base = slugify(name, "_") or fallback
+    candidate, n = base, 2
+    while candidate in taken or candidate == "player":
+        candidate, n = f"{base}_{n}", n + 1
+    taken.add(candidate)
+    return candidate
+
+
 def local_time() -> str:
     """Now, in local time without an offset: ``2026-11-06T14:25:30`` (what saves record as creation time)."""
     return f"{datetime.now().astimezone():%Y-%m-%dT%H:%M:%S}"

@@ -1,5 +1,5 @@
 """The stages of a player turn, in order: interpreter, director, scheduler, actors, adjudicator, commit, (writer,)
-validate. Each is ``run(game, ctx, turn)``: it reads what the earlier stages put in ``turn``, records its step, and
+validate, promote. Each is ``run(game, ctx, turn)``: it reads what the earlier stages put in ``turn``, records its step, and
 fills its own fields. ``game.turn.run_turn`` runs them."""
 
 from collections.abc import Awaitable, Callable

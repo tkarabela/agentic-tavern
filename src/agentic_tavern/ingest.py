@@ -32,7 +32,7 @@ from .models import (
 from .settings import load_settings
 from .storage import Storage
 from .storage.cache import CACHED_STAGES
-from .util import player_agency_pattern, slugify, substitute_player
+from .util import player_agency_pattern, substitute_player, unique_id
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -89,15 +89,6 @@ def _cast_targets(card: NormalizedCard, analysis: CardAnalysis) -> list[tuple[st
             seen.add(key)
             targets.append((c.name.strip(), c.role))
     return targets[:MAX_CAST] or [(card.name, CastRole.PRIMARY)]
-
-
-def _unique_id(name: str, taken: set[str]) -> str:
-    base = slugify(name, "_") or "char"
-    candidate, n = base, 2
-    while candidate in taken or candidate == PLAYER_ID:
-        candidate, n = f"{base}_{n}", n + 1
-    taken.add(candidate)
-    return candidate
 
 
 def _find_character(characters: list[CharacterRecord], key: str) -> CharacterRecord | None:
@@ -238,7 +229,7 @@ async def _player_independent_stages(
         characters = [
             CharacterRecord(
                 **ex.model_dump() | {"name": ex.name or name},
-                id=_unique_id(name, taken),
+                id=unique_id(name, taken),
                 source_card_id=card.card_id,
                 role=role,
             )

@@ -8,6 +8,7 @@ defineProps<{ data: StepOf<"commit"> }>();
 
 <template>
   <dl class="kv">
+    <KvRow v-if="data.introduced.length" label="Introduced"><PlainList :items="data.introduced" /></KvRow>
     <KvRow label="Ledger"><PlainList :items="data.events" /></KvRow>
     <KvRow label="Reveals"><PlainList :items="data.reveals" /></KvRow>
     <KvRow label="Scene"><PlainList :items="data.scene" /></KvRow>

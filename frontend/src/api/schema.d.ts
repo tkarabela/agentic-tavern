@@ -572,6 +572,11 @@ export interface components {
        */
       milestone_updates: components["schemas"]["MilestoneUpdate"][];
       /**
+       * New People
+       * @description Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by name below). Empty if none.
+       */
+      new_people: components["schemas"]["NewPerson"][];
+      /**
        * Npc Updates
        * @default []
        */
@@ -1184,6 +1189,11 @@ export interface components {
        */
       events: string[];
       /**
+       * Introduced
+       * @default []
+       */
+      introduced: string[];
+      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
@@ -1714,6 +1724,11 @@ export interface components {
        */
       epoch: number;
       /**
+       * Extras
+       * @default []
+       */
+      extras: components["schemas"]["CharacterRecord"][];
+      /**
        * Finale Ending
        * @default
        */
@@ -1956,6 +1971,11 @@ export interface components {
        * @default minor
        */
       materiality: components["schemas"]["Materiality"];
+      /**
+       * New People
+       * @description Named people the input brings in who are neither in the cast nor introduced in play yet (refer to them by name in the id fields). Empty if none.
+       */
+      new_people: components["schemas"]["NewPerson"][];
       /**
        * Observable By Npcs
        * @description What EVERY present character can perceive: speech said aloud verbatim + visible actions; exclude whispers, hidden actions and thoughts
@@ -2317,7 +2337,7 @@ export interface components {
       tone: string;
       /**
        * Who
-       * @description character id; for someone outside the cast a short label ('the archivist'); empty for the world / environment
+       * @description character id (a person introduced in play has one too); for an unnamed passer-by a short label ('the archivist'); empty for the world / environment
        * @default
        */
       who: string;
@@ -2339,6 +2359,16 @@ export interface components {
        * @default
        */
       mood: string;
+      /**
+       * Promotion Failed Turn
+       * @default -1
+       */
+      promotion_failed_turn: number;
+      /**
+       * Seen Turns
+       * @default []
+       */
+      seen_turns: number[];
       /**
        * Stance Toward Player
        * @default
@@ -2427,6 +2457,21 @@ export interface components {
       greeting: number;
       /** Run Id */
       run_id: string;
+    };
+    /** NewPerson */
+    NewPerson: {
+      /**
+       * Name
+       * @description Their name as used in the story (e.g. 'Mrs. Pell')
+       * @default
+       */
+      name: string;
+      /**
+       * Note
+       * @description Who they are, in a few words (e.g. 'Evelyn's housekeeper')
+       * @default
+       */
+      note: string;
     };
     /**
      * OOCRequest
@@ -2596,6 +2641,33 @@ export interface components {
      * @enum {string}
      */
     Pressure: "low" | "medium" | "high";
+    /**
+     * PromoteStep
+     * @description 0.4.1: a person introduced in play who kept appearing, made an actor (or not, ``error``).
+     */
+    PromoteStep: {
+      character: components["schemas"]["CharacterRecord"] | null;
+      /**
+       * Error
+       * @default
+       */
+      error: string;
+      /**
+       * Events
+       * @default []
+       */
+      events: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "promote";
+      /**
+       * Seen Turns
+       * @default []
+       */
+      seen_turns: number[];
+    };
     /** ProposedEvent */
     ProposedEvent: {
       /**
@@ -3066,6 +3138,7 @@ export interface components {
         | components["schemas"]["WriterStep"]
         | components["schemas"]["ContinuityStep"]
         | components["schemas"]["ValidateStep"]
+        | components["schemas"]["PromoteStep"]
         | components["schemas"]["EmptyStep"]
         | components["schemas"]["RawStep"];
       /** Name */

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import EntryKind, StepKind
-from agentic_tavern.game.ids import resolve_one
+from agentic_tavern.game.ids import is_adhoc, resolve_one
 from agentic_tavern.game.narration import CUT_ADVICE
 from agentic_tavern.game.steps import ValidateStep
 from agentic_tavern.game.transcript import step
@@ -32,7 +32,8 @@ def validate_turn(
             warnings.append(f"Beat sheet scripts the player: “{(m.says or m.does)[:80]}”")
         elif cid in chars:
             in_sheet.add(cid)
-            if m.says and cid not in proposals:
+            # a newcomer not yet promoted has no proposal: the adjudicator voices them
+            if m.says and cid not in proposals and not is_adhoc(chars[cid]):
                 warnings.append(
                     f"Adjudicator gave lines to {chars[cid].name}, who did not act this beat."
                 )

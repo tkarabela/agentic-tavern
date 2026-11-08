@@ -8,6 +8,8 @@ from agentic_tavern.game.enums import StepKind
 from agentic_tavern.game.llm_schemas import Adjudication
 from agentic_tavern.game.transcript import step
 
+from .actors import recall
+
 if TYPE_CHECKING:
     from agentic_tavern.game.context import TurnContext
     from agentic_tavern.game.state import GameState
@@ -16,12 +18,25 @@ if TYPE_CHECKING:
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
+    # the present people introduced in play speak through the adjudicator: [nlp] memory recalls for them as for actors
+    voiced = P.voiced_present(game)
+    recalled = (
+        (await recall(game, ctx, voiced, turn.action))[0] if ctx.nlp.memory and voiced else None
+    )
     async with step(game, StepKind.ADJUDICATOR) as st:
         res = await ctx.planner.structured(
             stage="adjudicator",
             label="adjudicate beat",
             system=P.system(game, P.ADJUDICATOR_SYSTEM),
-            user=P.adjudicator_user(game, turn.action, turn.proposals, turn.exits),
+            user=P.adjudicator_user(
+                game,
+                turn.action,
+                turn.proposals,
+                turn.exits,
+                recalled,
+                settings=ctx.game,
+                nlp=ctx.nlp,
+            ),
             output=Adjudication,
             trace=st.calls,
             temperature=0.6,

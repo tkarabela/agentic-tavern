@@ -17,7 +17,7 @@ from agentic_tavern.models import PLAYER_ID
 
 from . import prompts as P
 from .enums import STORY_KINDS, EntryKind, ProseLength, Purpose
-from .ids import resolve_one
+from .ids import cast, is_adhoc, resolve_one
 
 if TYPE_CHECKING:
     from .llm_schemas import BeatSheet
@@ -88,8 +88,9 @@ def writer_system(game: GameState) -> str:
     player = game.player
     a = game.base.analysis
     style = "\n".join(f"- {s}" for s in (a.style_directives if a else []))
+    # people introduced in play join once promoted to actors (rarely: the cache misses once each time)
     sheets = (
-        "\n\n".join(_character_sheet(game, c.id) for c in game.base.characters)
+        "\n\n".join(_character_sheet(game, c.id) for c in cast(game) if not is_adhoc(c))
         or "(no other characters)"
     )
     world = ""
@@ -172,6 +173,14 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
             moods.append(line)
     if moods:
         lines.append("Right now — " + " | ".join(moods))
+    chars = P.characters(game)
+    newcomers = [
+        f"{c.name} — {c.summary}"
+        for cid in dict.fromkeys([*game.scene.present_character_ids, *sheet_speakers(game, sheet)])
+        if (c := chars.get(cid)) and is_adhoc(c) and c.summary
+    ]
+    if newcomers:
+        lines.append("Who they are — " + " | ".join(newcomers))
     if game.avoid_phrases:
         lines.append(
             "Do not reuse these recent phrases: "

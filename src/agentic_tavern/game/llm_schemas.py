@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 
 from agentic_tavern.models import (
     BaseModel,
+    CharacterExtraction,
     DirectorArc,
     Milestone,
     SceneSnapshot,
@@ -58,6 +59,20 @@ class ProposedEvent(BaseModel):
     )
 
 
+class NewPerson(BaseModel):
+    name: str = _f("Their name as used in the story (e.g. 'Mrs. Pell')")
+    note: str = _f("Who they are, in a few words (e.g. 'Evelyn's housekeeper')")
+
+
+class Promotion(CharacterExtraction):
+    """0.4.1: the record a person introduced in play gets when they become an actor."""
+
+    stance_toward_player: str = _f("Their attitude toward the player now, as the events show it")
+    history_with_player: str = _f(
+        "What they and the player have been through together, in one or two sentences"
+    )
+
+
 class PlayerAction(BaseModel):
     summary: str = _f("One-sentence neutral summary of what the player does/says")
     speech: str = _f(
@@ -75,6 +90,11 @@ class PlayerAction(BaseModel):
     private_to_ids: list[str] = _f("ids of the characters who perceive private_speech", [])
     addressed_character_ids: list[str] = _f("ids of characters the player speaks to directly", [])
     target_ids: list[str] = _f("ids of characters the player's actions are aimed at", [])
+    new_people: list[NewPerson] = _f(
+        "Named people the input brings in who are neither in the cast nor introduced in play yet (refer to them by "
+        "name in the id fields). Empty if none.",
+        [],
+    )
     proposed_events: list[ProposedEvent] = _f(
         "World changes the player attempts, each judged for feasibility", []
     )
@@ -236,7 +256,8 @@ class NPCUpdate(BaseModel):
 
 class Moment(BaseModel):
     who: str = _f(
-        "character id; for someone outside the cast a short label ('the archivist'); empty for the world / environment"
+        "character id (a person introduced in play has one too); for an unnamed passer-by a short label "
+        "('the archivist'); empty for the world / environment"
     )
     does: str = _f("What visibly happens or what they do - observable only")
     says: str = _f("Gist of what they say, in plain words (the writer voices it); empty if silent")
@@ -259,6 +280,11 @@ class BeatSheet(BaseModel):
 
 
 class Adjudication(BaseModel):
+    new_people: list[NewPerson] = _f(
+        "Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by "
+        "name below). Empty if none.",
+        [],
+    )
     accepted_events: list[AcceptedEvent] = []
     rejected: list[Rejection] = []
     scene_update: SceneUpdate = Field(default_factory=SceneUpdate)

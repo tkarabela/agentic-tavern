@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import StepKind
+from agentic_tavern.game.ids import is_adhoc
 from agentic_tavern.game.steps import SchedulerStep, ScheduleScore
 from agentic_tavern.game.transcript import step
 from agentic_tavern.models import CastRole
@@ -27,7 +28,8 @@ def schedule(
     chars = P.characters(game)
     scores: list[ScheduleScore] = []
     for cid in game.scene.present_character_ids:
-        if cid not in chars:
+        # a newcomer not yet promoted has no actor: the adjudicator voices them
+        if cid not in chars or is_adhoc(chars[cid]):
             continue
         parts: dict[str, float] = {}
         if cid in action.addressed_character_ids:

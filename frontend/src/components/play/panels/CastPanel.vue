@@ -10,6 +10,16 @@ defineProps<{ world: GameWorld; characters: CharacterRecord[] }>();
   <details v-for="c in characters" :key="c.id" class="box" open>
     <summary>
       <b>{{ `${c.name} ` }}</b>
+      <template v-if="world.extras.some((x) => x.id === c.id)">
+        <span
+          v-if="c.role === 'mentioned'"
+          class="chip inferred"
+          title="introduced in play; voiced by the adjudicator"
+        >
+          introduced</span
+        >
+        <span v-else class="chip" title="introduced in play, now an actor">introduced · actor</span>{{ " " }}
+      </template>
       <span v-if="world.scene.present_character_ids.includes(c.id)" class="chip">present</span>
       <span v-else class="chip inferred">away</span>{{ " " }}
       <span v-if="world.npc_state[c.id]?.mood" class="chip">{{ world.npc_state[c.id]?.mood }}</span>

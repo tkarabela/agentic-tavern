@@ -211,6 +211,14 @@
             "title": "Milestone Updates",
             "type": "array"
           },
+          "new_people": {
+            "description": "Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by name below). Empty if none.",
+            "items": {
+              "$ref": "#/components/schemas/NewPerson"
+            },
+            "title": "New People",
+            "type": "array"
+          },
           "npc_updates": {
             "default": [],
             "items": {
@@ -285,6 +293,7 @@
           }
         },
         "required": [
+          "new_people",
           "accepted_events",
           "rejected",
           "scene_update",
@@ -1252,6 +1261,14 @@
             "title": "Events",
             "type": "array"
           },
+          "introduced": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Introduced",
+            "type": "array"
+          },
           "kind": {
             "const": "commit",
             "default": "commit",
@@ -1312,6 +1329,7 @@
         },
         "required": [
           "kind",
+          "introduced",
           "events",
           "reveals",
           "scene",
@@ -2182,6 +2200,14 @@
             "title": "Epoch",
             "type": "integer"
           },
+          "extras": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CharacterRecord"
+            },
+            "title": "Extras",
+            "type": "array"
+          },
           "finale_ending": {
             "default": "",
             "title": "Finale Ending",
@@ -2445,7 +2471,8 @@
           "busy",
           "current_step",
           "beat_turn",
-          "chapter_first_beat"
+          "chapter_first_beat",
+          "extras"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -2624,6 +2651,14 @@
             "default": "minor",
             "description": "minor = small talk / small gesture; material = changes relationships, plans, resources or a thread; scene_change = leaves, travels or skips time"
           },
+          "new_people": {
+            "description": "Named people the input brings in who are neither in the cast nor introduced in play yet (refer to them by name in the id fields). Empty if none.",
+            "items": {
+              "$ref": "#/components/schemas/NewPerson"
+            },
+            "title": "New People",
+            "type": "array"
+          },
           "observable_by_npcs": {
             "default": "",
             "description": "What EVERY present character can perceive: speech said aloud verbatim + visible actions; exclude whispers, hidden actions and thoughts",
@@ -2701,6 +2736,7 @@
           "private_to_ids",
           "addressed_character_ids",
           "target_ids",
+          "new_people",
           "proposed_events",
           "bluffs",
           "materiality",
@@ -3264,7 +3300,7 @@
           },
           "who": {
             "default": "",
-            "description": "character id; for someone outside the cast a short label ('the archivist'); empty for the world / environment",
+            "description": "character id (a person introduced in play has one too); for an unnamed passer-by a short label ('the archivist'); empty for the world / environment",
             "title": "Who",
             "type": "string"
           }
@@ -3296,6 +3332,19 @@
             "title": "Mood",
             "type": "string"
           },
+          "promotion_failed_turn": {
+            "default": -1,
+            "title": "Promotion Failed Turn",
+            "type": "integer"
+          },
+          "seen_turns": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Seen Turns",
+            "type": "array"
+          },
           "stance_toward_player": {
             "default": "",
             "title": "Stance Toward Player",
@@ -3306,7 +3355,9 @@
           "mood",
           "current_intent",
           "stance_toward_player",
-          "last_spoke_turn"
+          "last_spoke_turn",
+          "seen_turns",
+          "promotion_failed_turn"
         ],
         "title": "NPCRuntime",
         "type": "object"
@@ -3447,6 +3498,28 @@
           "card_id"
         ],
         "title": "NewGame",
+        "type": "object"
+      },
+      "NewPerson": {
+        "properties": {
+          "name": {
+            "default": "",
+            "description": "Their name as used in the story (e.g. 'Mrs. Pell')",
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "Who they are, in a few words (e.g. 'Evelyn's housekeeper')",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "note"
+        ],
+        "title": "NewPerson",
         "type": "object"
       },
       "OOCRequest": {
@@ -3712,6 +3785,57 @@
         ],
         "title": "Pressure",
         "type": "string"
+      },
+      "PromoteStep": {
+        "description": "0.4.1: a person introduced in play who kept appearing, made an actor (or not, ``error``).",
+        "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CharacterRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "kind": {
+            "const": "promote",
+            "default": "promote",
+            "title": "Kind",
+            "type": "string"
+          },
+          "seen_turns": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Seen Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "character",
+          "seen_turns",
+          "events",
+          "error"
+        ],
+        "title": "PromoteStep",
+        "type": "object"
       },
       "ProposedEvent": {
         "properties": {
@@ -4567,6 +4691,7 @@
                 "epilogue": "#/components/schemas/NarrationStep",
                 "interpreter": "#/components/schemas/InterpreterStep",
                 "opening": "#/components/schemas/NarrationStep",
+                "promote": "#/components/schemas/PromoteStep",
                 "raw": "#/components/schemas/RawStep",
                 "scheduler": "#/components/schemas/SchedulerStep",
                 "seed": "#/components/schemas/SeedStep",
@@ -4611,6 +4736,9 @@
               },
               {
                 "$ref": "#/components/schemas/ValidateStep"
+              },
+              {
+                "$ref": "#/components/schemas/PromoteStep"
               },
               {
                 "$ref": "#/components/schemas/EmptyStep"

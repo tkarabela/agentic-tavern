@@ -10,6 +10,7 @@ import ContinuityStep from "./steps/ContinuityStep.vue";
 import DirectorStep from "./steps/DirectorStep.vue";
 import InterpreterStep from "./steps/InterpreterStep.vue";
 import NarrationStep from "./steps/NarrationStep.vue";
+import PromoteStep from "./steps/PromoteStep.vue";
 import SchedulerStep from "./steps/SchedulerStep.vue";
 import SeedStep from "./steps/SeedStep.vue";
 import ValidateStep from "./steps/ValidateStep.vue";
@@ -34,5 +35,6 @@ defineProps<{ data: StepData }>();
   <WriterStep v-else-if="data.kind === 'writer'" :data="data" />
   <ContinuityStep v-else-if="data.kind === 'continuity'" :data="data" />
   <ValidateStep v-else-if="data.kind === 'validate'" :data="data" />
+  <PromoteStep v-else-if="data.kind === 'promote'" :data="data" />
   <pre v-else-if="data.kind === 'raw'">{{ JSON.stringify(data.data, null, 2) }}</pre>
 </template>

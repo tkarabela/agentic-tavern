@@ -5,6 +5,7 @@ names in a text (also used on the player's speech). The continuity review and Va
 import re
 from typing import TYPE_CHECKING
 
+from .ids import cast
 from .prompts import name_of
 from .writer import sheet_speakers
 
@@ -201,7 +202,7 @@ def missing_speakers(game: GameState, text: str, sheet: BeatSheet) -> list[str]:
 
 
 def prose_speakers(game: GameState, text: str, sheet: BeatSheet) -> list[str]:
-    named = [c.id for c in game.base.characters if _mentioned(c.name, text)]
+    named = [c.id for c in cast(game) if _mentioned(c.name, text)]
     planned = sheet_speakers(game, sheet)
     return [c for c in planned if c in named] + [
         c for c in named if c not in planned and c in game.scene.present_character_ids

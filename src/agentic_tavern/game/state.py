@@ -11,6 +11,7 @@ from pydantic import Field, PrivateAttr
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import (
     BaseModel,
+    CharacterRecord,
     DirectorArc,
     PlayerProfile,
     SceneSnapshot,
@@ -55,6 +56,9 @@ class NPCRuntime(BaseModel):
     current_intent: str = ""
     stance_toward_player: str = ""
     last_spoke_turn: int = -1
+    # --- 0.4.1: people introduced in play (``GameWorld.extras``) ---
+    seen_turns: list[int] = []  # turns they acted or spoke in (promotion to an actor counts these)
+    promotion_failed_turn: int = -1
 
 
 class StepInfo(BaseModel):
@@ -169,6 +173,10 @@ class GameWorld(BaseModel):
     # --- 0.3.1 ---
     beat_turn: int = 0  # turn the current beat was chosen
     chapter_first_beat: int = 0  # index into pressure_history where the current chapter starts
+    # --- 0.4.1 ---
+    # people the story introduced (not on the card), in order: role 'mentioned' = voiced by the adjudicator,
+    # 'secondary' = promoted to an actor. The cast is the base's characters followed by these (``ids.cast``).
+    extras: list[CharacterRecord] = []
 
     @property
     def scene_turns(self) -> int:

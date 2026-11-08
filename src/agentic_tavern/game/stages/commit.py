@@ -17,7 +17,8 @@ from agentic_tavern.game.enums import (
     StepKind,
     ThreadStatus,
 )
-from agentic_tavern.game.ids import resolve, resolve_one
+from agentic_tavern.game.ids import cast as cast_of
+from agentic_tavern.game.ids import is_adhoc, register_all, resolve, resolve_one
 from agentic_tavern.game.prose_checks import proper_nouns
 from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import CommitStep
@@ -70,7 +71,7 @@ def _unrecorded_speech(
     """The player's words that name something (a person, a place, a thing they coined) no accepted event mentions,
     with who heard them. The adjudicator should record such facts; this is the backstop that keeps the names."""
     recorded = " ".join(ev.description for ev in res.accepted_events).lower()
-    cast = [c.name for c in game.base.characters] + [game.player.name]
+    cast = [c.name for c in cast_of(game)] + [game.player.name]
     private = action.private_speech.strip()
     speech = action.speech.strip()
     if private and private in speech:  # the interpreter copied the whisper into speech as well
@@ -102,6 +103,8 @@ def commit(
     ``names``: the names in the player's speech found by NER (``[nlp] names``), by utterance; None: the heuristic.
     """
     ooc = action.ooc_request if action else OOCRequest.NONE
+    # people this beat brings in get ids of their own before anything below resolves names (never a card id)
+    introduced = register_all(game, res.new_people)
     chars = P.characters(game)
     if (
         ooc in CLOSING_REQUESTS and not res.scene_closed
@@ -233,6 +236,21 @@ def commit(
         rt.last_spoke_turn = game.turn
         rt.mood = p.mood or rt.mood
         rt.current_intent = p.intent or rt.current_intent
+    # the turns each voiced newcomer acted or spoke in: enough of them promotes them to an actor (``promote``)
+    voiced = {
+        cid
+        for ids in (
+            *(ev.actor_ids for ev in res.accepted_events),
+            *([m.who] for m in res.beat_sheet.moments),
+        )
+        for cid in resolve(game, ids, allow_player=False)
+        if is_adhoc(chars[cid])
+    }
+    for cid in sorted(voiced):
+        rt = game.npc_state.setdefault(cid, NPCRuntime())
+        if game.turn not in rt.seen_turns:
+            rt.seen_turns.append(game.turn)
+        rt.last_spoke_turn = game.turn
 
     # pacing
     if res.turn_summary:
@@ -286,6 +304,7 @@ def commit(
         arc = "finale scene closed → waiting for the player's choice"
 
     return CommitStep(
+        introduced=[f"{P.name_of(game, c)} ({c})" for c in introduced],
         events=added,
         reveals=reveals,
         scene=scene_changes,
