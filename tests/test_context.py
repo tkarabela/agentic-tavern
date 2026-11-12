@@ -69,6 +69,52 @@ def test_probe_llamacpp(server):
     assert _probe(base) == context.ContextInfo(8192, "llama.cpp /props")
 
 
+ROUTER_PROPS = {"role": "router", "default_generation_settings": {"params": None, "n_ctx": 0}}
+
+
+def _router_model(model_id: str, *args: str, aliases: tuple[str, ...] = ()) -> dict:
+    return {
+        "id": model_id,
+        "aliases": list(aliases),
+        "status": {"value": "unloaded", "args": ["llama-server.exe", "--alias", model_id, *args]},
+        "context_length": 262144,  # the model's training context, not what the slots get
+    }
+
+
+def test_probe_llamacpp_router_per_slot(server):
+    base, routes = server
+    routes["/props"] = ROUTER_PROPS
+    routes["/v1/models"] = {
+        "data": [
+            _router_model("other", "--kv-unified-per-slot", "8192"),
+            _router_model("m", "--kv-unified-per-slot", "32768", "--parallel", "4", "--kv-unified"),
+        ]
+    }
+    assert _probe(base) == context.ContextInfo(32768, "llama.cpp router /v1/models")
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (("--ctx-size", "65536", "--parallel", "4"), 16384),  # split across the slots
+        (("-c", "65536", "-np", "4", "--kv-unified"), 65536),  # unified: one slot can use it all
+        (("--ctx-size", "8192"), 8192),
+    ],
+)
+def test_probe_llamacpp_router_ctx_size(server, args, expected):
+    base, routes = server
+    routes["/props"] = ROUTER_PROPS
+    routes["/v1/models"] = {"data": [_router_model("x", *args, aliases=("m",))]}
+    assert _probe(base) == context.ContextInfo(expected, "llama.cpp router /v1/models")
+
+
+def test_probe_llamacpp_router_unknown(server):
+    base, routes = server
+    routes["/props"] = ROUTER_PROPS
+    routes["/v1/models"] = {"data": [_router_model("m", "--parallel", "4"), _router_model("n")]}
+    assert _probe(base) is None  # no context argument: the training context applies, unknown here
+
+
 def test_probe_litellm(server):
     base, routes = server
     routes["/model/info"] = {

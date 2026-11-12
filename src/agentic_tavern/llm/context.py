@@ -4,7 +4,10 @@ The OpenAI API has no field for the context size, so ``probe_context`` asks the 
 
 - vLLM:      ``GET /v1/models`` → ``data[].max_model_len``
 - KoboldCpp: ``GET /api/extra/true_max_context_length`` → ``value``
-- llama.cpp: ``GET /props`` → ``default_generation_settings.n_ctx`` (KoboldCpp emulates it too)
+- llama.cpp: ``GET /props`` → ``default_generation_settings.n_ctx`` (KoboldCpp emulates it too). A llama-server
+  router (``--models-preset``; its ``/props`` says ``"role": "router"`` and ``n_ctx: 0``) runs each model as a child
+  process, so the size comes from the model's launch arguments in ``GET /v1/models`` → ``data[].status.args``.
+  ``/props?model=`` would answer too, but it makes the router load that model, evicting the one in use.
 - LiteLLM:   ``GET /model/info`` → ``data[].model_info.max_input_tokens``. This comes from LiteLLM's model database
   or the proxy config's ``model_info``, not from the backend, so it is null for aliases LiteLLM does not know and
   only as accurate as the config for a local backend behind the proxy.
@@ -92,6 +95,41 @@ _PROBES: tuple[tuple[str, str, Callable[[object, str], object]], ...] = (
 )
 
 
+def _arg(args: list, *names: str) -> str | None:
+    """The value after the last of ``names`` in a command line."""
+    value = None
+    for i, a in enumerate(args[:-1]):
+        if a in names:
+            value = args[i + 1]
+    return value
+
+
+def _router_slot_context(body: object, model: str) -> int | None:
+    """Per-slot context of ``model`` on a llama-server router, from its launch arguments in ``/v1/models``."""
+    data = body.get("data") if isinstance(body, dict) else None
+    entries = [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+    entry = next(
+        (d for d in entries if model == d.get("id") or model in (d.get("aliases") or [])), None
+    )
+    args = _get(entry, "status", "args")
+    if not isinstance(args, list):
+        return None
+    args = [str(a) for a in args]
+    try:
+        per_slot = _arg(args, "--kv-unified-per-slot")
+        if per_slot is not None:
+            return int(per_slot)
+        ctx = _arg(args, "--ctx-size", "-c")
+        # 0 or absent means the model's training context, which the arguments don't show
+        if ctx is None or int(ctx) <= 0:
+            return None
+        # llama.cpp splits a non-unified KV cache evenly across the slots; a unified one lets any slot use all of it
+        parallel = 1 if "--kv-unified" in args else int(_arg(args, "--parallel", "-np") or 1)
+        return int(ctx) // max(parallel, 1)
+    except ValueError:
+        return None
+
+
 def probe_context(base_url: str, api_key: str, model: str) -> ContextInfo | None:
     """Ask the server how much context ``model`` has (blocking; None when no known endpoint answers)."""
     v1 = base_url.rstrip("/")
@@ -99,6 +137,11 @@ def probe_context(base_url: str, api_key: str, model: str) -> ContextInfo | None
     for source, template, extract in _PROBES:
         body = _get_json(template.format(v1=v1, root=root), api_key)
         if body is None:
+            continue
+        if source == "llama.cpp /props" and _get(body, "role") == "router":
+            value = _router_slot_context(_get_json(f"{v1}/models", api_key), model)
+            if isinstance(value, int) and value > 0:
+                return ContextInfo(value, "llama.cpp router /v1/models")
             continue
         value = extract(body, model)
         if isinstance(value, int) and not isinstance(value, bool) and value > 0:
