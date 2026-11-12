@@ -1,0 +1,154 @@
+"""Cheap deterministic checks of the planner's answers, for the rule breaks a replay of 0.4.0 games across planner
+models found most often (local models make them more, cloud ones too): the beat sheet naming the player instead of
+"you", moments for characters who are not there or did not act, witness lists without the event's own actor,
+directions for absent characters, actors deciding what the player does.
+
+``*_problems`` return rule breaks phrased for the model, which ``LLMClient.structured(check=…)`` shows back once to be
+fixed; ``fix_*`` repair what can be repaired without asking and return what they changed."""
+
+import re
+from typing import TYPE_CHECKING
+
+from agentic_tavern.models import PLAYER_ID
+
+from .ids import is_adhoc, resolve, resolve_one
+from .prompts import characters, name_of
+from .prose_checks import MIN_NAME_PART, names_player
+
+if TYPE_CHECKING:
+    from .llm_schemas import ActorProposal, Adjudication, DirectorTurn
+    from .state import GameState
+
+_CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
+_TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
+_QUOTED = re.compile(r'"[^"\n]*"|“[^”]*”')
+
+
+def _present_after(game: GameState, res: Adjudication) -> set[str]:
+    return set(game.scene.present_character_ids) | set(
+        resolve(game, res.scene_update.add_present_ids, allow_player=False)
+    )
+
+
+def adjudication_problems(
+    game: GameState, proposals: dict[str, ActorProposal], res: Adjudication
+) -> list[str]:
+    player = game.player.name
+    sheet = res.beat_sheet
+    problems = []
+    named = [
+        ("outcome", sheet.outcome),
+        *((f"moments[{i}].does", m.does) for i, m in enumerate(sheet.moments)),
+        *((f"may_state[{i}]", f) for i, f in enumerate(sheet.may_state)),
+        ("closing_hook", sheet.closing_hook),
+    ]
+    for field, text in named:
+        if text and (hit := names_player(text, player)):
+            problems.append(
+                f'beat_sheet.{field} calls the player "{player}" ("…{hit}…"): the prose is in the second person, '
+                'so write "you"'
+            )
+    chars = characters(game)
+    present = _present_after(game, res)
+    for i, m in enumerate(sheet.moments):
+        cid = resolve_one(game, m.who, allow_player=True)
+        if cid == PLAYER_ID and (m.says or m.does):
+            problems.append(
+                f"beat_sheet.moments[{i}] scripts the player: what {player} says and does is theirs alone; "
+                "put what they perceive in outcome"
+            )
+        elif cid in chars:
+            c = chars[cid]
+            if cid not in present and cid not in proposals:
+                problems.append(
+                    f"beat_sheet.moments[{i}] is {c.name} ({cid}), who is not present: list them in "
+                    "scene_update.add_present_ids if they arrive in this beat, else drop the moment"
+                )
+            elif m.says and cid not in proposals and not is_adhoc(c):
+                problems.append(
+                    f"beat_sheet.moments[{i}] gives lines to {c.name} ({cid}), who made no proposal this beat: "
+                    "drop the lines (they may still react silently)"
+                )
+    return problems
+
+
+def fix_witnesses(game: GameState, res: Adjudication) -> list[str]:
+    """Whoever does something perceives it: add each event's actors to its witnesses."""
+    added = []
+    for e in res.accepted_events:
+        have = {resolve_one(game, w) or w.strip().lower() for w in e.witness_ids}
+        for a in e.actor_ids:
+            key = resolve_one(game, a) or a.strip().lower()
+            if key and key not in have:
+                e.witness_ids.append(a)
+                have.add(key)
+                added.append(a)
+    return (
+        [f"added actors to their events' witnesses: {', '.join(dict.fromkeys(added))}"]
+        if added
+        else []
+    )
+
+
+def _absent(game: GameState, d: DirectorTurn) -> tuple[set[str], list[str], list[str]]:
+    """(who is present or entering, absent ids given directions, absent ids marked urgent)."""
+    here = set(game.scene.present_character_ids) | set(
+        resolve(game, d.enter_character_ids, allow_player=False)
+    )
+    directed = [
+        cid
+        for a in d.actor_directions
+        if (cid := resolve_one(game, a.character_id, allow_player=False)) and cid not in here
+    ]
+    urgent = [c for c in resolve(game, d.urgent_character_ids, allow_player=False) if c not in here]
+    return here, directed, urgent
+
+
+def director_problems(game: GameState, d: DirectorTurn) -> list[str]:
+    _, directed, urgent = _absent(game, d)
+    return [
+        f"{name_of(game, cid)} ({cid}) is not present but is in {field}: add them to enter_character_ids if they "
+        "should come in now, else leave them out"
+        for field, ids in (("actor_directions", directed), ("urgent_character_ids", urgent))
+        for cid in dict.fromkeys(ids)
+    ]
+
+
+def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
+    """Drop directions and urgency for characters who are neither present nor entering."""
+    here, directed, urgent = _absent(game, d)
+    if not directed and not urgent:
+        return []
+    d.actor_directions = [
+        a
+        for a in d.actor_directions
+        if resolve_one(game, a.character_id, allow_player=False) not in directed
+    ]
+    d.urgent_character_ids = [
+        raw
+        for raw in d.urgent_character_ids
+        if (cid := resolve_one(game, raw, allow_player=False)) is None or cid in here
+    ]
+    dropped = ", ".join(name_of(game, c) for c in dict.fromkeys([*directed, *urgent]))
+    return [f"dropped directions for absent characters: {dropped}"]
+
+
+def actor_problems(game: GameState, cid: str, p: ActorProposal) -> list[str]:
+    """The actor makes the player the subject of its action or events: it is deciding what the player does."""
+    player = game.player.name
+    names = sorted({player, *player.split()}, key=len, reverse=True)  # the full name first
+    parts = [re.escape(x) for x in names if len(x) >= MIN_NAME_PART]
+    # "Mira's bag falls" is about the bag: a possessive (straight or typographic apostrophe) is not the subject
+    subject = re.compile(
+        rf"^(?:you|the player|{'|'.join(parts)})\b(?!['{_TYPOGRAPHIC_APOSTROPHE}]s)", re.IGNORECASE
+    )
+    problems = []
+    for field, text in [("action", p.action), *(("proposed_events", e) for e in p.proposed_events)]:
+        for clause in _CLAUSES.split(_QUOTED.sub("…", text or "")):
+            if subject.match(clause.strip(" *-…")):
+                problems.append(
+                    f'{field} has the player act ("{clause.strip()[:80]}"): propose only what '
+                    f"{name_of(game, cid)} does; what {player} does, says or feels is the player's to decide"
+                )
+                break
+    return problems

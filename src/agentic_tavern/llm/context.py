@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 PROBE_TIMEOUT_S = 5
+USER_AGENT = "AgenticTavern"  # sent with every request to an OpenAI-compatible endpoint (here and in ``client``)
 # What the engine's prompts need (README "Models"; devel/docs/experiments/0.3.0-long-games.md). Group cards want 32k.
 RECOMMENDED_CONTEXT = 16_000
 # English prompts measured ~4.2 chars/token (Gemma tokenizer). A cut is flagged when the server counts fewer than
@@ -53,7 +54,12 @@ def _get_json(url: str, api_key: str) -> object:
     if not url.startswith(("http://", "https://")):
         return None
     request = urllib.request.Request(  # noqa: S310 - scheme checked above; URL is the configured endpoint
-        url, headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+        url,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_S) as response:  # noqa: S310 - as above

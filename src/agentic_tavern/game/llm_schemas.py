@@ -234,6 +234,11 @@ class ActorProposal(BaseModel):
     key_phrase: str = _f(
         "A short exact phrase that must be said verbatim (a name, a promise, a password), else empty"
     )
+    exact_words: str = _f(
+        "Only if your record limits how you speak (only another language or script, only single words, only "
+        "signs): everything you say aloud, exactly as it is said - e.g. the Russian itself, in Cyrillic. "
+        "speech_intent still gives its plain meaning. Else empty"
+    )
     action: str = _f("What you physically do (may be empty)")
     proposed_events: list[str] = _f(
         "World changes you attempt (the Game Master decides outcomes)", []
@@ -304,6 +309,10 @@ class Moment(BaseModel):
     key_phrase: str = _f(
         "The NPC's own key_phrase from their proposal, verbatim; else empty (never invent one)"
     )
+    exact_words: str = _f(
+        "The NPC's own exact_words from their proposal, copied exactly (the writer uses them as they are and never "
+        "translates them); else empty"
+    )
     tone: str = _f("How it comes across (one or two words)")
 
 
@@ -313,7 +322,9 @@ class BeatSheet(BaseModel):
     )
     moments: list[Moment] = _f("What happens in this beat, in order", [])
     may_state: list[str] = _f(
-        "Facts the prose may state openly now (things the player perceives or learns)", []
+        "Facts the prose may now reveal (things the player perceives or learns); the writer shows them through "
+        "what is seen, said and done",
+        [],
     )
     closing_hook: str = _f(
         "The final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'). Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap."

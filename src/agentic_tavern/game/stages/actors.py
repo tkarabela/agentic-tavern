@@ -8,6 +8,7 @@ from agentic_tavern import nlp
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.knowledge import recall_candidates
 from agentic_tavern.game.llm_schemas import ActorProposal
+from agentic_tavern.game.planner_checks import actor_problems
 from agentic_tavern.game.steps import ActorStep
 from agentic_tavern.game.transcript import step
 
@@ -64,6 +65,7 @@ async def _act(
             trace=st.calls,
             temperature=0.8,
             require=("intent",),
+            check=lambda p: actor_problems(game, cid, p),
         )
         turn.proposals[cid] = proposal
         said = f"says: {proposal.speech_intent}" if proposal.speech_intent else ""

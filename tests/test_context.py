@@ -212,3 +212,32 @@ def test_detect_context_probes_once(monkeypatch):
     assert len(calls) == 1
     assert client.describe()["context"] == 32768
     assert not client.describe()["context_low"]
+
+
+def test_requests_identify_the_engine():
+    """Both the context probe (urllib) and the OpenAI client send ``User-Agent: AgenticTavern``."""
+    agents: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            agents.append(self.headers.get("User-Agent"))
+            body = json.dumps({"object": "list", "data": [{"id": "m", "object": "model"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):  # noqa: A002 - matches the overridden signature
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/v1"
+        _probe(base)
+        llm = LLMClient(LLMConfig(base_url=base, api_key="k", model="m", role="planner"))
+        assert asyncio.run(llm.check_status())["status"] == "ok"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert len(agents) >= 2 and set(agents) == {context.USER_AGENT} == {"AgenticTavern"}

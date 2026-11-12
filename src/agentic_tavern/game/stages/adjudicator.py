@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import StepKind
 from agentic_tavern.game.llm_schemas import Adjudication
+from agentic_tavern.game.planner_checks import adjudication_problems, fix_witnesses
 from agentic_tavern.game.transcript import step
 
 from .actors import recall
@@ -41,11 +42,14 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             trace=st.calls,
             temperature=0.6,
             require=("beat_sheet.closing_hook",),
+            check=lambda r: adjudication_problems(game, turn.proposals, r),
         )
+        fixed = fix_witnesses(game, res)
         st.summary = (
             f"beat {res.beat_status} · {len(res.accepted_events)} events, {len(res.rejected)} rejected"
             + (" · scene closed" if res.scene_closed else "")
             + f" · {res.turn_summary}"
+            + "".join(f" · {f}" for f in fixed)
         )
         st.data = res.model_dump()
     turn.res = res

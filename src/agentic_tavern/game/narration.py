@@ -238,7 +238,11 @@ async def _review(
     # Mechanical problems (quotes, third person, pasted input) always count. Keyword hits on the player's actions
     # are only *suspects*: the regex cannot tell "you nod" from "she waits until you answer", so when the planner
     # editor runs it judges them; without the editor (disabled or failed) they count as problems, as before.
-    problems = C.quote_issues(text, sheet) + C.pov_issues(text, game.player.name)
+    problems = (
+        C.quote_issues(text, sheet)
+        + C.pov_issues(text, game.player.name)
+        + C.exact_words_issues(game, text, sheet)
+    )
     if purpose == Purpose.TURN:
         problems += C.echoes_player(text, player_text)
     suspects = _agency_suspects(game, text, player_text) if purpose == Purpose.TURN else []
@@ -377,6 +381,8 @@ def _correction(
                 f'write in the second person: outside dialogue {game.player.name} is always "you", '
                 f'never "{game.player.name}"'
             )
+        elif p.startswith(C.EXACT_WORDS):
+            notes.append(p.removeprefix(f"{C.EXACT_WORDS}: "))
         elif p.startswith(C.ECHO):
             notes.append(
                 f"do not restate {game.player.name}'s own words or actions; continue from them"

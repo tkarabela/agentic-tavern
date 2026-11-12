@@ -94,6 +94,12 @@
             "title": "Action",
             "type": "string"
           },
+          "exact_words": {
+            "default": "",
+            "description": "Only if your record limits how you speak (only another language or script, only single words, only signs): everything you say aloud, exactly as it is said - e.g. the Russian itself, in Cyrillic. speech_intent still gives its plain meaning. Else empty",
+            "title": "Exact Words",
+            "type": "string"
+          },
           "inner_thought": {
             "default": "",
             "description": "Private thought (never shown to others)",
@@ -169,6 +175,7 @@
           "intent",
           "speech_intent",
           "key_phrase",
+          "exact_words",
           "action",
           "proposed_events",
           "reveals",
@@ -598,7 +605,7 @@
             "description": "short = 1 paragraph, medium = 2-3, long = 4-5"
           },
           "may_state": {
-            "description": "Facts the prose may state openly now (things the player perceives or learns)",
+            "description": "Facts the prose may now reveal (things the player perceives or learns); the writer shows them through what is seen, said and done",
             "items": {
               "type": "string"
             },
@@ -3321,6 +3328,12 @@
             "title": "Does",
             "type": "string"
           },
+          "exact_words": {
+            "default": "",
+            "description": "The NPC's own exact_words from their proposal, copied exactly (the writer uses them as they are and never translates them); else empty",
+            "title": "Exact Words",
+            "type": "string"
+          },
           "key_phrase": {
             "default": "",
             "description": "The NPC's own key_phrase from their proposal, verbatim; else empty (never invent one)",
@@ -3351,6 +3364,7 @@
           "does",
           "says",
           "key_phrase",
+          "exact_words",
           "tone"
         ],
         "title": "Moment",

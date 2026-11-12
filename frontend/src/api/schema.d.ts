@@ -517,6 +517,12 @@ export interface components {
        */
       action: string;
       /**
+       * Exact Words
+       * @description Only if your record limits how you speak (only another language or script, only single words, only signs): everything you say aloud, exactly as it is said - e.g. the Russian itself, in Cyrillic. speech_intent still gives its plain meaning. Else empty
+       * @default
+       */
+      exact_words: string;
+      /**
        * Inner Thought
        * @description Private thought (never shown to others)
        * @default
@@ -822,7 +828,7 @@ export interface components {
       length: components["schemas"]["ProseLength"];
       /**
        * May State
-       * @description Facts the prose may state openly now (things the player perceives or learns)
+       * @description Facts the prose may now reveal (things the player perceives or learns); the writer shows them through what is seen, said and done
        */
       may_state: string[];
       /**
@@ -2369,6 +2375,12 @@ export interface components {
        * @default
        */
       does: string;
+      /**
+       * Exact Words
+       * @description The NPC's own exact_words from their proposal, copied exactly (the writer uses them as they are and never translates them); else empty
+       * @default
+       */
+      exact_words: string;
       /**
        * Key Phrase
        * @description The NPC's own key_phrase from their proposal, verbatim; else empty (never invent one)

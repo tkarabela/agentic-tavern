@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 
 from .context import (
     RECOMMENDED_CONTEXT,
+    USER_AGENT,
     ContextInfo,
     cut_warning,
     estimate_tokens,
@@ -168,7 +169,10 @@ class LLMClient:
     def __init__(self, config: LLMConfig) -> None:
         self.config = config
         self._client = AsyncOpenAI(
-            api_key=config.api_key, base_url=config.base_url, timeout=config.timeout or TIMEOUT_S
+            api_key=config.api_key,
+            base_url=config.base_url,
+            timeout=config.timeout or TIMEOUT_S,
+            default_headers={"User-Agent": USER_AGENT},  # replaces the SDK's "AsyncOpenAI/Python …"
         )
         self.context: ContextInfo | None = (
             ContextInfo(config.context, "tavern.toml") if config.context else None
@@ -358,10 +362,13 @@ class LLMClient:
         temperature: float = 0.4,
         retries: int = 2,
         require: tuple[str, ...] = (),
+        check: Callable[[T], Sequence[str]] | None = None,
     ) -> T:
         """Call the model and parse its JSON into ``output``.
 
         ``require`` lists dotted field paths that must be non-empty for the answer to count.
+        ``check`` lists rule breaks in a valid answer (soft): the answer is shown back once with them to fix, and the
+        best answer so far is returned if the fix does not come back clean.
         """
         system = (
             f"{system}\n\nRespond with a single JSON object only, matching this structure "
@@ -380,6 +387,9 @@ class LLMClient:
         ]
         params = self.params(stage, temperature, MAX_TOKENS)
         last_error = ""
+        fallback: tuple[T, LLMCall] | None = (
+            None  # a valid answer that failed ``check``, in case the fix fails
+        )
         for attempt in range(1, retries + 2):
             call = LLMCall(
                 stage=stage,
@@ -455,6 +465,31 @@ class LLMClient:
                     },
                 ]
                 continue
+            problems = list(check(result)) if check else []
+            if problems and fallback is None and attempt <= retries:
+                call.error = "check: " + "; ".join(problems)
+                last_error = call.error
+                fallback = (result, call)
+                messages = [
+                    *base,
+                    {"role": "assistant", "content": content},
+                    {
+                        "role": "user",
+                        "content": "That answer breaks these rules:\n"
+                        + "\n".join(f"- {p}" for p in problems)
+                        + "\nReturn the corrected, complete JSON object only.",
+                    },
+                ]
+                continue
             call.ok = True
+            if problems:  # still not clean after one fix: keep it, the stage's own fixes and Validate take over
+                call.error = "check (kept): " + "; ".join(problems)
+            return result
+        if (
+            fallback is not None
+        ):  # the fix attempts failed outright: the checked answer is still usable
+            result, call = fallback
+            call.ok = True
+            call.error = call.error.replace("check: ", "check (kept): ", 1)
             return result
         raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")

@@ -200,13 +200,21 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
             ]
             if m.does:
                 bits.append(m.does)
-            if m.says:
+            # constrained speech (another language, single words): the writer never learns its meaning
+            if m.exact_words:
+                bits.append(
+                    f'— says exactly this, as it is; the narration never translates or explains it: "{m.exact_words}"'
+                )
+            elif m.says:
                 bits.append(f"— says, in their own words: {m.says}")
-            if m.key_phrase:
+            if m.key_phrase and m.key_phrase not in m.exact_words:
                 bits.append(f'— must say exactly: "{m.key_phrase}"')
             lines.append("- " + " ".join(b for b in bits if b))
     if sheet.may_state:
-        lines.append("You may state: " + "; ".join(sheet.may_state))
+        lines.append(
+            "Facts this beat may reveal — through what is seen, said and done, never as a summary: "
+            + "; ".join(sheet.may_state)
+        )
     if sheet.closing_hook:
         lines.append(
             f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"

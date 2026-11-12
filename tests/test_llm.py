@@ -216,3 +216,43 @@ def test_the_planner_sees_an_enum_as_its_values():
     assert '"length": "short" | "medium" | "long"' in hint
     assert '"pressure": "low" | "medium" | "high"' in hint
     assert Pick.model_validate_json('{"length": "long"}').length == ProseLength.LONG == "long"
+
+
+# --- structured(check=…): rule breaks in a valid answer are shown back once ---
+
+
+def ask_checked(llm: LLMClient, trace: list[LLMCall]) -> Reply:
+    return asyncio.run(
+        llm.structured(
+            stage="s",
+            label="l",
+            system="SYS",
+            user="USER",
+            output=Reply,
+            trace=trace,
+            check=lambda r: [] if r.count > 0 else ["count must be positive"],
+        )
+    )
+
+
+def test_a_rule_break_is_shown_back_once_to_fix():
+    llm, sent = client_answering(('{"count": 0}', "stop"), ('{"count": 2}', "stop"))
+    trace: list[LLMCall] = []
+    assert ask_checked(llm, trace).count == 2
+    assert trace[0].error == "check: count must be positive" and not trace[0].ok and trace[1].ok
+    assert sent[1][2] == {"role": "assistant", "content": '{"count": 0}'}
+    assert "breaks these rules:\n- count must be positive" in sent[1][3]["content"]
+
+
+def test_an_unfixed_rule_break_is_kept_after_one_try():
+    llm, sent = client_answering(('{"count": 0}', "stop"), ('{"count": -1, "text": "b"}', "stop"))
+    trace: list[LLMCall] = []
+    assert ask_checked(llm, trace) == Reply(text="b", count=-1)
+    assert len(sent) == 2 and trace[1].ok and trace[1].error.startswith("check (kept)")
+
+
+def test_a_failed_fix_falls_back_to_the_checked_answer():
+    llm, _ = client_answering(('{"count": 0, "text": "a"}', "stop"), ("", "stop"), ("", "stop"))
+    trace: list[LLMCall] = []
+    assert ask_checked(llm, trace) == Reply(text="a", count=0)
+    assert trace[0].ok and trace[0].error.startswith("check (kept)")

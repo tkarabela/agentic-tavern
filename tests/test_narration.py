@@ -269,3 +269,35 @@ def test_model_hints_reach_the_editor_and_never_force_a_rewrite(game, monkeypatc
         narration.write_prose(game, models(FakeLLM({}), writer, no_editor), beat, player_text="hi")
     )
     assert len(writer.prose_messages) == 1
+
+
+def test_constrained_speech_reaches_the_writer_as_exact_words(game):
+    s = sheet(
+        moments=[
+            Moment(
+                who="maine",
+                does="raises his glass",
+                says="says he likes your tie",
+                exact_words="Мне нравится ваш галстук.",
+            )
+        ],
+        may_state=["The glass is empty."],
+    )
+    note = W.writer_messages(game, "hi", s)[-1]["content"]
+    assert '"Мне нравится ваш галстук."' in note and "never translates" in note
+    assert "likes your tie" not in note  # the writer never learns the meaning
+    assert "may reveal — through what is seen, said and done, never as a summary: The glass" in note
+    assert "You may state" not in note
+
+
+def test_missing_exact_words_force_a_rewrite(game):
+    s = sheet(moments=[Moment(who="maine", says="greets you", exact_words="Добрый вечер.")])
+    assert C.exact_words_issues(game, 'Maine nods. "Добрый вечер!"', s) == []
+    assert C.exact_words_issues(game, 'Maine nods. "Добрый,  вечер…"', s) == []
+    assert C.exact_words_issues(game, 'Maine nods. "Good evening."', s)
+    writer = FakeLLM({}, prose=['Maine nods. "Good evening."', 'Maine nods. "Добрый вечер."'])
+    warnings = asyncio.run(
+        narration.write_prose(game, models(FakeLLM({}), writer), s, player_text="hi")
+    )
+    assert len(writer.prose_messages) == 2 and warnings == []
+    assert "Maine must say exactly “Добрый вечер.”" in writer.prose_messages[1][-1]["content"]

@@ -507,6 +507,8 @@ remember it clearly: say so, deflect or ask — never invent names, details or t
 what {name} would do.
 - You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
 needs you to press {player} — read THE MOMENT; sometimes just be present, react, or go about your business.
+- If your record limits how you speak (only another language or script, only single words, only signs), put \
+everything you say, exactly in that form, in exact_words, and its plain meaning in speech_intent.
 - React to what was actually said: never ask what it already answered. speech_intent is only what you would really \
 say aloud, in your own manner; what you are after stays in intent and inner_thought — people rarely name their own \
 subtext.
@@ -716,7 +718,9 @@ decisions, words or any action they did not state.
 - The prose is in the second person: refer to the player as "you" in outcome, moments and may_state.
 - moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
 'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one, and give no \
-key_phrase otherwise. 'says' is only what is said aloud, never an NPC's subtext or aims put into words. Check each \
+key_phrase otherwise. Copy an NPC's exact_words verbatim into its moment's exact_words: the writer uses them as \
+they are and never learns their meaning. 'says' is only what is said aloud, never an NPC's subtext or aims put into \
+words. Check each \
 line against what the player just said: drop or adjust one that ignores it (e.g. a question their words already \
 answered). Never give lines \
 to an actor NPC who made no proposal. Never include NPC secrets or inner thoughts unless revealed aloud this beat. \
@@ -724,7 +728,8 @@ A present person introduced in play who is voiced by the adjudicator (SCENE) spe
 their id, and what they say or recall must fit WHAT INTRODUCED PEOPLE KNOW. An unnamed passer-by (a clerk, a guard) \
 gets 'who' = a short label ("the archivist"). Never give a newcomer's or a passer-by's lines or actions to a cast \
 member.
-- may_state: facts the player now perceives or learns that the prose may state outright.
+- may_state: facts the player now perceives or learns that the prose may reveal outright. The writer works them \
+into what is seen, said and done, so give facts, not a summary of the beat.
 - closing_hook: one short concrete image the beat comes to rest on (under 20 words). Match the beat's pressure: for \
 low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer however they \
 like — or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, no option \
@@ -774,6 +779,7 @@ def adjudicator_user(
                 "intent",
                 "speech_intent",
                 "key_phrase",
+                "exact_words",
                 "action",
                 "proposed_events",
                 "reveals",

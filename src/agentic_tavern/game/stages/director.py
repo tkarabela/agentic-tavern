@@ -15,6 +15,7 @@ from agentic_tavern.game.enums import (
 )
 from agentic_tavern.game.ids import resolve, resolve_one
 from agentic_tavern.game.llm_schemas import DirectorTurn
+from agentic_tavern.game.planner_checks import director_problems, fix_director
 from agentic_tavern.game.state import ArcRevision
 from agentic_tavern.game.steps import DirectorStep
 from agentic_tavern.game.transcript import step
@@ -160,7 +161,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 trace=st.calls,
                 temperature=0.8,
                 require=("candidates",),
+                check=lambda d: director_problems(game, d),
             )
+            fixed = fix_director(game, direction)
             turn.urgent, turn.exits, revision, threads = apply_director(game, direction)
             beat = game.current_beat
             if beat is None:  # apply_director always sets it
@@ -169,6 +172,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 f"{reason} → {beat.kind}/{beat.pressure}: {beat.description}"
                 + (" · ARC REVISED" if revision else "")
                 + (f" · new threads: {', '.join(threads)}" if threads else "")
+                + "".join(f" · {f}" for f in fixed)
             )
             st.data = DirectorStep(
                 **direction.model_dump(), reason=reason, pacing=P.pacing(game)

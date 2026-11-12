@@ -5,7 +5,7 @@ names in a text (also used on the player's speech). The continuity review and Va
 import re
 from typing import TYPE_CHECKING
 
-from .ids import cast
+from .ids import cast, resolve_one
 from .prompts import name_of
 from .writer import sheet_speakers
 
@@ -89,9 +89,32 @@ def quote_issues(text: str, sheet: BeatSheet) -> list[str]:
     issues = []
     if text.count('"') % 2 or text.count("“") != text.count("”"):
         issues.append("unbalanced quotation marks")
-    if any(m.says or m.key_phrase for m in sheet.moments) and not _QUOTES.search(text):
+    if any(m.says or m.key_phrase or m.exact_words for m in sheet.moments) and not _QUOTES.search(
+        text
+    ):
         issues.append("characters speak in the beat, but the prose has no quoted speech")
     return issues
+
+
+EXACT_WORDS = "exact words missing"
+_WORD = re.compile(r"\w+")
+
+
+def _word_run(text: str) -> str:
+    return " " + " ".join(_WORD.findall(text.lower())) + " "
+
+
+def exact_words_issues(game: GameState, text: str, sheet: BeatSheet) -> list[str]:
+    """A character with constrained speech (``exact_words``) does not say their exact words in the prose.
+
+    Words are compared, not characters, so punctuation and line breaks inside the quote do not matter."""
+    prose = _word_run(text)
+    return [
+        f"{EXACT_WORDS}: {name_of(game, resolve_one(game, m.who, allow_player=False) or m.who) if m.who else 'the speaker'} must say exactly "
+        f"“{m.exact_words}”, as it is, and the narration must not translate or explain it"
+        for m in sheet.moments
+        if m.exact_words.strip() and _word_run(m.exact_words) not in prose
+    ]
 
 
 THIRD_PERSON = "third person"
@@ -104,14 +127,20 @@ def _name_parts(name: str) -> list[str]:
     return list(dict.fromkeys(p for p in parts if len(p) >= MIN_NAME_PART))
 
 
-def pov_issues(text: str, player_name: str) -> list[str]:
-    """The narration names the player (outside quoted speech): it has slipped into the third person."""
+def names_player(text: str, player_name: str) -> str:
+    """Where ``text`` calls the player by name outside quoted speech (the name with some context), else ""."""
     narration = _QUOTES.sub('"…"', text)
     for part in _name_parts(player_name):
         m = re.search(rf"(?<!\w){re.escape(part)}(?!\w)", narration)
         if m:
-            context = narration[max(0, m.start() - 30) : m.end() + 30].strip()
-            return [f"{THIRD_PERSON}: the narration calls {player_name} by name: “…{context}…”"]
+            return narration[max(0, m.start() - 30) : m.end() + 30].strip()
+    return ""
+
+
+def pov_issues(text: str, player_name: str) -> list[str]:
+    """The narration names the player (outside quoted speech): it has slipped into the third person."""
+    if context := names_player(text, player_name):
+        return [f"{THIRD_PERSON}: the narration calls {player_name} by name: “…{context}…”"]
     return []
 
 
