@@ -1,0 +1,342 @@
+"""Engine replay: re-run a saved game through the engine with its recorded LLM answers, and no model.
+
+    python -m agentic_tavern.replay GAME_DIR [--config tavern.toml] [--until N] [--save DIR] [--keep-going]
+
+The player's actions are read back from the game's transcript (the opening, each turn's input, chapter choices, "Make
+actor" requests) and replayed in order on a new game built from the same ingested base; every LLM request is answered
+from the game's trace files (``llm.replay``). A game recorded by this engine replays to the same state; after an
+engine change the replay lists where the requests drifted (``Divergence``) and how the resulting state differs.
+
+What a replay cannot reproduce is masked when states are compared: wall-clock times (``created_at``, step
+``seconds``, call ``latency_s`` and ``first_token_s``), the change counters (``seq``, ``epoch``) and the trace keys
+built from them, and the swipe and busy flags. The settings matter: replay with the ``tavern.toml`` the game was
+played with (its per-stage parameters are part of each request), else every call shows a ``params`` divergence.
+
+``--until N --save DIR`` stops after turn N and saves the state there: a game can then be forked at any turn, however
+long ago its undo snapshots were pruned (the fork-and-probe benchmark builds its saves this way).
+"""
+
+import argparse
+import asyncio
+import dataclasses
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from agentic_tavern.game.context import TurnContext
+from agentic_tavern.game.enums import ActionKind, ChapterChoice, EntryKind, StepKind
+from agentic_tavern.game.migrations import load_game
+from agentic_tavern.game.stages.promote import promote_character
+from agentic_tavern.game.state import GameState, LastAction
+from agentic_tavern.game.story import continue_story, end_story, new_game, start_game
+from agentic_tavern.game.transcript import add_system
+from agentic_tavern.game.turn import run_turn
+from agentic_tavern.llm.models import Models
+from agentic_tavern.llm.replay import Cassette, Divergence, ReplayClient
+from agentic_tavern.settings import Paths, load_settings
+from agentic_tavern.storage import traces
+from agentic_tavern.storage.games import GameStore
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
+    from agentic_tavern.game.state import Entry
+    from agentic_tavern.llm.status import ModelInfo
+    from agentic_tavern.llm.trace import LLMCall
+    from agentic_tavern.settings import LLMConfig, Settings
+
+type ActionName = Literal["opening", "turn", "continue", "end", "make_actor"]
+
+
+@dataclass(frozen=True)
+class Action:
+    """One thing the player did. ``turn``: the turn it played (``make_actor``: the turn it followed)."""
+
+    kind: ActionName
+    turn: int
+    text: str = ""  # turn: the player's input
+    character_id: str = ""  # make_actor
+    brief: str = ""  # make_actor
+
+
+def actions(game: GameState) -> list[Action]:
+    """The player's actions that produced ``game``, read back from its transcript, in order."""
+    out: list[Action] = []
+    by_turn: dict[int, list[Entry]] = {}
+    for e in game.transcript:
+        by_turn.setdefault(e.turn, []).append(e)
+    for turn, entries in sorted(by_turn.items()):
+        if turn == 0:
+            out.append(Action("opening", 0))
+        else:
+            player = next((e for e in entries if e.kind == EntryKind.PLAYER), None)
+            if player is not None:
+                out.append(Action("turn", turn, text=player.text))
+            elif any(e.step and e.step.name == StepKind.ARC_PLANNER for e in entries):
+                out.append(Action("continue", turn))
+            elif any(e.kind == EntryKind.CHAPTER and e.text == "Epilogue" for e in entries):
+                out.append(Action("end", turn))
+        for e in entries:
+            st = e.step
+            if st and st.name == StepKind.PROMOTE and st.data.get("manual"):
+                character = st.data.get("character") or {}
+                cid = character.get("id") or _promoted_id(st.title, game)
+                out.append(
+                    Action("make_actor", turn, character_id=cid, brief=st.data.get("brief", ""))
+                )
+    return out
+
+
+def _promoted_id(title: str, game: GameState) -> str:
+    """The id of the person a failed "Make actor" step was about (its title ends with their name)."""
+    name = title.rpartition(" · ")[2]
+    return next((c.id for c in game.extras if c.name == name), "")
+
+
+def recorded_calls(
+    game: GameState, calls: Callable[[Entry], list[LLMCall]]
+) -> list[tuple[int, LLMCall]]:
+    """Every LLM call of the game's steps, with the turn it was made in, in call order."""
+    return [(e.turn, c) for e in game.transcript if e.step for c in calls(e)]
+
+
+def recorded_models(game: GameState) -> dict[str, ModelInfo]:
+    """What the game's seed step recorded about its models (``Models.describe``), by role; empty if nothing."""
+    for e in game.transcript:
+        if e.step and e.step.name == StepKind.SEED:
+            models = e.step.data.get("models") or {}
+            return {
+                role: models[role]
+                for role in ("planner", "writer")
+                if isinstance(models.get(role), dict)
+            }
+    return {}
+
+
+def replay_models(settings: Settings, cassette: Cassette, game: GameState) -> Models:
+    """Clients for both roles that answer from ``cassette``, configured as ``settings`` say, under the model names
+    the game was played with."""
+    planner, writer = settings.models()
+    info = recorded_models(game)
+
+    def client(config: LLMConfig, role: str) -> ReplayClient:
+        model = (info.get(role) or {}).get("model")
+        return ReplayClient(
+            dataclasses.replace(config, model=model) if model else config, cassette, info.get(role)
+        )
+
+    # two clients even for one model, as ``ModelsProvider`` builds them: the role is part of each recorded call
+    return Models(client(planner, "planner"), client(writer, "writer"))
+
+
+@dataclass
+class Replay:
+    game: GameState  # the replayed game
+    cassette: Cassette
+    actions: list[Action]
+    done: int = 0  # actions replayed
+
+    @property
+    def divergences(self) -> list[Divergence]:
+        return self.cassette.divergences
+
+
+def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object, object, None]:
+    if action.kind == "opening":
+        return start_game(game, ctx)
+    if action.kind == "turn":
+        return run_turn(game, action.text, ctx)
+    if action.kind == "continue":
+        return continue_story(game, ctx)
+    if action.kind == "end":
+        return end_story(game, ctx)
+    return promote_character(game, ctx, action.character_id, action.brief, manual=True)
+
+
+async def _play(game: GameState, ctx: TurnContext, action: Action) -> None:
+    """``action`` as ``game.sessions`` runs it (the last action recorded, a failure noted in the transcript)."""
+    if action.kind in ("turn", "continue", "end"):
+        game.last_action = (
+            LastAction(kind=ActionKind.TURN, text=action.text)
+            if action.kind == "turn"
+            else LastAction(
+                kind=ActionKind.CHAPTER,
+                choice=ChapterChoice.END if action.kind == "end" else ChapterChoice.CONTINUE,
+            )
+        )
+        game.swipe_index, game.swipe_count = 0, 1
+    try:
+        await _work(game, ctx, action)
+    except Exception as exc:  # noqa: BLE001 - as a background turn: the failure goes into the transcript
+        if action.kind != "make_actor":  # its step shows the failure
+            add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
+    finally:
+        game.busy, game.current_step = False, ""
+        game.touch()
+
+
+async def replay(
+    recorded: GameState,
+    calls: Callable[[Entry], list[LLMCall]],
+    settings: Settings,
+    *,
+    until_turn: int | None = None,
+    stop_at_divergence: bool = False,
+    after: Callable[[GameState, Action], None] | None = None,
+) -> Replay:
+    """Replay ``recorded`` (``calls``: a step entry's recorded calls) up to ``until_turn`` (default: the end).
+
+    ``stop_at_divergence``: stop after the first action whose requests differ from the recording. ``after``: called
+    with the game after each action (e.g. to save the state at chosen turns)."""
+    cassette = Cassette(recorded_calls(recorded, calls))
+    game = new_game(
+        recorded.base, recorded.card_first_mes, recorded.greeting, game_id=recorded.game_id
+    )
+    game.created_at = recorded.created_at
+    cassette.bind(lambda: game.turn)
+    ctx = TurnContext(replay_models(settings, cassette, recorded), settings)
+    todo = [a for a in actions(recorded) if until_turn is None or a.turn <= until_turn]
+    result = Replay(game, cassette, todo)
+    for action in todo:
+        await _play(game, ctx, action)
+        result.done += 1
+        if after is not None:
+            after(game, action)
+        if stop_at_divergence and cassette.divergences:
+            break
+    if result.done == len(todo):
+        cassette.divergences.extend(cassette.unused(until_turn=until_turn))
+    return result
+
+
+# --- comparing states -------------------------------------------------------------------------------------------
+
+GAME_MASK = frozenset(
+    {"seq", "epoch", "created_at", "busy", "current_step", "swipe_index", "swipe_count"}
+)
+ENTRY_MASK = frozenset({"seq", "streaming"})
+STEP_MASK = frozenset({"trace", "call_count", "seconds"})
+CALL_MASK: frozenset[str] = frozenset()  # a replay serves the recorded latencies too
+
+
+def normalized(game: GameState, calls: Callable[[Entry], list[LLMCall]] | None = None) -> dict:
+    """``game`` as plain JSON with its steps' calls, without what a replay cannot reproduce (see the module doc).
+
+    ``calls``: where a step's calls are (default: on the step, as in a game played in this process)."""
+    data = game.model_dump(mode="json", exclude=set(GAME_MASK))
+    for entry, raw in zip(game.transcript, data["transcript"], strict=True):
+        for key in ENTRY_MASK:
+            raw.pop(key, None)
+        step = raw.get("step")
+        if step is None or entry.step is None:
+            continue
+        for key in STEP_MASK:
+            step.pop(key, None)
+        found = calls(entry) if calls else entry.step.calls
+        step["calls"] = [c.model_dump(mode="json", exclude=set(CALL_MASK)) for c in found]
+    return data
+
+
+def differences(a: object, b: object, *, limit: int = 50, path: str = "") -> list[str]:
+    """Where two JSON values differ, as ``path: a != b`` lines (at most ``limit``)."""
+    out: list[str] = []
+
+    def walk(x: object, y: object, where: str) -> None:
+        if len(out) >= limit or x == y:
+            return
+        if isinstance(x, dict) and isinstance(y, dict):
+            for k in [*x, *(k for k in y if k not in x)]:
+                walk(x.get(k, "<missing>"), y.get(k, "<missing>"), f"{where}.{k}")
+            return
+        if isinstance(x, list) and isinstance(y, list) and len(x) == len(y):
+            for i, (xi, yi) in enumerate(zip(x, y, strict=True)):
+                walk(xi, yi, f"{where}[{i}]")
+            return
+        out.append(f"{where or '.'}: {_short(x)} != {_short(y)}")
+
+    walk(a, b, path)
+    return out
+
+
+def _short(value: object, width: int = 160) -> str:
+    text = json.dumps(value, ensure_ascii=False) if not isinstance(value, str) else repr(value)
+    if isinstance(value, list):
+        text = f"[{len(value)} items] {text}"
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+# --- the command line -------------------------------------------------------------------------------------------
+
+
+def _load(game_dir: Path) -> tuple[GameState, Callable[[Entry], list[LLMCall]]]:
+    game = load_game(json.loads((game_dir / "state.json").read_text(encoding="utf-8")))
+    return game, lambda entry: traces.calls(game_dir, entry)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m agentic_tavern.replay", description=__doc__.split("\n\n")[0]
+    )
+    ap.add_argument("game_dir", type=Path, help="a saved game's folder (state.json and traces/)")
+    ap.add_argument(
+        "--config",
+        type=Path,
+        help="the tavern.toml the game was played with (default: as the server)",
+    )
+    ap.add_argument("--until", type=int, help="stop after this turn")
+    ap.add_argument("--save", type=Path, help="save the replayed game into this games folder")
+    ap.add_argument(
+        "--keep-going", action="store_true", help="do not stop at the first divergent action"
+    )
+    ap.add_argument(
+        "--show", type=int, default=20, help="divergences and differences to print (default 20)"
+    )
+    args = ap.parse_args(argv)
+
+    paths = Paths.from_env()
+    if args.config:
+        paths = dataclasses.replace(paths, config=args.config)
+    settings = load_settings(paths)
+    recorded, calls = _load(args.game_dir)
+    result = asyncio.run(
+        replay(
+            recorded, calls, settings, until_turn=args.until, stop_at_divergence=not args.keep_going
+        )
+    )
+    game, cassette = result.game, result.cassette
+    out = sys.stdout
+    out.write(
+        f"{recorded.game_id}: replayed {result.done} of {len(result.actions)} actions to turn {game.turn}, "
+        f"{cassette.served} of {len(cassette)} recorded calls served\n"
+    )
+    for d in result.divergences[: args.show]:
+        out.write("  " + str(d).replace("\n", "\n    ") + "\n")
+    if len(result.divergences) > args.show:
+        out.write(f"  ... {len(result.divergences) - args.show} more divergences\n")
+    diffs: list[str] = []
+    compared = (
+        args.until is None or args.until >= recorded.turn
+    )  # else no recorded state to compare
+    if compared:
+        diffs = differences(normalized(recorded, calls), normalized(game), limit=args.show + 1)
+        for line in diffs[: args.show]:
+            out.write(f"  differs {line}\n")
+        if len(diffs) > args.show:
+            out.write("  ... more differences\n")
+    if args.save:
+        GameStore(args.save).save(game)
+        out.write(f"saved to {args.save / game.game_id}\n")
+    identical = not result.divergences and not diffs
+    state = ("differs" if diffs else "matches") if compared else "not compared (stopped early)"
+    out.write(
+        "identical\n"
+        if identical and compared
+        else f"{len(result.divergences)} divergence(s), state {state}\n"
+    )
+    return 0 if identical else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

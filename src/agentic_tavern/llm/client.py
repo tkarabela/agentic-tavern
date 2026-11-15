@@ -269,6 +269,16 @@ class LLMClient:
             **({"extra_body": extra} if extra else {}),
         }
 
+    async def _create(self, call: LLMCall, **request: Any) -> Any:  # noqa: ANN401 - the SDK's completion or stream
+        """Send one request (``call``: its record so far). The seam ``llm.replay.ReplayClient`` replaces."""
+        del call
+        return await self._client.chat.completions.create(**request)
+
+    def _elapsed(self, call: LLMCall, started: float, *, first_token: bool = False) -> float:
+        """Seconds since ``started`` (``perf_counter``), for ``call``'s latency or its first token."""
+        del call, first_token
+        return round(time.perf_counter() - started, 2)
+
     async def prose(
         self,
         *,
@@ -304,7 +314,8 @@ class LLMClient:
             started = time.perf_counter()
             text, finish = "", None
             try:
-                stream = await self._client.chat.completions.create(
+                stream = await self._create(
+                    call,
                     model=cfg.model,
                     # Callers build plain role/content dicts, which is exactly the OpenAI message shape.
                     messages=cast("list[ChatCompletionMessageParam]", messages),
@@ -321,20 +332,20 @@ class LLMClient:
                     delta = chunk.choices[0].delta.content or ""
                     if delta:
                         if call.first_token_s is None:
-                            call.first_token_s = round(time.perf_counter() - started, 2)
+                            call.first_token_s = self._elapsed(call, started, first_token=True)
                         text += delta
                         if on_delta:
                             on_delta(text)
                     finish = chunk.choices[0].finish_reason or finish
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
-                call.latency_s = round(time.perf_counter() - started, 2)
+                call.latency_s = self._elapsed(call, started)
                 call.raw_response = text
                 call.error = _error_text(exc)
                 last_error = call.error
                 if isinstance(exc, _CONFIG_ERRORS):
                     raise self.config_error(exc) from exc
                 continue
-            call.latency_s = round(time.perf_counter() - started, 2)
+            call.latency_s = self._elapsed(call, started)
             call.raw_response = text
             self._check_cut(call, messages, params["max_tokens"])
             cleaned = clean_prose(text, truncated=finish == "length")
@@ -404,20 +415,21 @@ class LLMClient:
             trace.append(call)
             started = time.perf_counter()
             try:
-                response = await self._client.chat.completions.create(
+                response = await self._create(
+                    call,
                     model=self.config.model,
                     messages=messages,
                     response_format={"type": "json_object"},
                     **params,
                 )
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
-                call.latency_s = round(time.perf_counter() - started, 2)
+                call.latency_s = self._elapsed(call, started)
                 call.error = _error_text(exc)
                 last_error = call.error
                 if isinstance(exc, _CONFIG_ERRORS):
                     raise self.config_error(exc) from exc
                 continue
-            call.latency_s = round(time.perf_counter() - started, 2)
+            call.latency_s = self._elapsed(call, started)
             choice = response.choices[0]
             content = choice.message.content or ""
             call.raw_response = content

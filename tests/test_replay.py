@@ -1,0 +1,275 @@
+"""Engine replay: a game played against a scripted endpoint replays to the same state from its trace files, and a
+changed request is reported as a divergence."""
+
+import asyncio
+from typing import Any
+
+import pytest
+from openai.types import CompletionUsage
+from openai.types.chat import ChatCompletion, ChatCompletionChunk
+from openai.types.chat.chat_completion import Choice
+from openai.types.chat.chat_completion_chunk import Choice as ChunkChoice
+from openai.types.chat.chat_completion_chunk import ChoiceDelta
+from openai.types.chat.chat_completion_message import ChatCompletionMessage
+from openai.types.completion_usage import PromptTokensDetails
+
+from agentic_tavern import replay as R
+from agentic_tavern.game import story
+from agentic_tavern.game.context import TurnContext
+from agentic_tavern.game.llm_schemas import (
+    AcceptedEvent,
+    ActorProposal,
+    Adjudication,
+    BeatCandidate,
+    ContinuityCheck,
+    DirectorTurn,
+    NarrationPlan,
+    PlayerAction,
+)
+from agentic_tavern.game.state import LastAction
+from agentic_tavern.game.turn import run_turn
+from agentic_tavern.llm.client import LLMClient
+from agentic_tavern.llm.models import Models
+from agentic_tavern.llm.replay import Cassette, _raised
+from agentic_tavern.llm.trace import LLMCall
+from agentic_tavern.settings import LLMConfig, Paths, Settings
+from agentic_tavern.storage import traces
+from agentic_tavern.storage.games import GameStore
+from tests.fakes import sheet
+
+PLANNER = LLMConfig(base_url="http://planner/v1", api_key="x", model="p-model")
+WRITER = LLMConfig(base_url="http://writer/v1", api_key="x", model="w-model", role="writer")
+
+
+class Scripted(LLMClient):
+    """A live client whose endpoint is a script: queued answers per stage (an exception is raised instead)."""
+
+    def __init__(self, config: LLMConfig, answers: dict[str, list]) -> None:
+        super().__init__(config)
+        self.answers = answers
+        self._probed = True
+
+    async def _create(self, call: LLMCall, **request: Any) -> Any:
+        queue = self.answers.get(call.stage) or []
+        answer = queue.pop(0) if queue else ContinuityCheck().model_dump_json()
+        if isinstance(answer, Exception):
+            raise answer
+        usage = CompletionUsage(
+            prompt_tokens=100,
+            completion_tokens=len(answer) // 4,
+            total_tokens=100 + len(answer) // 4,
+            prompt_tokens_details=PromptTokensDetails(cached_tokens=64),
+        )
+        if not request.get("stream"):
+            message = ChatCompletionMessage(role="assistant", content=answer)
+            return ChatCompletion(
+                id="x",
+                object="chat.completion",
+                created=0,
+                model=request["model"],
+                choices=[Choice(index=0, finish_reason="stop", message=message)],
+                usage=usage,
+            )
+
+        async def stream():
+            for i in range(0, len(answer), 7):
+                delta = ChoiceDelta(content=answer[i : i + 7])
+                yield ChatCompletionChunk(
+                    id="x",
+                    object="chat.completion.chunk",
+                    created=0,
+                    model=request["model"],
+                    choices=[ChunkChoice(index=0, delta=delta)],
+                )
+            done = ChunkChoice(index=0, delta=ChoiceDelta(), finish_reason="stop")
+            for choices, u in (([done], None), ([], usage)):
+                yield ChatCompletionChunk(
+                    id="x",
+                    object="chat.completion.chunk",
+                    created=0,
+                    model=request["model"],
+                    choices=choices,
+                    usage=u,
+                )
+
+        return stream()
+
+
+def _json(*models) -> list[str]:
+    return [m.model_dump_json() for m in models]
+
+
+def play(game, tmp_path) -> Settings:
+    """The opening and one turn against scripted endpoints: a malformed answer, a failed request, a second actor."""
+    planner = Scripted(
+        PLANNER,
+        {
+            "opening": _json(NarrationPlan(beat_sheet=sheet(outcome=""))),
+            "interpreter": [
+                '{"summary": 3, "speech": ',  # not JSON: retried with the validation error
+                *_json(
+                    PlayerAction(
+                        summary="Kael asks for the shard",
+                        speech="Give it back.",
+                        observable_by_npcs="Kael: Give it back.",
+                        addressed_character_ids=["Lucy"],
+                        materiality="material",
+                    )
+                ),
+            ],
+            "director": _json(
+                DirectorTurn(
+                    candidates=[BeatCandidate(description="Lucy bargains", thread_id="t1")],
+                    scene_goal="bargain",
+                    enter_character_ids=["kiwi"],
+                )
+            ),
+            "actor": _json(
+                ActorProposal(
+                    intent="bargain", speech_intent="asks what it's worth", mood="amused"
+                ),
+                ActorProposal(intent="watch", mood="bored", action="sits down"),
+            ),
+            "adjudicator": _json(
+                Adjudication(
+                    beat_sheet=sheet(),
+                    turn_summary="Kael demands the shard; Lucy bargains.",
+                    beat_status="landed",
+                    accepted_events=[
+                        AcceptedEvent(description="Kiwi arrives", actor_ids=["kiwi"], public=True)
+                    ],
+                )
+            ),
+        },
+    )
+    writer = Scripted(
+        WRITER,
+        {
+            "writer": [
+                'Neon hums. Lucy looks up. "Took you long enough."',
+                ConnectionError("the server went away"),  # retried
+                'Lucy leans in. "What\'s it worth to you?"',
+            ]
+        },
+    )
+    settings = Settings(paths=Paths.under(tmp_path), planner=PLANNER, writer=WRITER)
+    ctx = TurnContext(Models(planner, writer), settings)
+    asyncio.run(story.start_game(game, ctx))
+    game.last_action = LastAction(text="Give it back.")  # as ``GameSessions.take_turn`` records it
+    asyncio.run(run_turn(game, "Give it back.", ctx))
+    return settings
+
+
+def saved(game, tmp_path):
+    """``game`` saved and read back, as the replay command reads it (calls in the trace files)."""
+    store = GameStore(tmp_path / "games")
+    store.save(game)
+    loaded = store.load(game.game_id)
+    return loaded, lambda entry: traces.calls(tmp_path / "games" / game.game_id, entry)
+
+
+def test_a_recorded_game_replays_identically(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    attempts = [(c.stage, c.attempt, c.error[:15]) for _, c in R.recorded_calls(recorded, calls)]
+    assert ("interpreter", 2, "") in attempts and ("writer", 1, "ConnectionError") in attempts
+
+    assert [a.kind for a in R.actions(recorded)] == ["opening", "turn"]
+    result = asyncio.run(R.replay(recorded, calls, settings))
+    assert result.done == 2 and result.divergences == []
+    assert result.cassette.served == len(result.cassette)
+    assert R.differences(R.normalized(recorded, calls), R.normalized(result.game)) == []
+
+
+def test_a_changed_request_is_a_divergence(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+
+    def edited(entry):
+        out = [c.model_copy(deep=True) for c in calls(entry)]
+        for c in out:
+            if c.stage == "adjudicator":
+                c.messages[-2]["content"] += "\nAn instruction the engine no longer sends."
+        return out
+
+    result = asyncio.run(R.replay(recorded, edited, settings))
+    (d,) = result.divergences
+    assert (d.kind, d.turn, d.stage) == ("prompt", 1, "adjudicator")
+    assert "-An instruction the engine no longer sends." in d.detail
+    # the recorded answer was still served: the state is the same
+    assert R.differences(R.normalized(recorded, calls), R.normalized(result.game)) == []
+
+
+def test_missing_and_unused_calls(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+
+    def renamed(
+        entry,
+    ):  # as if the engine had stopped asking for the director and asked for a new stage
+        out = [c.model_copy() for c in calls(entry)]
+        for c in out:
+            if c.stage == "director":
+                c.stage = "planner2"
+        return out
+
+    result = asyncio.run(R.replay(recorded, renamed, settings))
+    kinds = {(d.kind, d.stage) for d in result.divergences}
+    assert ("missing", "director") in kinds and ("unused", "planner2") in kinds
+
+
+def test_until_stops_after_a_turn(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    result = asyncio.run(R.replay(recorded, calls, settings, until_turn=0))
+    assert result.game.turn == 0 and result.done == 1 and result.divergences == []
+
+
+def test_cassette_series_and_attempts():
+    def call(attempt: int, answer: str) -> LLMCall:
+        return LLMCall(stage="s", label="l", role="planner", attempt=attempt, raw_response=answer)
+
+    cassette = Cassette([(1, call(1, "a")), (1, call(2, "b")), (1, call(1, "c"))])
+    assert len(cassette) == 3
+    cassette.bind(lambda: 1)
+    take = cassette.take
+    assert take(call(1, "")).raw_response == "a"
+    assert take(call(2, "")).raw_response == "b"
+    assert (
+        take(call(3, "")).raw_response == "b"
+    )  # an attempt more than recorded: the last answer again
+    assert take(call(1, "")).raw_response == "c"
+    with pytest.raises(LookupError):
+        take(call(1, ""))
+    assert [d.kind for d in cassette.divergences] == ["attempt", "missing"]
+
+
+def test_only_exceptions_are_raised_again():
+    def raised(error: str) -> str:
+        found = _raised(LLMCall(stage="s", error=error))
+        return f"{type(found).__name__}: {found}" if found else ""
+
+    assert (
+        raised("APIConnectionError: Connection error.") == "APIConnectionError: Connection error."
+    )
+    assert raised("prompt too long for the model's context - BadRequestError: 400") == (
+        "BadRequestError: 400"
+    )
+    # answers that came back and were refused by the client: served as answers
+    for error in (
+        "check: Lucy speaks for the player",
+        "empty response",
+        "required fields empty: x",
+    ):
+        assert raised(error) == ""
+
+
+def test_the_recorded_latency_is_reported(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    result = asyncio.run(R.replay(recorded, calls, settings))
+    latencies = [
+        c.latency_s
+        for _, c in R.recorded_calls(result.game, lambda e: e.step.calls if e.step else [])
+    ]
+    assert latencies == [c.latency_s for _, c in R.recorded_calls(recorded, calls)]
