@@ -133,11 +133,11 @@ class GameSessions:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    def _begin(self, game: GameState, action: LastAction) -> None:
+    def _begin(self, game: GameState, ctx: TurnContext, action: LastAction) -> None:
         """A new turn or chapter choice: the previous turn's swipe variants are moot; snapshot for undo."""
         self.store.clear_swipes(game)
         # before last_action changes: the snapshot keeps the previous turn's action for its swipes
-        self.store.snapshot(game)
+        self.store.snapshot(game, ctx.game.undo_turns)
         game.last_action, game.swipe_index, game.swipe_count = action, 0, 1
 
     def _replace(self, game_id: str, old: GameState, new: GameState) -> GameState:
@@ -229,7 +229,7 @@ class GameSessions:
         if not text:
             raise InvalidRequestError("empty input")
         ctx = self._context(game)
-        self._begin(game, LastAction(kind=ActionKind.TURN, text=text))
+        self._begin(game, ctx, LastAction(kind=ActionKind.TURN, text=text))
         self._spawn(game, run_turn(game, text, ctx))
         return game.turn + 1
 
@@ -239,7 +239,7 @@ class GameSessions:
         if game.arc_state != ArcState.AWAITING_CHOICE:
             raise ConflictError("the chapter has not ended")
         ctx = self._context(game)
-        self._begin(game, LastAction(kind=ActionKind.CHAPTER, choice=choice))
+        self._begin(game, ctx, LastAction(kind=ActionKind.CHAPTER, choice=choice))
         self._spawn(game, self._replay(game, ctx))
 
     def make_actor(self, game_id: str, character_id: str, brief: str = "") -> None:
@@ -269,7 +269,11 @@ class GameSessions:
         self.store.clear_swipes(game)
         previous = self.store.pop_snapshot(game)
         if previous is None:
-            raise InvalidRequestError("nothing to undo")
+            raise InvalidRequestError(
+                "nothing to undo"
+                if game.turn < 1
+                else "the state before this turn is no longer kept ([game] undo_turns)"
+            )
         previous = self._replace(game_id, game, previous)
         previous.swipe_index, previous.swipe_count = 0, 1  # its variants went when it was played on
         self.store.save(previous)

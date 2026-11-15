@@ -66,11 +66,16 @@ rep_pen = 1.05
 #
 # continuity_check: after each writer draft the planner checks the prose against what was decided, and the writer
 # rewrites once if needed; false skips that call (the deterministic checks still run).
+#
+# undo_turns: a game keeps a full copy of its state from before each of its latest undo_turns turns, for undo and
+# swipes; older copies are deleted except those from the start of a scene or a chapter, which stay so a fork can
+# start there. 0 keeps every copy (a 100-turn game then takes a few hundred MB).
 [game]
 actor_recent_events = 80
 actor_event_chunk = 20
 actor_own_events = 20
 continuity_check = true
+undo_turns = 10
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

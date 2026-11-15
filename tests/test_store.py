@@ -410,6 +410,13 @@ def test_step_calls_come_on_their_own(client, services, base_state):
     got = client.get(f"/api/games/{game.game_id}/entries/{step.id}/calls").json()
     assert [c["messages"] for c in got] == [[{"role": "user", "content": "x"}]]
     assert client.get(f"/api/games/{game.game_id}/entries/99/calls").status_code == 404
+    services.games._games.pop(
+        game.game_id
+    )  # read it again, as after a restart: the calls from the trace file
+    g = client.get(f"/api/games/{game.game_id}").json()
+    assert next(e["step"] for e in g["entries"] if e["kind"] == "step")["call_count"] == 1
+    got = client.get(f"/api/games/{game.game_id}/entries/{step.id}/calls").json()
+    assert [c["messages"] for c in got] == [[{"role": "user", "content": "x"}]]
 
 
 def test_the_chapter_choice_ends_the_story_or_plans_the_next_chapter(

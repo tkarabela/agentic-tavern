@@ -228,6 +228,9 @@ class GameSettings:
     continuity_check: bool = (
         True  # the planner checks each writer draft against what was decided (design doc §11.1)
     )
+    # undo snapshots kept for this many latest turns (0: all); those of scene and chapter starts stay for good
+    # (a stopgap while games are JSON files: revisit once storage moves to rows / SQLite, so forks reach any turn)
+    undo_turns: int = 10
 
     def __post_init__(self) -> None:
         if (

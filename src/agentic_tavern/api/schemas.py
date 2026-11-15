@@ -228,7 +228,7 @@ class StepView(BaseModel):
             summary=step.summary,
             seconds=step.seconds,
             data=step_data(step.name, step.data),
-            call_count=len(step.calls),
+            call_count=len(step.calls) or step.call_count,
         )
 
 

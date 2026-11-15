@@ -1,8 +1,13 @@
 """The file stores: games (saves, snapshots, undo), runs and the ingestion cache."""
 
+import json
+import shutil
+
 import pytest
 
 from agentic_tavern.game import transcript
+from agentic_tavern.game.enums import EntryKind
+from agentic_tavern.game.state import StepInfo
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import CardAnalysis, CastEntry
 from agentic_tavern.storage import CardCache, GameStore, RunStore
@@ -94,3 +99,109 @@ def test_the_card_cache_keeps_the_player_independent_stages(base_state, tmp_path
     assert CardCache(tmp_path, version="v10").load("test-card") is None  # new prompts: a miss
     (tmp_path / "test-card.v9.json").write_text('{"analysis": {}}', encoding="utf-8")
     assert cache.load("test-card") is None  # damaged: a miss, not an error
+
+
+def _step(game, name, *contents):
+    """Add a step entry with one call per content."""
+    calls = [LLMCall(stage=name, messages=[{"role": "user", "content": c}]) for c in contents]
+    return transcript.add(game, EntryKind.STEP, step=StepInfo(name=name, calls=calls))
+
+
+def _contents(store, game_id, entry):
+    return [c.messages[0]["content"] for c in store.calls(game_id, entry)]
+
+
+def test_llm_calls_live_in_trace_files_not_in_the_states(game, tmp_path):
+    store = GameStore(tmp_path)
+    seed = _step(game, "seed", "a", "b")
+    store.save(game)
+    raw = json.loads((tmp_path / game.game_id / "state.json").read_text(encoding="utf-8"))
+    saved = raw["transcript"][seed.id]["step"]
+    assert "calls" not in saved and saved["call_count"] == 2 and saved["trace"]
+    assert (tmp_path / game.game_id / "traces" / "turn-0.jsonl").exists()
+
+    loaded = store.load(game.game_id)
+    entry = loaded.transcript[seed.id]
+    assert entry.step is not None and entry.step.calls == [] and entry.step.call_count == 2
+    assert _contents(store, game.game_id, entry) == ["a", "b"]
+
+    store.save(game)  # nothing new: nothing appended
+    lines = (tmp_path / game.game_id / "traces" / "turn-0.jsonl").read_text(encoding="utf-8")
+    assert len(lines.splitlines()) == 1
+
+
+def test_swipe_variants_of_a_turn_keep_their_own_calls(game, tmp_path):
+    store = GameStore(tmp_path)
+    store.save(game)
+    store.snapshot(game)  # before turn 1
+    game.turn = 1
+    first = _step(game, "director", "first try")
+    store.save_variant(game, 0)
+    retry = store.load_snapshot(game, 1)
+    assert retry is not None
+    retry.seq = game.seq + 1  # as GameSessions._replace does
+    retry.turn = 1
+    second = _step(retry, "director", "second try")
+    assert first.id == second.id  # the same entry id in both variants
+    store.save_variant(retry, 1)
+
+    v0, v1 = store.load_variant(game, 0), store.load_variant(game, 1)
+    assert v0 is not None and v1 is not None
+    assert _contents(store, game.game_id, v0.transcript[first.id]) == ["first try"]
+    assert _contents(store, game.game_id, v1.transcript[second.id]) == ["second try"]
+
+
+def test_old_snapshots_are_pruned_except_scene_starts(game, tmp_path):
+    store = GameStore(tmp_path)
+    d = tmp_path / game.game_id
+    for turn in range(8):
+        game.turn = turn
+        if turn == 3:
+            game.scene_start_turn = (
+                3  # turn 3 closed a scene: the state before turn 4 starts the next
+            )
+        _step(game, "commit", f"turn {turn}")
+        store.save(game)
+        store.snapshot(game, undo_turns=2)
+    names = sorted(p.name for p in d.glob("turn-*.json"))
+    # turn 1: the game's start (scene_start_turn 0); turn 4: the new scene; 7 and 8: the latest two
+    assert names == ["turn-1.keep.json", "turn-4.keep.json", "turn-7.json", "turn-8.json"]
+    assert len(list((d / "traces").glob("*.jsonl"))) == 8  # every turn's calls stay
+
+    game.turn = 8
+    assert store.pop_snapshot(game) is not None
+    game.turn = 7
+    assert store.pop_snapshot(game) is not None
+    game.turn = 6
+    assert store.pop_snapshot(game) is None  # older than undo_turns
+    assert store.load_snapshot(game, 4) is not None
+
+    with pytest.raises(FileNotFoundError, match="no longer kept"):
+        store.fork(game, 5)
+    forked = store.fork(game, 3)  # the state before turn 4 is kept
+    assert forked.turn == 3
+    fd = tmp_path / forked.game_id
+    assert sorted(p.name for p in fd.glob("turn-*.json")) == ["turn-1.keep.json"]
+    entry = next(e for e in forked.transcript if e.step and e.turn == 2)
+    assert _contents(store, forked.game_id, entry) == ["turn 2"]  # the traces came along
+
+
+def test_saves_with_calls_inside_their_steps_still_load_and_move_them_out(game, tmp_path):
+    store = GameStore(tmp_path)
+    step = _step(game, "writer", "old")
+    store.save(game)
+    path = tmp_path / game.game_id / "state.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["transcript"][step.id]["step"] = {  # as 0.4.0 saved it
+        "name": "writer",
+        "calls": [{"stage": "writer", "messages": [{"role": "user", "content": "old"}]}],
+    }
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    shutil.rmtree(tmp_path / game.game_id / "traces")
+
+    legacy = store.load(game.game_id)
+    assert _contents(store, game.game_id, legacy.transcript[step.id]) == ["old"]
+    store.save(legacy)
+    again = store.load(game.game_id)
+    assert again.transcript[step.id].step.calls == []  # pyrefly: ignore[missing-attribute] - a step entry
+    assert _contents(store, game.game_id, again.transcript[step.id]) == ["old"]

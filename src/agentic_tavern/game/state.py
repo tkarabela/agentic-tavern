@@ -67,7 +67,11 @@ class StepInfo(BaseModel):
     status: StepStatus = StepStatus.RUNNING
     summary: str = ""
     data: dict = {}
-    calls: list[LLMCall] = []
+    # the step's LLM calls, in memory only: saves keep them in the game's trace files (``storage.traces``), under
+    # the key ``trace``; ``call_count`` says how many there are. Saves from before 0.4.1 have them here instead.
+    calls: list[LLMCall] = Field(default=[], exclude=True)
+    trace: str = ""
+    call_count: int = 0
     seconds: float | None = None
 
 

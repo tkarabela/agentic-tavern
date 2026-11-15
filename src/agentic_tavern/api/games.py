@@ -180,7 +180,7 @@ async def step_calls(game_id: str, entry_id: int, games: GamesDep) -> list[LLMCa
     entry = next((e for e in games.get(game_id).transcript if e.id == entry_id), None)
     if entry is None or entry.step is None:
         raise NotFoundError("no such step")
-    return entry.step.calls
+    return games.store.calls(game_id, entry)
 
 
 @router.post("/{game_id}/retry-start", status_code=202)
