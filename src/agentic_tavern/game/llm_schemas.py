@@ -304,7 +304,9 @@ class Moment(BaseModel):
         "character id (a person introduced in play has one too); for an unnamed passer-by a short label "
         "('the archivist'); empty for the world / environment"
     )
-    does: str = _f("What visibly happens or what they do - observable only")
+    does: str = _f(
+        "What visibly happens or what they do - observable only; the player is 'you', never their name"
+    )
     says: str = _f("Gist of what they say, in plain words (the writer voices it); empty if silent")
     key_phrase: str = _f(
         "The NPC's own key_phrase from their proposal, verbatim; else empty (never invent one)"
@@ -318,12 +320,13 @@ class Moment(BaseModel):
 
 class BeatSheet(BaseModel):
     outcome: str = _f(
-        "How the player's attempts turn out, as observable facts. Never the player's feelings, words or new actions."
+        "How your attempts turn out, as observable facts, written to the player as 'you' (never their "
+        "name). Never the player's feelings, words or new actions."
     )
     moments: list[Moment] = _f("What happens in this beat, in order", [])
     may_state: list[str] = _f(
-        "Facts the prose may now reveal (things the player perceives or learns); the writer shows them through "
-        "what is seen, said and done",
+        "Facts the prose may now reveal (things you perceive or learn), written to the player as 'you' "
+        "(never their name); the writer shows them through what is seen, said and done",
         [],
     )
     closing_hook: str = _f(

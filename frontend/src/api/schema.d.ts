@@ -828,7 +828,7 @@ export interface components {
       length: components["schemas"]["ProseLength"];
       /**
        * May State
-       * @description Facts the prose may now reveal (things the player perceives or learns); the writer shows them through what is seen, said and done
+       * @description Facts the prose may now reveal (things you perceive or learn), written to the player as 'you' (never their name); the writer shows them through what is seen, said and done
        */
       may_state: string[];
       /**
@@ -838,7 +838,7 @@ export interface components {
       moments: components["schemas"]["Moment"][];
       /**
        * Outcome
-       * @description How the player's attempts turn out, as observable facts. Never the player's feelings, words or new actions.
+       * @description How your attempts turn out, as observable facts, written to the player as 'you' (never their name). Never the player's feelings, words or new actions.
        * @default
        */
       outcome: string;
@@ -2371,7 +2371,7 @@ export interface components {
     Moment: {
       /**
        * Does
-       * @description What visibly happens or what they do - observable only
+       * @description What visibly happens or what they do - observable only; the player is 'you', never their name
        * @default
        */
       does: string;

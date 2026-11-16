@@ -710,12 +710,16 @@ set up has played out and something new can start — not merely because the NPC
 While the player is still engaging with it, it is in_progress.
 
 BEAT SHEET (for the writer)
+- The beat sheet is written to the player, in the second person: "you", "your". This differs from accepted_events, \
+which are a third-person record. In outcome, moments[].does, may_state and closing_hook, never call the player by \
+name or "the player": write "the latch gives under your hand", not "under Rhea's hand"; "Bram hands you the \
+key", not "hands Rhea the key"; "Bram saw you pocket the compass", not "saw Rhea pocket it". Only an NPC's own \
+words ('says', exact_words) may use the player's name.
 - The beat sheet is the player's point of view: only what they can see, hear or otherwise perceive from where they \
 are. Anything happening out of their sight or earshot (an NPC in another room, a whisper they cannot hear) goes into \
 accepted_events with its own witnesses, never into the beat sheet.
 - outcome: what the player perceives as the result of their attempts. Facts only: never the player's feelings, \
 decisions, words or any action they did not state.
-- The prose is in the second person: refer to the player as "you" in outcome, moments and may_state.
 - moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
 'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one, and give no \
 key_phrase otherwise. Copy an NPC's exact_words verbatim into its moment's exact_words: the writer uses them as \
