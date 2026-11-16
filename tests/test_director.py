@@ -9,9 +9,12 @@ from agentic_tavern.game.llm_schemas import (
     PlayerAction,
     SceneUpdate,
 )
+from agentic_tavern.game.planner_checks import director_problems, fix_director
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director, director_reason
+from agentic_tavern.game.world import arc_progress, behind_budget, stale_milestones
 from agentic_tavern.models import (
+    Milestone,
     Thread,
 )
 
@@ -155,3 +158,98 @@ def test_director_exits_take_effect_only_through_the_adjudicator(game):
     leave = Adjudication(scene_update=SceneUpdate(remove_present_ids=["maine"]))
     commit(game, {}, leave, PlayerAction(summary="x"))
     assert "maine" not in game.scene.present_character_ids
+
+
+# --- chapter pacing (0.4.2; devel/docs/experiments/0.4.x-chapter-pacing.md) ---
+
+
+def _four_milestones(game):
+    game.arc.milestones = [Milestone(id=f"m{i}", title=f"Step {i}") for i in range(1, 5)]
+    game.milestone_status = {f"m{i}": "pending" for i in range(1, 5)}
+
+
+def test_the_finale_comes_when_only_the_climax_is_left(game):
+    _four_milestones(game)
+    game.turn = 5
+    commit(
+        game,
+        {},
+        Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m1", status="reached")]),
+    )
+    assert game.arc_state == "active" and arc_progress(game) == (1, 3)
+    updates = [
+        MilestoneUpdate(milestone_id="m2", status="reached"),
+        MilestoneUpdate(milestone_id="m3", status="abandoned"),
+    ]
+    changes = commit(game, {}, Adjudication(milestone_updates=updates))
+    assert game.arc_state == "finale" and game.milestone_status["m4"] == "pending"
+    assert "before the climax" in changes.arc
+
+
+def test_a_spent_budget_sends_the_chapter_to_its_finale(game):
+    _four_milestones(game)
+    game.turn = 39
+    commit(game, {}, Adjudication(), chapter_turns=20)
+    assert game.arc_state == "active"
+    game.turn = 40
+    changes = commit(game, {}, Adjudication(), chapter_turns=20)
+    assert game.arc_state == "finale" and "budget spent" in changes.arc
+    game.arc_state = "active"
+    game.turn = 100
+    commit(game, {}, Adjudication())  # no budget: no finale on time alone
+    assert game.arc_state == "active"
+
+
+def test_behind_budget_calls_the_director_and_shows_in_pacing(game):
+    _four_milestones(game)
+    game.force_director = False
+    game.turn = game.last_advance_turn = game.last_arc_turn = 4
+    game.last_director_turn = 1
+    assert not behind_budget(game, 20)  # inside the first quarter of the budget
+    game.turn = game.last_advance_turn = game.last_arc_turn = 6
+    assert behind_budget(game, 20) and not behind_budget(game, 0)
+    reason = director_reason(game, PlayerAction(summary="x"), 20)
+    assert reason.startswith("the arc is behind its budget") and "0 of 3" in reason
+    assert director_reason(game, PlayerAction(summary="x")) == ""  # no budget: no call
+    text = P.pacing(game, 20)
+    assert "Turns in this chapter: 6 of about 20" in text and "BEHIND ITS BUDGET" in text
+    assert "the climax, m4" in text
+    game.milestone_status["m1"] = "reached"
+    assert not behind_budget(game, 20)
+
+
+def test_a_milestone_in_view_too_long_is_flagged(game):
+    _four_milestones(game)
+    game.force_director = False
+    game.turn = 2
+    commit(
+        game,
+        {},
+        Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m2", status="active")]),
+    )
+    assert game.milestone_active_since == {"m2": 2}
+    game.turn = game.last_advance_turn = game.last_arc_turn = 8
+    game.last_director_turn = 5
+    assert stale_milestones(game)[0][0].id == "m2"
+    assert director_reason(game, PlayerAction(summary="x")).startswith(
+        "milestone m2 has been in view"
+    )
+    assert "MILESTONE m2 ('Step 2') HAS BEEN IN VIEW FOR 6 TURNS" in P.pacing(game)
+
+
+def test_director_checks_milestone_ids_when_behind(game):
+    _four_milestones(game)
+    game.turn = 10
+    off_arc = DirectorTurn(candidates=[BeatCandidate(description="a stroll")])
+    assert director_problems(game, off_arc) == []  # no budget
+    assert any("behind its chapter budget" in p for p in director_problems(game, off_arc, 20))
+    on_arc = DirectorTurn(candidates=[BeatCandidate(description="the deal", milestone_id="m1")])
+    assert director_problems(game, on_arc, 20) == []
+    dropping = DirectorTurn(
+        candidates=[BeatCandidate(description="a stroll")],
+        milestone_updates=[MilestoneUpdate(milestone_id="m3", status="abandoned")],
+    )
+    assert director_problems(game, dropping, 20) == []
+    bad = DirectorTurn(candidates=[BeatCandidate(description="x", milestone_id="m9")])
+    assert fix_director(game, bad) == ["dropped milestone ids that are not open milestones: m9"]
+    assert bad.candidates[0].milestone_id == ""

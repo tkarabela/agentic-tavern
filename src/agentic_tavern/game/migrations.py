@@ -87,11 +87,25 @@ def _item_ids(data: Raw) -> None:
             item["id"] = f"i{n}"
 
 
+def _chapter_start(data: Raw) -> None:
+    """0.4.2 counts a chapter's turn budget from ``chapter_start_turn``. Before, the turn a later chapter opened is
+    the turn of its arc planner step in the transcript (chapter 1 opens at turn 0)."""
+    if "chapter_start_turn" in data:
+        return
+    starts = [
+        e.get("turn", 0)
+        for e in data.get("transcript") or []
+        if (e.get("step") or {}).get("name") == "arc_planner"
+    ]
+    data["chapter_start_turn"] = max(starts, default=0)
+
+
 UPGRADES: list[tuple[str, Callable[[Raw], None]]] = [
     ("0.2.0", _threads_in_the_world),
     ("0.3.0", _arc_clock),
     ("0.3.0", _last_action),
     ("0.4.1", _item_ids),
+    ("0.4.2", _chapter_start),
 ]
 
 

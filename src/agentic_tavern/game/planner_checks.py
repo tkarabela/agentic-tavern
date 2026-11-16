@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.models import PLAYER_ID
 
+from .enums import OPEN_MILESTONES, ArcState, MilestoneStatus
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, name_of
 from .prose_checks import MIN_NAME_PART, names_player
+from .world import behind_budget
 
 if TYPE_CHECKING:
     from .llm_schemas import ActorProposal, Adjudication, DirectorTurn
@@ -104,21 +106,56 @@ def _absent(game: GameState, d: DirectorTurn) -> tuple[set[str], list[str], list
     return here, directed, urgent
 
 
-def director_problems(game: GameState, d: DirectorTurn) -> list[str]:
+def _open_milestones(game: GameState) -> set[str]:
+    return {
+        m.id
+        for m in game.arc.milestones
+        if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
+    }
+
+
+def director_problems(game: GameState, d: DirectorTurn, chapter_turns: int = 0) -> list[str]:
+    """``chapter_turns``: the chapter's turn budget (0: none). Behind it, the chosen beat must move an open milestone,
+    or the answer must close one (reached or abandoned)."""
     _, directed, urgent = _absent(game, d)
-    return [
+    problems = [
         f"{name_of(game, cid)} ({cid}) is not present but is in {field}: add them to enter_character_ids if they "
         "should come in now, else leave them out"
         for field, ids in (("actor_directions", directed), ("urgent_character_ids", urgent))
         for cid in dict.fromkeys(ids)
     ]
+    if d.candidates and game.arc_state == ArcState.ACTIVE and behind_budget(game, chapter_turns):
+        chosen = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
+        closes = any(
+            u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
+            for u in d.milestone_updates
+        )
+        if chosen.milestone_id not in _open_milestones(game) and not closes:
+            problems.append(
+                "the arc is behind its chapter budget (PACING): choose a beat that moves an open milestone and set "
+                "its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
+            )
+    return problems
 
 
 def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
-    """Drop directions and urgency for characters who are neither present nor entering."""
+    """Drop directions and urgency for characters who are neither present nor entering, and milestone ids that are
+    not open milestones."""
+    fixed = []
+    open_ids = _open_milestones(game)
+    bad = [
+        c.milestone_id for c in d.candidates if c.milestone_id and c.milestone_id not in open_ids
+    ]
+    if bad:
+        for c in d.candidates:
+            if c.milestone_id not in open_ids:
+                c.milestone_id = ""
+        fixed.append(
+            f"dropped milestone ids that are not open milestones: {', '.join(dict.fromkeys(bad))}"
+        )
     here, directed, urgent = _absent(game, d)
     if not directed and not urgent:
-        return []
+        return fixed
     d.actor_directions = [
         a
         for a in d.actor_directions
@@ -130,7 +167,7 @@ def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
         if (cid := resolve_one(game, raw, allow_player=False)) is None or cid in here
     ]
     dropped = ", ".join(name_of(game, c) for c in dict.fromkeys([*directed, *urgent]))
-    return [f"dropped directions for absent characters: {dropped}"]
+    return [*fixed, f"dropped directions for absent characters: {dropped}"]
 
 
 def actor_problems(game: GameState, cid: str, p: ActorProposal) -> list[str]:

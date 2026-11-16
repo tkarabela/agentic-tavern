@@ -186,6 +186,11 @@ class GameWorld(BaseModel):
     # people the story introduced (not on the card), in order: role 'mentioned' = voiced by the adjudicator,
     # 'secondary' = promoted to an actor. The cast is the base's characters followed by these (``ids.cast``).
     extras: list[CharacterRecord] = []
+    # --- 0.4.2: chapter pacing ---
+    chapter_start_turn: int = 0  # the turn the current chapter opened (its budget counts from here)
+    milestone_active_since: dict[
+        str, int
+    ] = {}  # milestone id -> the turn it was last marked active (in view)
 
     @property
     def scene_turns(self) -> int:

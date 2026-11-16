@@ -19,7 +19,15 @@ from agentic_tavern.game.planner_checks import director_problems, fix_director
 from agentic_tavern.game.state import ArcRevision
 from agentic_tavern.game.steps import DirectorStep
 from agentic_tavern.game.transcript import step
-from agentic_tavern.game.world import CLOSING_REQUESTS, add_threads, apply_milestone_updates
+from agentic_tavern.game.world import (
+    CLOSING_REQUESTS,
+    add_threads,
+    apply_milestone_updates,
+    arc_progress,
+    behind_budget,
+    chapter_turn,
+    stale_milestones,
+)
 
 if TYPE_CHECKING:
     from agentic_tavern.game.context import TurnContext
@@ -36,9 +44,10 @@ STALL_TURNS = P.STALL_TURNS
 ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 
 
-def director_reason(game: GameState, action: PlayerAction) -> str:
+def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 0) -> str:
+    """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none)."""
     if game.arc_state == ArcState.FINALE and not game.finale_ending:
-        return "arc complete — stage the finale"
+        return "the chapter has come to its finale — stage it"
     if game.force_director:
         return "scene start" + (
             f" (after the player asked to {game.pending_ooc})" if game.pending_ooc else ""
@@ -58,6 +67,20 @@ def director_reason(game: GameState, action: PlayerAction) -> str:
         and game.turn - game.last_director_turn >= STALL_DIRECTOR_GAP
     ):
         return f"story idling ({game.turn - game.last_advance_turn} turns without a consequential change)"
+    if (
+        game.arc_state == ArcState.ACTIVE
+        and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
+    ):
+        if behind_budget(game, chapter_turns):
+            done, total = arc_progress(game)
+            return (
+                f"the arc is behind its budget (chapter turn {chapter_turn(game)} of about {chapter_turns}, "
+                f"{done} of {total} milestones done before the climax)"
+            )
+        stale = stale_milestones(game)
+        if stale:
+            m, turns = stale[0]
+            return f"milestone {m.id} has been in view for {turns} turns without landing"
     if (
         game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
@@ -140,28 +163,29 @@ def apply_director(
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     action = turn.action
-    reason = director_reason(game, action)
+    budget = ctx.game.chapter_turns
+    reason = director_reason(game, action, budget)
     async with step(game, StepKind.DIRECTOR) as st:
         if action.ooc_request in CLOSING_REQUESTS:
             st.status = StepStatus.SKIPPED
             st.summary = f"skipped — the player asked to {CLOSING_REQUESTS[action.ooc_request]}"
-            st.data = DirectorStep(pacing=P.pacing(game)).model_dump()
+            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
         elif not reason:
             st.status = StepStatus.SKIPPED
             beat = game.current_beat.description if game.current_beat else "(none)"
             st.summary = f"skipped — beat still in progress: {beat}"
-            st.data = DirectorStep(pacing=P.pacing(game)).model_dump()
+            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
         else:
             direction = await ctx.planner.structured(
                 stage="director",
                 label="director turn",
                 system=P.system(game, P.DIRECTOR_SYSTEM),
-                user=P.director_user(game, action, reason),
+                user=P.director_user(game, action, reason, budget),
                 output=DirectorTurn,
                 trace=st.calls,
                 temperature=0.8,
                 require=("candidates",),
-                check=lambda d: director_problems(game, d),
+                check=lambda d: director_problems(game, d, budget),
             )
             fixed = fix_director(game, direction)
             turn.urgent, turn.exits, revision, threads = apply_director(game, direction)
@@ -175,5 +199,5 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 + "".join(f" · {f}" for f in fixed)
             )
             st.data = DirectorStep(
-                **direction.model_dump(), reason=reason, pacing=P.pacing(game)
+                **direction.model_dump(), reason=reason, pacing=P.pacing(game, budget)
             ).model_dump()

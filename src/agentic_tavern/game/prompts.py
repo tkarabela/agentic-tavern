@@ -34,7 +34,14 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import cast, is_adhoc
-from .world import item_label
+from .world import (
+    arc_progress,
+    behind_budget,
+    chapter_turn,
+    climax,
+    item_label,
+    stale_milestones,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -273,7 +280,32 @@ def recent_beats(game: GameState, n: int = 4) -> str:
     )
 
 
-def pacing(game: GameState) -> str:
+def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
+    """The chapter's lines of the PACING block: its turn budget, the arc's progress, and what to act on."""
+    if not game.arc.milestones or game.arc_state != ArcState.ACTIVE:
+        return []
+    done, total = arc_progress(game)
+    top = climax(game)
+    budget = f" of about {chapter_turns}" if chapter_turns else ""
+    lines = [
+        f"Turns in this chapter: {chapter_turn(game)}{budget}",
+        f"Milestones done before the climax: {done} of {total}"
+        + (f" (the climax, {top.id} '{top.title}', is staged by the finale)" if top else ""),
+    ]
+    if behind_budget(game, chapter_turns):
+        lines.append(
+            "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open milestone (set its milestone_id), "
+            "through what the player is already doing, or abandon a milestone that no longer fits (milestone_updates)."
+        )
+    for m, turns in stale_milestones(game):
+        lines.append(
+            f"MILESTONE {m.id} ('{m.title}') HAS BEEN IN VIEW FOR {turns} TURNS: let this beat land it, or abandon "
+            "it if the story has moved past it."
+        )
+    return lines
+
+
+def pacing(game: GameState, chapter_turns: int = 0) -> str:
     stalled = game.turn - game.last_advance_turn
     drift = game.turn - game.last_arc_turn
     lines = [
@@ -282,6 +314,7 @@ def pacing(game: GameState) -> str:
         f"Turns since the planned arc (milestones/threads) last moved: {drift}",
         f"Recent beats, kind/pressure (oldest first): {recent_beats(game)}",
         f"Previous beat status: {game.beat_status}",
+        *chapter_pacing(game, chapter_turns),
     ]
     chapter = game.pressure_history[game.chapter_first_beat :]
     if chapter:
@@ -401,6 +434,11 @@ scene has run long, choose a beat that brings it to a natural end or cuts away.
 - A surprise must alter an existing thread or NPC plan, follow from established facts, carry a cost, leave an \
 observable consequence and open new possibilities. Prefer the planned surprises when their setup exists.
 - Respect milestone preconditions; do not force them to happen.
+- Each candidate names the open milestone it moves toward (milestone_id), or leaves it empty for a beat that serves \
+the player's own business. The last milestone is the chapter's climax: the finale stages it once the others are \
+done. A chapter has a turn budget (PACING): when the arc falls behind it, prefer beats that move a milestone through \
+what the player is already doing, and abandon a milestone (milestone_updates, status abandoned) that the story has \
+moved past instead of waiting for it.
 - Give private directions to NPCs as wants/attempts, never as scripted lines.
 - An NPC knows only what they witnessed or were told: WHO KNOWS WHAT lists the private events and who knows them, \
 and the player's private_speech is known only to private_to_ids. Never direct an NPC to use, mention or hint at \
@@ -427,13 +465,16 @@ Those voiced by the adjudicator take no actor_directions; they may still enter o
 AFTER_OOC_NOTE = """The player just asked (out of character) to {what}. The new scene picks up after it: do not put \
 pressure on a sleeping, resting or absent player; open the scene gently and let them act first."""
 
-FINALE_NOTE = """ALL MILESTONES OF THIS ARC ARE DONE. Stage the finale of this chapter: pick the possible ending that best \
-fits what has actually happened (set finale_ending to its title, or a short title of your own if none fits), and \
-choose a beat that brings the central question to a head within the next few turns. The player's choices still \
-decide how it resolves."""
+FINALE_NOTE = """THIS CHAPTER HAS COME TO ITS FINALE. Stage it: pick the possible ending that best fits what has \
+actually happened (set finale_ending to its title, or a short title of your own if none fits), and choose a beat that \
+brings the central question to a head within the next few turns, through the arc's last milestone (its climax) where \
+it still fits. The player's choices still decide how it resolves."""
 
 
-def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
+def director_user(
+    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0
+) -> str:
+    """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block."""
     arc = game.arc
     milestones = [
         {
@@ -488,7 +529,8 @@ def director_user(game: GameState, action: PlayerAction, reason: str) -> str:
         f"WHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
         # volatile
         f"NPC STATE NOW (private):\n{_json(npc_now)}\n\nCURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
-        f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\nTHIS SCENE SO FAR:\n{transcript(game)}\n\n"
+        f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns)}\n\n"
+        f"THIS SCENE SO FAR:\n{transcript(game)}\n\n"
         f"PLAYER'S ACTION THIS TURN:\n{action.model_dump_json(indent=1)}\n\nWHY YOU ARE CALLED: {reason}{finale}"
     )
 
@@ -1050,14 +1092,17 @@ Design the next chapter so the story can continue: it must grow out of what actu
 - previous_summary: what the ended chapter amounted to.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
-- First re-evaluate the ended chapter as a whole. It may have ended at the player's request before its milestones \
-were reached: carry over the unfinished milestones and threads that still matter into the new arc, drop the rest, \
-and build on what actually happened and what the player showed interest in — not on what was planned.
+- First re-evaluate the ended chapter as a whole. It may have ended before its milestones were reached: carry over \
+at most 2 unfinished milestones that still matter, with their completion conditions unchanged; the rest of what is \
+unfinished goes on as threads or is dropped. Build on what actually happened and what the player showed interest \
+in — not on what was planned.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \
 Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
-- arc: a fresh premise, central question, 4-6 milestones (with preconditions and observable completion conditions, \
-none requiring a specific player decision), 2-4 causally grounded surprises, 2-4 divergent possible endings, \
-replan triggers and pacing notes. Use new milestone ids (e.g. c{{n}}m1) and surprise ids (c{{n}}s1).
+- arc: a fresh premise, central question, 4 milestones (at most 5; with preconditions and observable completion \
+conditions, none requiring a specific player decision), 2-4 causally grounded surprises, 2-4 divergent possible \
+endings, replan triggers and pacing notes. A chapter is about 20 turns of play: each milestone is a step the story \
+can reach in a few turns, and the last is the chapter's climax, which its finale stages. Use new milestone ids \
+(e.g. c{{n}}m1) and surprise ids (c{{n}}s1).
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""
 

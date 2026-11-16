@@ -28,6 +28,7 @@ from agentic_tavern.game.world import (
     apply_milestone_updates,
     apply_npc_updates,
     arc_complete,
+    budget_spent,
     carry,
     find_item,
     settle_items,
@@ -98,10 +99,12 @@ def commit(
     res: Adjudication,
     action: PlayerAction | None = None,
     names: dict[str, list[str]] | None = None,
+    chapter_turns: int = 0,
 ) -> CommitStep:
     """Apply an adjudicated beat to the state. ``action`` is the player's interpreted input (None: a beat without one).
 
     ``names``: the names in the player's speech found by NER (``[nlp] names``), by utterance; None: the heuristic.
+    ``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none).
     """
     ooc = action.ooc_request if action else OOCRequest.NONE
     # people this beat brings in get ids of their own before anything below resolves names (never a card id)
@@ -299,10 +302,16 @@ def commit(
             if open_ms
             else ""
         )
-    elif game.arc_state == ArcState.ACTIVE and arc_complete(game):
+    elif game.arc_state == ArcState.ACTIVE and (
+        arc_complete(game) or budget_spent(game, chapter_turns)
+    ):
         game.arc_state, game.force_director, game.finale_ending = ArcState.FINALE, True, ""
         game.finale_turn = game.turn
-        arc = "all milestones done → finale"
+        arc = (
+            "milestones before the climax done → finale"
+            if arc_complete(game)
+            else f"chapter budget spent ({game.turn - game.chapter_start_turn} turns) → finale"
+        )
     elif (
         game.arc_state == ArcState.FINALE
         and res.scene_closed
@@ -328,7 +337,14 @@ def commit(
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     async with step(game, StepKind.COMMIT) as st:
         names, names_trace = await speech_names(ctx, turn.action) if ctx.nlp.names else (None, {})
-        changes = commit(game, turn.proposals, turn.res, turn.action, names=names)
+        changes = commit(
+            game,
+            turn.proposals,
+            turn.res,
+            turn.action,
+            names=names,
+            chapter_turns=ctx.game.chapter_turns,
+        )
         changes.planned_exits = [P.name_of(game, c) for c in turn.exits]
         changes.nlp_names = names_trace
         lines = changes.model_dump(exclude={"kind", "nlp_names"})

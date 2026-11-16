@@ -500,6 +500,12 @@
             "$ref": "#/components/schemas/BeatKind",
             "default": "advance"
           },
+          "milestone_id": {
+            "default": "",
+            "description": "id of the open milestone this beat moves toward, else empty (a beat on the player's own business)",
+            "title": "Milestone Id",
+            "type": "string"
+          },
           "pressure": {
             "$ref": "#/components/schemas/Pressure",
             "default": "medium",
@@ -531,6 +537,7 @@
           "kind",
           "pressure",
           "thread_id",
+          "milestone_id",
           "surprise_id",
           "scores",
           "rationale"
@@ -658,6 +665,11 @@
             "$ref": "#/components/schemas/BeatKind",
             "default": "advance"
           },
+          "milestone_id": {
+            "default": "",
+            "title": "Milestone Id",
+            "type": "string"
+          },
           "pressure": {
             "anyOf": [
               {
@@ -697,6 +709,7 @@
           "kind",
           "pressure",
           "thread_id",
+          "milestone_id",
           "surprise_id",
           "scores",
           "rationale"
@@ -1500,7 +1513,7 @@
             "type": "string"
           },
           "milestones": {
-            "description": "4-6 possible milestones, roughly ordered, none requiring a specific player decision",
+            "description": "4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages",
             "items": {
               "$ref": "#/components/schemas/Milestone"
             },
@@ -2183,6 +2196,11 @@
             "title": "Chapter First Scene",
             "type": "integer"
           },
+          "chapter_start_turn": {
+            "default": 0,
+            "title": "Chapter Start Turn",
+            "type": "integer"
+          },
           "chapter_title": {
             "default": "",
             "title": "Chapter Title",
@@ -2309,6 +2327,14 @@
             },
             "title": "Ledger",
             "type": "array"
+          },
+          "milestone_active_since": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Milestone Active Since",
+            "type": "object"
           },
           "milestone_status": {
             "additionalProperties": {
@@ -2502,7 +2528,9 @@
           "current_step",
           "beat_turn",
           "chapter_first_beat",
-          "extras"
+          "extras",
+          "chapter_start_turn",
+          "milestone_active_since"
         ],
         "title": "GameWorld",
         "type": "object"

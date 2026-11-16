@@ -317,7 +317,9 @@ class DirectorArc(BaseModel):
     central_question: str = _f("The central dramatic question of the story")
     open_questions: list[str] = _f("Unresolved mysteries the story can pay off", [])
     milestones: list[Milestone] = _f(
-        "4-6 possible milestones, roughly ordered, none requiring a specific player decision", []
+        "4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last "
+        "is the chapter's climax, which its finale stages",
+        [],
     )
     surprises: list[Surprise] = _f("2-4 causally grounded surprise candidates", [])
     possible_endings: list[Ending] = _f("2-4 divergent endings - none is the 'correct' one", [])

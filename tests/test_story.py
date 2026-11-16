@@ -44,7 +44,7 @@ def test_arc_completion_finale_and_choice(game):
         ),
     )
     assert game.arc_state == "finale" and game.force_director
-    assert director_reason(game, PlayerAction(summary="x")).startswith("arc complete")
+    assert "finale" in director_reason(game, PlayerAction(summary="x"))
     apply_director(
         game,
         DirectorTurn(

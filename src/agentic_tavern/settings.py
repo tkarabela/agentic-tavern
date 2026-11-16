@@ -231,8 +231,14 @@ class GameSettings:
     # undo snapshots kept for this many latest turns (0: all); those of scene and chapter starts stay for good
     # (a stopgap while games are JSON files: revisit once storage moves to rows / SQLite, so forks reach any turn)
     undo_turns: int = 10
+    # a chapter's turn budget (0: none): the director sees it and is called when the arc falls behind it, and at
+    # twice the budget the chapter goes to its finale (devel/docs/experiments/0.4.x-chapter-pacing.md)
+    chapter_turns: int = 20
 
     def __post_init__(self) -> None:
+        if self.chapter_turns < 0:
+            msg = "need chapter_turns >= 0"
+            raise ValueError(msg)
         if (
             self.actor_recent_events < 1
             or not 1 <= self.actor_event_chunk <= self.actor_recent_events

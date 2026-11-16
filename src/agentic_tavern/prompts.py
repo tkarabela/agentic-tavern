@@ -154,6 +154,8 @@ snapshot, a flexible arc, and the seed event log.
 Principles:
 - The arc is a set of possibilities, not a railroad. Milestones have preconditions and observable completion \
 conditions, and must never require a specific player decision.
+- The arc covers the first chapter, about 20 turns of play. Plan 4 milestones (at most 5), each a step the story can \
+reach in a few turns, not a whole investigation; the last is the chapter's climax, which its finale stages.
 - Every surprise must alter an existing thread or NPC plan, be plausible from established facts (state the cause \
 and how to foreshadow it), carry a cost, leave an observable consequence, and offer the player a meaningful choice. \
 Reject pure novelty.

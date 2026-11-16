@@ -60,6 +60,9 @@ class CandidateRecord(BaseModel):
     kind: BeatKind = BeatKind.ADVANCE
     pressure: Pressure | None = None  # None: before 0.3.0, beats had no pressure
     thread_id: str = ""
+    milestone_id: str = (
+        ""  # 0.4.2: the open milestone the beat moves toward ("" before, or off the arc)
+    )
     surprise_id: str = ""
     scores: dict[
         str, int

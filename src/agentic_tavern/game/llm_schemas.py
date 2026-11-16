@@ -175,6 +175,9 @@ class BeatCandidate(BaseModel):
         Pressure.MEDIUM,
     )
     thread_id: str = _f("thread it acts on")
+    milestone_id: str = _f(
+        "id of the open milestone this beat moves toward, else empty (a beat on the player's own business)"
+    )
     surprise_id: str = _f("planned surprise id if this realises one, else empty")
     scores: BeatScores = Field(default_factory=BeatScores)
     rationale: str = ""
@@ -201,7 +204,10 @@ class DirectorTurn(BaseModel):
     enter_character_ids: list[str] = _f("cast members (not present) who should enter now", [])
     exit_character_ids: list[str] = _f("present characters who leave at the end of this beat", [])
     urgent_character_ids: list[str] = _f("present NPCs who should act this beat", [])
-    milestone_updates: list[MilestoneUpdate] = []
+    milestone_updates: list[MilestoneUpdate] = _f(
+        "Milestones whose status changes now; 'abandoned' for one that no longer fits what the player is doing",
+        [],
+    )
     arc_revision_reason: str = _f(
         "Only if the player defeated, ignored or transformed the premise: why the arc must change. Else empty."
     )

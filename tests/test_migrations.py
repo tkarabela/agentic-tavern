@@ -62,3 +62,25 @@ def test_old_saves_get_carried_item_ids(game):
         "inventory": ["a map case", {"name": "a phone, in hand", "id": "i1"}, {"name": "a wallet"}],
     }
     assert [i.id for i in load_game(data).inventory] == ["i2", "i1", "i3"]
+
+
+def test_old_saves_get_the_turn_their_chapter_opened(game):
+    data = game.model_dump(mode="json") | {"version": "0.4.1"}
+    del data["chapter_start_turn"]
+    assert load_game(dict(data)).chapter_start_turn == 0  # still in chapter 1
+    data["transcript"] = [
+        {
+            "id": 1,
+            "turn": 16,
+            "kind": "step",
+            "step": {"name": "arc_planner", "title": "", "status": "done"},
+        },
+        {
+            "id": 2,
+            "turn": 31,
+            "kind": "step",
+            "step": {"name": "arc_planner", "title": "", "status": "done"},
+        },
+    ]
+    raw = upgrade_game(dict(data))
+    assert raw["chapter_start_turn"] == 31

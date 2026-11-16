@@ -752,6 +752,12 @@ export interface components {
       /** @default advance */
       kind: components["schemas"]["BeatKind"];
       /**
+       * Milestone Id
+       * @description id of the open milestone this beat moves toward, else empty (a beat on the player's own business)
+       * @default
+       */
+      milestone_id: string;
+      /**
        * @description high = forces the player to choose or act right now (a dilemma, a threat, an ultimatum); medium = something shifts and invites a response; low = texture, character, relationship, room to breathe or explore
        * @default medium
        */
@@ -860,6 +866,11 @@ export interface components {
       description: string;
       /** @default advance */
       kind: components["schemas"]["BeatKind"];
+      /**
+       * Milestone Id
+       * @default
+       */
+      milestone_id: string;
       pressure: components["schemas"]["Pressure"] | null;
       /**
        * Rationale
@@ -1365,7 +1376,7 @@ export interface components {
       central_question: string;
       /**
        * Milestones
-       * @description 4-6 possible milestones, roughly ordered, none requiring a specific player decision
+       * @description 4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages
        */
       milestones: components["schemas"]["Milestone"][];
       /**
@@ -1737,6 +1748,11 @@ export interface components {
        */
       chapter_first_scene: number;
       /**
+       * Chapter Start Turn
+       * @default 0
+       */
+      chapter_start_turn: number;
+      /**
        * Chapter Title
        * @default
        */
@@ -1827,6 +1843,13 @@ export interface components {
        * @default []
        */
       ledger: components["schemas"]["EventRecord"][];
+      /**
+       * Milestone Active Since
+       * @default {}
+       */
+      milestone_active_since: {
+        [key: string]: number;
+      };
       /**
        * Milestone Status
        * @default {}

@@ -11,10 +11,20 @@ from .state import NPCRuntime
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from agentic_tavern.models import Thread
+    from agentic_tavern.models import Milestone, Thread
 
     from .llm_schemas import MilestoneUpdate, NPCUpdate
     from .state import GameState
+
+DONE_MILESTONES = (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
+MIN_ARC_WITH_CLIMAX = (
+    2  # an arc this long or longer ends in a climax milestone that the finale stages
+)
+# chapter budget (``[game] chapter_turns``; devel/docs/experiments/0.4.x-chapter-pacing.md)
+BUDGET_GRACE = 0.25  # no "behind" call in the first quarter of the budget
+BEHIND_MARGIN = 0.25  # behind: the budget used exceeds the milestones done by this share
+BUDGET_FINALE = 2  # at this many times the budget the chapter goes to its finale
+STALE_ACTIVE_TURNS = 6  # a milestone in view this long without being reached: land it or abandon it
 
 # OOC requests that the adjudicator carries out by closing the scene (no new beat from the director this turn)
 CLOSING_REQUESTS = {
@@ -75,6 +85,8 @@ def apply_milestone_updates(game: GameState, updates: Iterable[MilestoneUpdate])
             game.milestone_status[u.milestone_id] = u.status
             if u.status in (MilestoneStatus.REACHED, MilestoneStatus.ACTIVE):
                 progressed.append(u.milestone_id)
+            if u.status == MilestoneStatus.ACTIVE:
+                game.milestone_active_since[u.milestone_id] = game.turn
             if u.status == MilestoneStatus.REACHED:
                 game.last_milestone_turn = game.turn
     if progressed:
@@ -91,12 +103,62 @@ def apply_npc_updates(game: GameState, updates: Iterable[NPCUpdate]) -> None:
             rt.stance_toward_player = u.stance_toward_player or rt.stance_toward_player
 
 
-def arc_complete(game: GameState) -> bool:
+def climax(game: GameState) -> Milestone | None:
+    """The arc's last milestone, its climax: the finale stages it. None for an arc of fewer than two."""
     ms = game.arc.milestones
-    return bool(ms) and all(
-        game.milestone_status.get(m.id) in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
-        for m in ms
-    )
+    return ms[-1] if len(ms) >= MIN_ARC_WITH_CLIMAX else None
+
+
+def _before_climax(game: GameState) -> list[Milestone]:
+    ms = game.arc.milestones
+    return ms[:-1] if len(ms) >= MIN_ARC_WITH_CLIMAX else ms
+
+
+def arc_progress(game: GameState) -> tuple[int, int]:
+    """(milestones before the climax that are reached or abandoned, milestones before the climax)."""
+    before = _before_climax(game)
+    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in before), len(before)
+
+
+def arc_complete(game: GameState) -> bool:
+    """Every milestone before the climax is reached or abandoned: the finale can stage the climax.
+
+    Until 0.4.1 the finale waited for every milestone, the climax included, which almost never came
+    (devel/docs/experiments/0.4.x-chapter-pacing.md: 2 of 42 chapters reached their last milestone).
+    """
+    done, total = arc_progress(game)
+    return bool(game.arc.milestones) and done == total
+
+
+def chapter_turn(game: GameState) -> int:
+    return game.turn - game.chapter_start_turn
+
+
+def behind_budget(game: GameState, budget: int) -> bool:
+    """The share of the chapter's turn budget used runs ahead of the share of milestones done, by a margin."""
+    done, total = arc_progress(game)
+    turns = chapter_turn(game)
+    if not budget or not total or turns < budget * BUDGET_GRACE:
+        return False
+    return turns / budget - done / total >= BEHIND_MARGIN
+
+
+def budget_spent(game: GameState, budget: int) -> bool:
+    """The chapter has used its turn budget twice over: it goes to its finale whatever is left open."""
+    return bool(budget) and chapter_turn(game) >= BUDGET_FINALE * budget
+
+
+def stale_milestones(game: GameState) -> list[tuple[Milestone, int]]:
+    """Milestones before the climax that have been in view (active) for STALE_ACTIVE_TURNS or more: (milestone,
+    turns active)."""
+    out = []
+    for m in _before_climax(game):
+        since = game.milestone_active_since.get(m.id)
+        if game.milestone_status.get(m.id) == MilestoneStatus.ACTIVE and since is not None:
+            turns = game.turn - since
+            if turns >= STALE_ACTIVE_TURNS:
+                out.append((m, turns))
+    return out
 
 
 def _item_words(name: str) -> set[str]:
