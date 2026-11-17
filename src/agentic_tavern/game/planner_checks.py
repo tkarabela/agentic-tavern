@@ -15,7 +15,14 @@ from .enums import OPEN_MILESTONES, ArcState, FinaleAnswer, FinaleMove, Mileston
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, name_of
 from .prose_checks import MIN_NAME_PART, names_player
-from .world import behind_budget, climax, climax_resolved, may_restage, player_moves_on
+from .world import (
+    behind_budget,
+    climax,
+    climax_resolved,
+    may_restage,
+    player_moves_on,
+    time_is_players,
+)
 
 if TYPE_CHECKING:
     from .llm_schemas import ActorProposal, Adjudication, DirectorTurn, PlayerAction
@@ -24,9 +31,6 @@ if TYPE_CHECKING:
 _CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
 _TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”]*”')
-FINALE_DEFERRALS = (
-    2  # the player puts the finale's question off this many times: that is their answer
-)
 
 
 def _settled_this_turn(game: GameState, res: Adjudication) -> bool:
@@ -62,12 +66,21 @@ def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | 
                 "answered it yet. Leave it active; it is reached on a later turn, by what the player then does"
             )
             return [early]
-        if res.scene_closed and _settled_this_turn(game, res) and not player_moves_on(action):
-            abrupt = (
-                f"scene_closed is set on the turn {which} is settled: the player gets a turn to act on the "
-                "outcome. Leave the scene open and end the beat on the outcome; it closes on a later turn"
-            )
-            return [abrupt]
+        if res.scene_closed and not player_moves_on(action):
+            if _settled_this_turn(game, res):
+                abrupt = (
+                    f"scene_closed is set on the turn {which} is settled: the player gets to act on the outcome. "
+                    "Leave the scene open and end the beat on the outcome; it closes on a later turn"
+                )
+                return [abrupt]
+            if res.player_has_open_business:
+                unfinished = (
+                    "scene_closed is set, but the beat leaves something open for the player "
+                    "(player_has_open_business): the chapter does not close on a question put to them or on "
+                    "something they are in the middle of. Leave the scene open; if nothing is in fact left open "
+                    "for them, clear player_has_open_business"
+                )
+                return [unfinished]
         return []
     problems = []
     if res.finale_answer in (FinaleAnswer.DECIDED, FinaleAnswer.REFUSED):
@@ -77,17 +90,7 @@ def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | 
             "completion condition is met, abandoned when it is settled another way) and give finale_outcome; if it "
             "does not settle it yet, set finale_answer to none"
         )
-    elif (
-        res.finale_answer == FinaleAnswer.DEFERRED and game.finale_deferrals + 1 >= FINALE_DEFERRALS
-    ):
-        problems.append(
-            f"the player has now put the chapter's question off {game.finale_deferrals + 1} times: that is their "
-            f"answer. Settle it in this beat: accept what the others do about it, let the consequence land, and "
-            f"mark {which} abandoned (or reached, if its completion condition is met) with finale_outcome. If the "
-            "player did engage with the question this turn (asked, bargained, acted toward an answer), set "
-            "finale_answer to none"
-        )
-    if res.scene_closed and not player_moves_on(action):
+    if res.scene_closed and not time_is_players(action):
         problems.append(
             f"scene_closed is set, but the chapter is in its finale and {which} is still open: keep the scene "
             "running in the present, with no jump in time or place the player did not make. If this beat does "
@@ -148,13 +151,21 @@ def adjudication_problems(
 
 
 def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None = None) -> list[str]:
-    """The chapter never closes on the turn its climax is settled, unless the player moves on: they get a turn to act
-    on the outcome (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 5 of 8 finished chapters gave them none)."""
-    if res.scene_closed and _settled_this_turn(game, res) and not player_moves_on(action):
+    """The chapter closes on the player, not on a count: never on the turn its climax is settled, and never on a
+    beat that leaves the player with something open, unless the player moves on (devel/docs/experiments/
+    0.4.x-chapter-pacing-live.md: a close on the first turn after the climax was judged early in 5 of 10 chapters)."""
+    if game.arc_state != ArcState.FINALE or not res.scene_closed or player_moves_on(action):
+        return []
+    if not climax_resolved(game, res.milestone_updates):
+        return []
+    if _settled_this_turn(game, res):
         res.scene_closed, res.scene_summary = False, ""
         return [
             "kept the scene open: the climax is settled this turn, the player acts on the outcome first"
         ]
+    if res.player_has_open_business:
+        res.scene_closed, res.scene_summary = False, ""
+        return ["kept the scene open: the beat leaves the player with something open"]
     return []
 
 
@@ -219,7 +230,7 @@ def director_problems(
         and chosen.skips_time
         and game.arc_state == ArcState.FINALE
         and not d.arc_revision_reason
-        and not player_moves_on(action)
+        and not time_is_players(action)
     ):
         problems.append(
             "the chosen beat skips time or moves the player (skips_time), but the chapter is in its finale and the "
@@ -244,6 +255,18 @@ def director_problems(
                 "(finale_move none): choose a beat in which a consequence that was threatened lands or a deadline "
                 "runs out (consequence), someone with a stake acts without waiting for the player (opposition), or "
                 "a new fact or cost changes the question (stakes), and label it. Never restate a demand"
+            )
+        elif (
+            chosen.finale_move == FinaleMove.STAKES
+            and game.finale_staged
+            and game.current_beat is not None
+            and game.current_beat.finale_move == FinaleMove.STAKES
+        ):
+            problems.append(
+                "the chosen beat adds a new fact or cost (finale_move stakes), and so did the last one: facts "
+                "alone widen the question without pressing it. Choose a beat in which something that was "
+                "threatened happens or a deadline runs out (consequence), or someone with a stake acts without "
+                "waiting for the player (opposition)"
             )
         elif chosen.finale_move == FinaleMove.QUESTION and not may_restage(game, action):
             problems.append(

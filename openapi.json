@@ -207,7 +207,7 @@
           "finale_answer": {
             "$ref": "#/components/schemas/FinaleAnswer",
             "default": "none",
-            "description": "Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it; deferred = they put it off (asked for time, gave a provisional or conditional yes, changed the subject, turned to something else); none = it was not put to them yet, or they are working on it (asking, bargaining, acting toward an answer)"
+            "description": "Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)"
           },
           "finale_outcome": {
             "default": "",
@@ -260,6 +260,12 @@
             },
             "title": "Objects Removed",
             "type": "array"
+          },
+          "player_has_open_business": {
+            "default": false,
+            "description": "true if this beat ends with something still open for the player: a question put to them, an offer they have not answered, an act of theirs begun but not finished, something they said they would do next",
+            "title": "Player Has Open Business",
+            "type": "boolean"
           },
           "rejected": {
             "default": [],
@@ -325,6 +331,7 @@
           "story_moved",
           "finale_outcome",
           "finale_answer",
+          "player_has_open_business",
           "beat_sheet",
           "kind",
           "story_moved_recorded",
@@ -2323,11 +2330,6 @@
             "title": "Extras",
             "type": "array"
           },
-          "finale_deferrals": {
-            "default": 0,
-            "title": "Finale Deferrals",
-            "type": "integer"
-          },
           "finale_ending": {
             "default": "",
             "title": "Finale Ending",
@@ -2603,7 +2605,6 @@
           "finale_staged",
           "climax_restaged_turn",
           "climax_resolved_turn",
-          "finale_deferrals",
           "chapter_first_scene",
           "pressure_history",
           "last_arc_turn",
@@ -2794,6 +2795,12 @@
             "title": "Leaves Scene",
             "type": "boolean"
           },
+          "lets_time_pass": {
+            "default": false,
+            "description": "true if the player chooses to wait, rest, sleep or sit something out until a later time ('I wait for dawn', 'we watch the stone until first light'); false for a pause within the moment",
+            "title": "Lets Time Pass",
+            "type": "boolean"
+          },
           "materiality": {
             "$ref": "#/components/schemas/Materiality",
             "default": "minor",
@@ -2895,6 +2902,7 @@
           "bluffs",
           "materiality",
           "leaves_scene",
+          "lets_time_pass",
           "ooc_note",
           "ooc_for_now",
           "ooc_request",

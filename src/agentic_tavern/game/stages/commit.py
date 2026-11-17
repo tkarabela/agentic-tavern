@@ -12,7 +12,6 @@ from agentic_tavern.game.enums import (
     BeatKind,
     BeatStatus,
     EventSource,
-    FinaleAnswer,
     MilestoneStatus,
     OOCRequest,
     StepKind,
@@ -325,8 +324,6 @@ def commit(
         resolved = climax_resolved(game)
         if resolved and not game.climax_resolved_turn:
             game.climax_resolved_turn = game.turn
-        if not resolved and res.finale_answer == FinaleAnswer.DEFERRED:
-            game.finale_deferrals += 1  # a deferral is an answer: the next one settles the question
         if resolved and res.finale_outcome.strip():
             game.finale_ending = res.finale_outcome.strip()
         if res.scene_closed and game.finale_staged and resolved:

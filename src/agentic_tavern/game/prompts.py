@@ -495,31 +495,40 @@ limits on pressure are lifted: beats may stay high, and each one may raise the s
 - EVERY BEAT CHANGES SOMETHING (finale_move). The staging beat puts the question (question). After it, a beat never \
 restates a demand: something that was threatened happens, or a deadline that was set runs out (consequence); \
 someone with a stake acts on their own without waiting (opposition); or a new fact or cost changes what the \
-question means (stakes). What is threatened in the finale stands: when its moment comes it happens, it is not \
-repeated, postponed or dropped.
+question means (stakes) — once: new facts alone widen the question, so a stakes beat is followed by a consequence \
+or by someone acting. What is threatened in the finale stands: when its moment comes it happens, it is not \
+repeated, postponed or dropped. Escalate from what is already in the story: do not change an established fact or \
+bring a deadline forward to do it, and when the player has named where and when they will answer, that is theirs.
 - PRESSURE ASKS THE QUESTION, IT NEVER PICKS THE ANSWER. Do not steer toward one of the possible endings: the \
 player's choice decides which it becomes, and a refusal is an answer too — one with its price, which is paid.
-- A DEFERRAL IS AN ANSWER. If the player asks for time, gives a provisional yes or turns to something else, the \
-others take that as the answer for now and act on it at once, at its price. If the player holds back again, the \
-others settle the question on their own goals and the consequences land: that also resolves the climax. If the \
-player has walked away from the question altogether, abandon the climax (milestone_updates) or revise the arc.
-The chapter ends only when the climax is reached or abandoned, the player has had a turn to act on the outcome, and \
-the scene then closes."""
+- IF THE PLAYER HOLDS BACK, the others act on their own goals and the consequences land. A player who is asking, \
+bargaining, reading or looking for another way is not holding back: answer them, and let them work. If the player \
+has walked away from the question altogether, abandon the climax (milestone_updates) or revise the arc.
+- THE ANSWER IS DUE HERE. The restaged condition rests on the player's answer alone, never on another character's \
+decision, and it is not postponed to a later hour ("at dawn", "at eleven"). A deadline the fiction has already set \
+is the price of not answering: it arrives when its time comes, and its time comes when the player chooses to wait \
+(lets_time_pass) — then let the hours pass (skips_time) and let it fall due (finale_move consequence).
+The chapter ends only when the climax is reached or abandoned, the player has acted on the outcome, and the scene \
+then closes."""
 
 FINALE_OPEN_NOTE = """THE FINALE IS UNDER WAY AND ITS CLIMAX IS STILL OPEN (it is settled when: {condition}). The \
-question has been put: this beat changes something (finale_move consequence, opposition or stakes). What do the \
-people with a stake do now that it has not been settled? What that they threatened now happens?"""
+question has been put: this beat changes something (finale_move consequence, opposition or stakes), and never two \
+stakes beats in a row. What do the people with a stake do now that it has not been settled? What that they \
+threatened now happens? If the player has already given their answer in plain words or by what they did, the beat \
+is that answer taking effect."""
 
 FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION INTO A NEW SCENE. If the climax's condition is tied to \
 what they left behind (a place, a person no longer here, a moment that has passed), re-frame it (finale_climax): \
 the same decision, as it faces them where they are now. You may put the question again (finale_move question)."""
 
-FINALE_DEFERRED_NOTE = """THE PLAYER HAS PUT THE QUESTION OFF ({n} time(s)): that was their answer for now. The \
-people with a stake act on it in this beat, and its price is paid (finale_move consequence or opposition). If the \
-player puts it off again, the question is settled without them."""
+FINALE_WAIT_NOTE = """THE PLAYER HAS CHOSEN TO WAIT (lets_time_pass): time passes. Jump to the moment the nearest \
+thing that was due comes due (skips_time, finale_move consequence): the deadline falls, the one who was coming \
+arrives, what was threatened happens. Put the question to the player there, as it now stands."""
 
-FINALE_RESOLVED_NOTE = """THIS CHAPTER IS IN ITS FINALE AND ITS CLIMAX IS RESOLVED: let what happened land. Choose a \
-quiet beat that leaves the player room to act on the outcome and then brings the scene to rest; no new complication."""
+FINALE_RESOLVED_NOTE = """THIS CHAPTER IS IN ITS FINALE AND ITS CLIMAX IS RESOLVED: let what happened land. Choose \
+one small, quiet beat that answers what the player has just done and no more: no new complication, no move to \
+another place the player did not make, and nothing played out ahead of the player — a conversation they have yet \
+to have waits for them, and nobody they are still dealing with leaves before they have answered."""
 
 
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
@@ -535,8 +544,8 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     note += "\n" + FINALE_OPEN_NOTE.format(condition=top.completion_condition)
     if may_restage(game, action):
         note += f"\n{FINALE_REFRAME_NOTE}"
-    if game.finale_deferrals:
-        note += "\n" + FINALE_DEFERRED_NOTE.format(n=game.finale_deferrals)
+    if action is not None and action.lets_time_pass:
+        note += f"\n{FINALE_WAIT_NOTE}"
     return f"\n\n{note}"
 
 
@@ -926,29 +935,27 @@ def adjudicator_user(
             "milestone_updates — reached when its completion condition is observably met, abandoned when it is "
             "settled another way (the player refuses or walks away, or someone settles it without them) — and "
             "give finale_outcome, which states only what has happened. The outcome is whatever the player's choices "
-            "made it: do not steer it. Do not close the scene on that turn: the player gets a turn to act on the "
-            "outcome.\nSet finale_answer to what the player did with the question this turn. A decision or a "
-            "refusal that settles it resolves the climax now. A deferral (asking for time, a provisional or "
-            "conditional yes, changing the subject) is an answer for now: whoever has a stake acts on it in this "
-            "beat, and what they threatened happens — accept those proposals; a demand is never just repeated.\n"
+            "made it: do not steer it. Do not close the scene on that turn: the player acts on the outcome first.\n"
+            "Set finale_answer to what the player did with the question this turn. Their answer is theirs alone: "
+            "plain words of their own, or an act they have finished. Mark the climax on that and on nothing less: "
+            "not on an offer they made on a condition, not on an act still in progress, not on what an NPC takes "
+            "their silence to mean, and never have them answer a question they have not yet heard — a question put "
+            "to the player in this beat stays open for their next input. A player who asks, bargains, reads or looks "
+            "for another way is still answering (none): let them. A decision or a refusal in plain words settles "
+            "the question on the turn it is given, even when the fiction has set a later hour for it: what was due "
+            "later is then its consequence. If the player chooses to wait for a set hour (lets_time_pass), the "
+            "hours pass (scene_update.time) and what was due comes due in this beat.\n"
         )
-        if game.finale_deferrals:
-            finale += (
-                f"The player has already put the question off ({game.finale_deferrals} time(s)): if they do so "
-                "again, that is their answer, and the question is settled on it in this beat.\n"
-            )
     elif game.arc_state == ArcState.FINALE:
         finale = (
             "\nTHIS IS THE CHAPTER FINALE, and its climax is resolved"
             + (f" ({game.finale_ending})" if game.finale_ending else "")
-            + ". Let it land: the player acts on the outcome first. "
-            + (
-                "It was settled last turn, so this turn is theirs: close the scene only if what they do brings it "
-                "to rest. "
-                if game.climax_resolved_turn >= game.turn - 1
-                else "Close the scene at the first natural pause. "
-            )
-            + "If what they do changes how the chapter ended, give the corrected finale_outcome.\n"
+            + ". Let it land: the player acts on the outcome. The chapter closes on the player, not on a count: "
+            "close the scene only when nothing is left open for them — never on a beat that puts a question to "
+            "them, leaves an offer unanswered or interrupts what they are doing (set player_has_open_business "
+            "truthfully). Nothing is played out ahead of them: a conversation they have yet to have waits. On the "
+            "turn you close the scene, give finale_outcome again: how the chapter's question was answered, in one "
+            "line, from what in fact happened and who did it.\n"
         )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
     if wishes := ooc_wishes(game):

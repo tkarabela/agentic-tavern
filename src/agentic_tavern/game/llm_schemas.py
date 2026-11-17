@@ -145,6 +145,11 @@ class PlayerAction(BaseModel):
         Materiality.MINOR,
     )
     leaves_scene: bool = False
+    lets_time_pass: bool = _f(
+        "true if the player chooses to wait, rest, sleep or sit something out until a later time ('I wait for "
+        "dawn', 'we watch the stone until first light'); false for a pause within the moment",
+        default=False,
+    )
     ooc_note: str = _f(
         "Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty"
     )
@@ -236,9 +241,10 @@ class DirectorTurn(BaseModel):
         "Only in the finale, when staging it or when the finale note says the question may be re-framed, and only "
         "if the climax as it stands cannot be answered where and when the player is now (it was planned for another "
         "time or place, as a discovery, or as something the player character cannot do): its completion condition "
-        "restated as the decision the player faces here. It states what settles the chapter's question (what the "
-        "player decides, or what happens because they do not), never the arrival of the pressure itself. Empty "
-        "when the climax as it stands can be answered here"
+        "restated as the decision the player faces here. It rests on the player's answer alone (what the player "
+        "decides, or what happens because they do not), never on another character's decision and never on the "
+        "arrival of the pressure itself, and the answer is due in this scene, not at a later hour. Empty when the "
+        "climax as it stands can be answered here"
     )
 
 
@@ -399,10 +405,15 @@ class Adjudication(BaseModel):
     )
     finale_answer: FinaleAnswer = _f(
         "Only in the chapter finale while its climax is open: what the player did with the chapter's question this "
-        "turn. decided / refused = they answered it; deferred = they put it off (asked for time, gave a provisional "
-        "or conditional yes, changed the subject, turned to something else); none = it was not put to them yet, or "
-        "they are working on it (asking, bargaining, acting toward an answer)",
+        "turn. decided / refused = they answered it, by a finished act or plain words of their own; deferred = they "
+        "put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an "
+        "act begun but not finished, an offer made on a condition)",
         FinaleAnswer.NONE,
+    )
+    player_has_open_business: bool = _f(
+        "true if this beat ends with something still open for the player: a question put to them, an offer they have "
+        "not answered, an act of theirs begun but not finished, something they said they would do next",
+        default=False,
     )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
 

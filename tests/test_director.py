@@ -380,20 +380,70 @@ def test_a_player_who_leaves_may_close_the_chapter_at_once(game):
     assert not fix_finale(game, settled, leaves) and settled.scene_closed
 
 
-def test_a_deferral_is_an_answer(game):
+def test_only_a_plain_answer_settles_the_question(game):
     _in_finale(game)
     stay = PlayerAction(summary="asks for time")
     game.turn += 1
-    later = Adjudication(finale_answer="deferred")
+    later = Adjudication(finale_answer="deferred")  # recorded, never counted: no hidden clock
     assert adjudication_problems(game, {}, later, stay) == []
     commit(game, {}, later)
-    assert game.finale_deferrals == 1 and "PUT THE QUESTION OFF" in P.finale_note(game)
     game.turn += 1
-    assert "that is their answer" in adjudication_problems(game, {}, later, stay)[0]
+    assert adjudication_problems(game, {}, later, stay) == []
     decided = Adjudication(finale_answer="decided")
     assert "left open" in adjudication_problems(game, {}, decided, stay)[0]
     decided.milestone_updates = [MilestoneUpdate(milestone_id="m4", status="reached")]
     assert adjudication_problems(game, {}, decided, stay) == []
+
+
+def test_the_chapter_does_not_close_on_the_players_open_business(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="starts to answer")
+    game.turn += 1
+    commit(
+        game,
+        {},
+        Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m4", status="reached")]),
+    )
+    game.turn += 1
+    closing = Adjudication(scene_closed=True, scene_summary="Done.", player_has_open_business=True)
+    assert "open for the player" in adjudication_problems(game, {}, closing, stay)[0]
+    leaves = PlayerAction(summary="walks out", leaves_scene=True)
+    assert adjudication_problems(game, {}, closing, leaves) == []
+    assert fix_finale(game, closing, stay) and not closing.scene_closed
+    done = Adjudication(scene_closed=True, scene_summary="Done.")
+    assert adjudication_problems(game, {}, done, stay) == [] and not fix_finale(game, done, stay)
+
+
+def test_facts_alone_do_not_press_the_question(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="asks")
+    fact = DirectorTurn(
+        candidates=[BeatCandidate(description="a new clause", finale_move="stakes")]
+    )
+    assert director_problems(game, fact, 20, stay) == []
+    game.turn += 2
+    apply_director(game, fact)
+    assert "so did the last one" in director_problems(game, fact, 20, stay)[0]
+    fact.candidates[0].finale_move = FinaleMove.OPPOSITION
+    assert director_problems(game, fact, 20, stay) == []
+
+
+def test_time_passes_when_the_player_waits(game):
+    _in_finale(game)
+    game.force_director, game.beat_status = False, "in_progress"
+    game.last_director_turn = game.last_advance_turn = game.turn
+    waits = PlayerAction(summary="waits for dawn", lets_time_pass=True)
+    assert "time passes" in director_reason(game, waits)
+    assert "CHOSEN TO WAIT" in P.finale_note(game, waits)
+    dawn = DirectorTurn(
+        candidates=[
+            BeatCandidate(description="first light", skips_time=True, finale_move="consequence")
+        ]
+    )
+    assert director_problems(game, dawn, 20, waits) == []
+    assert "skips_time" in director_problems(game, dawn, 20, PlayerAction(summary="asks"))[0]
+    closing = Adjudication(scene_closed=True, scene_summary="The night passed.")
+    assert adjudication_problems(game, {}, closing, waits) == []
 
 
 def test_the_finale_scene_closes_only_for_the_player_or_the_climax(game):

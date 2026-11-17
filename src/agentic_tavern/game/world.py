@@ -170,7 +170,14 @@ def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
 def reset_finale(game: GameState) -> None:
     """The finale's clocks, for a finale that begins and for an arc that leaves it."""
     game.finale_ending, game.finale_staged = "", False
-    game.climax_restaged_turn = game.climax_resolved_turn = game.finale_deferrals = 0
+    game.climax_restaged_turn = game.climax_resolved_turn = 0
+
+
+def time_is_players(action: PlayerAction | None) -> bool:
+    """A jump in time this turn is the player's: they move on, or they choose to wait something out. In the finale
+    this is how a deadline set in the fiction arrives (devel/docs/experiments/0.4.x-chapter-pacing-live.md: a dawn
+    hours away never came in 15 turns, though the player twice chose to wait for it)."""
+    return player_moves_on(action) or (action is not None and action.lets_time_pass)
 
 
 def chapter_turn(game: GameState) -> int:

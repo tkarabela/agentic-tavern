@@ -589,7 +589,7 @@ export interface components {
        */
       beat_status: components["schemas"]["BeatStatus"];
       /**
-       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it; deferred = they put it off (asked for time, gave a provisional or conditional yes, changed the subject, turned to something else); none = it was not put to them yet, or they are working on it (asking, bargaining, acting toward an answer)
+       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)
        * @default none
        */
       finale_answer: components["schemas"]["FinaleAnswer"];
@@ -629,6 +629,12 @@ export interface components {
        * @default []
        */
       objects_removed: string[];
+      /**
+       * Player Has Open Business
+       * @description true if this beat ends with something still open for the player: a question put to them, an offer they have not answered, an act of theirs begun but not finished, something they said they would do next
+       * @default false
+       */
+      player_has_open_business: boolean;
       /**
        * Rejected
        * @default []
@@ -1840,11 +1846,6 @@ export interface components {
        */
       extras: components["schemas"]["CharacterRecord"][];
       /**
-       * Finale Deferrals
-       * @default 0
-       */
-      finale_deferrals: number;
-      /**
        * Finale Ending
        * @default
        */
@@ -2099,6 +2100,12 @@ export interface components {
        * @default false
        */
       leaves_scene: boolean;
+      /**
+       * Lets Time Pass
+       * @description true if the player chooses to wait, rest, sleep or sit something out until a later time ('I wait for dawn', 'we watch the stone until first light'); false for a pause within the moment
+       * @default false
+       */
+      lets_time_pass: boolean;
       /**
        * @description minor = small talk / small gesture; material = changes relationships, plans, resources or a thread; scene_change = leaves, travels or skips time
        * @default minor

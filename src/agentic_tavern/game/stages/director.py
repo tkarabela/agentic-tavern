@@ -60,6 +60,8 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         return "player's out-of-character request"
     if action.leaves_scene or action.materiality == Materiality.SCENE_CHANGE:
         return "player changes the scene"
+    if action.lets_time_pass and game.arc_state == ArcState.FINALE and not climax_resolved(game):
+        return "the player waits — time passes, and what was due comes due"
     if game.beat_status == BeatStatus.BLOCKED or (
         game.beat_status == BeatStatus.LANDED and game.turn - game.beat_turn >= MIN_BEAT_TURNS
     ):  # beats span turns: a beat that "landed" on its first turn still gets a turn to unfold
