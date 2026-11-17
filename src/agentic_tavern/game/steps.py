@@ -98,6 +98,7 @@ class DirectorStep(BaseModel):
     new_milestones: list[Milestone] = []
     new_threads: list[Thread] = []
     finale_climax: str = ""
+    finale_answers: list[str] = []
     finale_ending: str = ""  # until 0.4.1: the ending the director steered the finale toward
 
 

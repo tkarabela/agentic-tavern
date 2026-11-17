@@ -324,9 +324,12 @@ def commit(
         # walks to the next room) only moves the finale on (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 7
         # of 11 chapters closed with the climax open, 3 of them on a narrator's skip)
         resolved = climax_resolved(game)
+        if game.finale_staged and not game.climax_location:
+            # where the question was put this turn: a move elsewhere lets the director re-frame it (may_restage)
+            game.climax_location = game.scene.location
         if resolved and not game.climax_resolved_turn:
             game.climax_resolved_turn = game.turn
-        if resolved and res.finale_outcome.strip():
+        if resolved and game.climax_resolved_turn == game.turn and res.finale_outcome.strip():
             game.finale_ending = res.finale_outcome.strip()
         if res.scene_closed and game.finale_staged and resolved:
             top = climax(game)

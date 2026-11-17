@@ -1,7 +1,7 @@
 """The director: when it runs, what it records, and the pacing clocks it reads."""
 
 from agentic_tavern.game import prompts as P
-from agentic_tavern.game.enums import FinaleMove
+from agentic_tavern.game.enums import BeatKind, FinaleMove
 from agentic_tavern.game.llm_schemas import (
     Adjudication,
     BeatCandidate,
@@ -530,11 +530,11 @@ def test_the_director_restages_a_climax_once_per_scene(game):
         PlayerAction(summary="drives home", leaves_scene=True),
     )
     game.turn = 13
-    assert "NEW SCENE" in P.finale_note(game)
+    assert "ELSEWHERE" in P.finale_note(game)
     restaged.finale_climax = "The group answers the promoter at their door."
     apply_director(game, restaged)
     assert top.completion_condition.endswith("door.") and game.climax_restaged_turn == 13
-    assert "NEW SCENE" not in P.finale_note(game)
+    assert "ELSEWHERE" not in P.finale_note(game)
     restaged.finale_climax = "Something else."
     game.turn = 14
     apply_director(game, restaged)
@@ -556,3 +556,85 @@ def test_the_finale_lifts_the_pacing_limits(game):
     assert "m4 'Step 4'" in note and "STILL OPEN" in note
     game.milestone_status["m4"] = "reached"
     assert "CLIMAX IS RESOLVED" in P.finale_note(game)
+
+
+def test_the_climax_is_re_framed_when_the_player_walks_on_within_the_scene(game):
+    _in_finale(game)
+    game.scene.location = "the corner stone"
+    commit(game, {}, Adjudication())
+    assert game.climax_location == "the corner stone" and not P.finale_note(game).count("ELSEWHERE")
+    game.turn += 1
+    commit(game, {}, Adjudication(scene_update=SceneUpdate(location="the grove's edge")))
+    assert "ELSEWHERE" in P.finale_note(
+        game
+    )  # same scene, another place: the condition may be re-framed
+    game.turn += 1
+    reframed = DirectorTurn(
+        candidates=[
+            BeatCandidate(description="the herald crosses the cord", finale_move="question")
+        ],
+        finale_climax="Does Mira close the ring with her own hand, or carry Venn's roll out to the Court?",
+        finale_answers=["close the ring", "carry the roll out"],
+    )
+    assert director_problems(game, reframed) == []
+    apply_director(game, reframed)
+    assert game.climax_answers == ["close the ring", "carry the roll out"]
+    commit(game, {}, Adjudication())
+    assert game.climax_location == "the grove's edge" and "ELSEWHERE" not in P.finale_note(game)
+    assert "the answers put: close the ring; carry the roll out" in P.finale_note(game)
+
+
+def test_a_restaged_climax_is_a_decision_between_acts(game):
+    _four_milestones(game)
+    game.turn = 10
+    updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
+    commit(game, {}, Adjudication(milestone_updates=updates))
+    game.turn = 11
+    stage = DirectorTurn(
+        candidates=[BeatCandidate(description="the stroke waits", finale_move="question")],
+        finale_climax="Does Mira close the corner with her own hand, or leave the line open?",
+    )
+    problems = director_problems(game, stage)
+    assert any("no act" in p for p in problems) and any("finale_answers" in p for p in problems)
+    stage.finale_climax = "Does Mira close the corner with her own hand, or carry the survey out?"
+    stage.finale_answers = ["close the corner", "do nothing"]
+    assert ["no act" in p for p in director_problems(game, stage)] == [True]
+    stage.finale_answers = ["close the corner", "carry the survey out"]
+    assert director_problems(game, stage) == []
+    walking = PlayerAction(summary="Tobias walks into suite 512", physical_actions=["goes in"])
+    stage.finale_climax = "Will Tobias go into suite 512 or turn back to the boat?"
+    stage.finale_answers = ["go into suite 512", "turn back to the boat"]
+    assert "already doing" in director_problems(game, stage, action=walking)[0]
+    assert director_problems(game, stage, action=PlayerAction(summary="knocks twice")) == []
+    stage.finale_climax = ""  # left as it stands: nothing to check
+    assert director_problems(game, stage, action=walking) == []
+
+
+def test_after_the_question_is_put_a_beat_raises_its_price_not_a_discovery(game):
+    _in_finale(game)
+    game.turn += 2
+    surprise = DirectorTurn(
+        candidates=[
+            BeatCandidate(description="a roll in the cairn", kind="surprise", finale_move="stakes")
+        ]
+    )
+    assert "is a surprise" in director_problems(game, surprise)[0]
+    surprise.candidates[0].kind = BeatKind.COMPLICATE
+    assert director_problems(game, surprise) == []
+
+
+def test_the_answer_and_outcome_are_given_once(game):
+    _in_finale(game)
+    game.turn += 1
+    reached = [MilestoneUpdate(milestone_id="m4", status="reached")]
+    settle = Adjudication(
+        milestone_updates=reached, finale_answer="decided", finale_outcome="She signs."
+    )
+    assert fix_finale(game, settle) == []
+    commit(game, {}, settle)
+    game.turn += 1
+    again = Adjudication(finale_answer="decided", finale_outcome="She signs it twice.")
+    assert "cleared" in fix_finale(game, again)[0]
+    assert again.finale_answer == "none" and not again.finale_outcome
+    commit(game, {}, Adjudication(finale_outcome="She signs it twice."))
+    assert game.finale_ending == "She signs."

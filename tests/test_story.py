@@ -114,6 +114,7 @@ def test_taking_the_offer_ends_the_chapter_with_its_outcome_from_the_record(game
     record = P.outcome_user(game)
     assert "I tear the letter up." in record and "Kael tears the letter in two." in record
     assert "promise of plain truth" not in record  # the provisional line is not part of the record
+    assert f"THE SCENE NOW (where and when the chapter ends): {game.scene.location}" in record
     planner = FakeLLM(
         {
             "outcome": [ChapterOutcome(outcome="Kael tore the letter up.")],

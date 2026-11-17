@@ -167,6 +167,12 @@ class GameWorld(BaseModel):
     climax_resolved_turn: int = (
         0  # the turn the climax was reached or abandoned in the finale (0: still open)
     )
+    climax_answers: list[str] = Field(
+        default_factory=list
+    )  # the answers the restaged climax was put with, each an act (empty: not restaged)
+    climax_location: str = (
+        ""  # where the climax was last staged or re-framed (a move elsewhere re-frames it)
+    )
     chapter_first_scene: int = 0  # index into scene_summaries where the current chapter starts
     # --- 0.3.0: player-led pacing, OOC requests, inventory, swipes ---
     pressure_history: list[Pressure] = []  # pressure of the beats chosen so far

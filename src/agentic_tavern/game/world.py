@@ -164,6 +164,9 @@ def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
         not game.finale_staged
         or player_moves_on(action)
         or game.scene_start_turn > max(game.climax_restaged_turn, game.finale_turn)
+        # the player walked on within the scene: a condition tied to the last place went stale for 15 turns
+        # (devel/docs/experiments/0.4.x-chapter-pacing-live.md, fourth run, Thistle ch. 2)
+        or bool(game.climax_location and game.scene.location != game.climax_location)
     )
 
 
@@ -171,6 +174,7 @@ def reset_finale(game: GameState) -> None:
     """The finale's clocks, for a finale that begins and for an arc that leaves it."""
     game.finale_ending, game.finale_staged = "", False
     game.climax_restaged_turn = game.climax_resolved_turn = 0
+    game.climax_answers, game.climax_location = [], ""
 
 
 def time_is_players(action: PlayerAction | None) -> bool:

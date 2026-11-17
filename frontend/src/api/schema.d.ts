@@ -589,13 +589,13 @@ export interface components {
        */
       beat_status: components["schemas"]["BeatStatus"];
       /**
-       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever form (their own words, another form than the one asked for, an option of their own that disposes of the question), whether or not anyone has reacted to it yet; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)
+       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever form (their own words, another form than the one asked for, an option of their own that disposes of the question), whether or not anyone has reacted to it yet. A plain refusal to do what the question asks ('I will not', 'I close nothing') is an answer (refused), also when it sits inside another act; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition, a promise to do here something they have not done yet). After the climax is settled: none
        * @default none
        */
       finale_answer: components["schemas"]["FinaleAnswer"];
       /**
        * Finale Outcome
-       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question was answered, from what was said and done this turn and by whom — never from the wording of the completion condition. Else empty
+       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question was answered, from what was said and done this turn and by whom — never from the wording of the completion condition. Else empty (also on every turn after it)
        * @default
        */
       finale_outcome: string;
@@ -761,7 +761,7 @@ export interface components {
        */
       description: string;
       /**
-       * @description Only in the chapter finale while its climax is open: what this beat changes. question = it puts the chapter's question to the player (when staging the finale, or re-framing it in a new scene); consequence = something threatened earlier now happens, or a deadline that was set runs out; opposition = someone with a stake acts on their own without waiting for the player; stakes = a new fact or cost changes what the question means; none = nothing new (a demand restated, waiting). Outside the finale: none
+       * @description Only in the chapter finale while its climax is open: what this beat changes. question = it puts the chapter's question to the player (when staging the finale, or re-framing it in a new scene); consequence = something threatened earlier now happens, or a deadline that was set runs out; opposition = someone with a stake acts on their own without waiting for the player; stakes = the price of one of the answers rises (what it costs, who pays for it, how soon) — never a new discovery, place or thing to examine; none = nothing new (a demand restated, waiting). Outside the finale: none
        * @default none
        */
       finale_move: components["schemas"]["FinaleMove"];
@@ -1480,6 +1480,11 @@ export interface components {
        */
       exit_character_ids: string[];
       /**
+       * Finale Answers
+       * @default []
+       */
+      finale_answers: string[];
+      /**
        * Finale Climax
        * @default
        */
@@ -1808,6 +1813,13 @@ export interface components {
        * @default []
        */
       chapters: components["schemas"]["Chapter"][];
+      /** Climax Answers */
+      climax_answers: string[];
+      /**
+       * Climax Location
+       * @default
+       */
+      climax_location: string;
       /**
        * Climax Resolved Turn
        * @default 0

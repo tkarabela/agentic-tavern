@@ -194,8 +194,9 @@ class BeatCandidate(BaseModel):
         "Only in the chapter finale while its climax is open: what this beat changes. question = it puts the "
         "chapter's question to the player (when staging the finale, or re-framing it in a new scene); consequence = "
         "something threatened earlier now happens, or a deadline that was set runs out; opposition = someone with a "
-        "stake acts on their own without waiting for the player; stakes = a new fact or cost changes what the "
-        "question means; none = nothing new (a demand restated, waiting). Outside the finale: none",
+        "stake acts on their own without waiting for the player; stakes = the price of one of the answers rises "
+        "(what it costs, who pays for it, how soon) — never a new discovery, place or thing to examine; none = "
+        "nothing new (a demand restated, waiting). Outside the finale: none",
         FinaleMove.NONE,
     )
     scores: BeatScores = Field(default_factory=BeatScores)
@@ -239,14 +240,22 @@ class DirectorTurn(BaseModel):
     )
     finale_climax: str = _f(
         "Only in the finale, when staging it or when the finale note says the question may be re-framed, and only "
-        "if the climax as it stands cannot be answered where and when the player is now (it was planned for another "
-        "time or place, as a discovery, or as something the player character cannot do): its completion condition "
-        "restated as the decision the player faces here: ONE question in one plain sentence. It rests on the "
-        "player's answer alone (what the player decides, or what happens because they do not), never on another "
-        "character's decision and never on the arrival of the pressure itself, and the answer is due in this scene, "
-        "not at a later hour. No 'in full or in part', no required form of answering, no task for another "
-        "character, no reaction of the world, no second choice tied to it, and never a choice the player has "
-        "already made. Empty when the climax as it stands can be answered here"
+        "if the climax as it stands is not the chapter's central question as a decision the player can make where "
+        "and when they are now (it was planned for another time or place, as a discovery, as something the player "
+        "character cannot do, or as a smaller step toward the question): its completion condition restated as "
+        "that decision: ONE question in one plain sentence, large enough that answering it answers the CENTRAL "
+        "QUESTION — not a step towards it (going in, hearing someone out, naming a name, a first test). It rests "
+        "on the player's answer alone, never on another character's decision and never on the arrival of the "
+        "pressure itself, and the answer is due in this scene, not at a later hour. Every answer is an act (no "
+        "'or not', 'or do nothing', 'or leave it', 'or hold back'), and it presumes no fact or intent the story has "
+        "not established. No 'in full or in part', no required form of answering, no task for another character, "
+        "no reaction of the world, no second choice tied to it, and never an act the player has already agreed to "
+        "or is already doing. Empty when the climax as it stands is such a decision"
+    )
+    finale_answers: list[str] = _f(
+        "With finale_climax only: the answers it is put with, 2-3, each an act the player character can do here "
+        "(give it up, tell her, sign, tear it, walk out with it), none of them doing nothing",
+        [],
     )
 
 
@@ -403,15 +412,17 @@ class Adjudication(BaseModel):
     finale_outcome: str = _f(
         "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's "
         "central question was answered, from what was said and done this turn and by whom — never from the wording "
-        "of the completion condition. Else empty"
+        "of the completion condition. Else empty (also on every turn after it)"
     )
     finale_answer: FinaleAnswer = _f(
         "Only in the chapter finale while its climax is open: what the player did with the chapter's question this "
         "turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever "
         "form (their own words, another form than the one asked for, an option of their own that disposes of the "
-        "question), whether or not anyone has reacted to it yet; deferred = they put it off; none = it was not put "
-        "to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an "
-        "offer made on a condition)",
+        "question), whether or not anyone has reacted to it yet. A plain refusal to do what the question asks ('I "
+        "will not', 'I close nothing') is an answer (refused), also when it sits inside another act; deferred = "
+        "they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, "
+        "reading, an act begun but not finished, an offer made on a condition, a promise to do here something they "
+        "have not done yet). After the climax is settled: none",
         FinaleAnswer.NONE,
     )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)

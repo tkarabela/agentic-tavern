@@ -11,7 +11,14 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.models import PLAYER_ID
 
-from .enums import OPEN_MILESTONES, ArcState, FinaleAnswer, FinaleMove, MilestoneStatus
+from .enums import (
+    OPEN_MILESTONES,
+    ArcState,
+    BeatKind,
+    FinaleAnswer,
+    FinaleMove,
+    MilestoneStatus,
+)
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, name_of
 from .prose_checks import MIN_NAME_PART, names_player
@@ -29,6 +36,28 @@ if TYPE_CHECKING:
     from .state import GameState
 
 _CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
+# a restaged climax whose other branch is no act at all: "I close nothing" then reads as no answer (0.4.x finale
+# play-through, fourth run: Thistle ch. 2 ran 15 turns on "close the corner, or leave the line open")
+_NO_ACT = (
+    r"not\b|do(?:es)? nothing|nothing\b|leaves? (?:it|them|him|her|things|the [\w' -]{1,40}?) "
+    r"(?:open|alone|be|as (?:it|they) (?:is|are|stands?)|where|untouched|unsaid)|holds? back|"
+    r"lets? (?:it|them|things) (?:be|stand|go|lie|ride)|keeps? (?:silent|quiet|still|out of it)|"
+    r"stays? (?:silent|quiet|still|out of it)|waits?\b|does not\b|doesn't\b"
+)
+_NO_ACT_BRANCH = re.compile(rf"\bor (?:to )?(?:{_NO_ACT})", re.IGNORECASE)
+_NO_ACT_ANSWER = re.compile(rf"^\s*(?:to )?(?:{_NO_ACT})", re.IGNORECASE)
+_PLAIN_WORDS = re.compile(r"[a-z0-9']+")
+_LITTLE_WORDS = frozenset(
+    _PLAIN_WORDS.findall(
+        "the and but for with her his their its him them she they this that from into onto upon over out off "
+        "who whom what which whether will would does did has have had are was were been being own any all one "
+        "there here then than now just"
+    )
+)
+_WORD_CHARS = 3  # words shorter than this do not count
+_DOING_WORDS = 2  # an answer of fewer counted words than this is too short to compare
+_DOING_SHARE = 0.75  # this share of an answer's words in the player's action this turn: they are already doing it
+_ANSWERS = 2  # a restaged question is put with at least this many answers
 _TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”]*”')
 
@@ -153,7 +182,21 @@ def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None =
     """Once the climax is settled the chapter's end is the player's to take (``chapter_end_offered``): the scene
     never closes on the turn the climax is settled unless the player moves on, and after it only when the player
     leaves or lets time pass (devel/docs/experiments/0.4.x-chapter-pacing-live.md: a close decided by the
-    adjudicator was judged early in 5 of 10 and 5 of 9 chapters)."""
+    adjudicator was judged early in 5 of 10 and 5 of 9 chapters).
+
+    The answer and the outcome line are given once, on the turn the climax is settled: after it they are cleared
+    (the fourth run: rewritten on post-climax turns in 6 of 11 games)."""
+    fixed = []
+    settled_before = game.arc_state == ArcState.FINALE and 0 < game.climax_resolved_turn < game.turn
+    if settled_before and (res.finale_answer != FinaleAnswer.NONE or res.finale_outcome.strip()):
+        res.finale_answer, res.finale_outcome = FinaleAnswer.NONE, ""
+        fixed.append(
+            "cleared finale_answer/finale_outcome: the climax was settled on an earlier turn"
+        )
+    return fixed + _keep_open(game, res, action)
+
+
+def _keep_open(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
     if game.arc_state != ArcState.FINALE or not res.scene_closed or player_moves_on(action):
         return []
     if not climax_resolved(game, res.milestone_updates):
@@ -201,6 +244,59 @@ def _absent(game: GameState, d: DirectorTurn) -> tuple[set[str], list[str], list
     return here, directed, urgent
 
 
+def _words(text: str) -> set[str]:
+    return {
+        w
+        for w in _PLAIN_WORDS.findall(text.lower())
+        if len(w) >= _WORD_CHARS and w not in _LITTLE_WORDS
+    }
+
+
+def _already_doing(game: GameState, answer: str, action: PlayerAction | None) -> bool:
+    """The player's action this turn already is this answer (most of its words are in what they do and say)."""
+    if action is None:
+        return False
+    words = _words(answer) - _words(game.player.name)
+    doing = _words(" ".join([action.summary, action.speech, *action.physical_actions]))
+    return len(words) >= _DOING_WORDS and len(words & doing) / len(words) >= _DOING_SHARE
+
+
+def _restaging_problems(game: GameState, d: DirectorTurn, action: PlayerAction | None) -> list[str]:
+    """A restaged climax is the chapter's decision with every answer an act, not one the player is already making
+    (0.4.x finale play-through, fourth run: 9 of 11 restaged questions were smaller than the chapter's, three close
+    to a choice already made, and one with a do-nothing branch never ended)."""
+    condition = d.finale_climax.strip()
+    if not condition or not may_restage(game, action):
+        return []
+    problems = []
+    answers = [a.strip() for a in d.finale_answers if a.strip()]
+    if len(answers) < _ANSWERS:
+        problems.append(
+            "finale_climax restages the climax but finale_answers does not list its answers: give the 2-3 "
+            "answers it is put with, each an act the player character can do here"
+        )
+    if m := _NO_ACT_BRANCH.search(condition):
+        problems.append(
+            f'finale_climax has a branch that is no act ("…{m.group(0)}…"): every answer is something the player '
+            "character does — say what the other choice does instead (refuses aloud, gives it to someone else, "
+            "walks out with it)"
+        )
+    passive = [a for a in answers if _NO_ACT_ANSWER.search(a)]
+    if passive:
+        problems.append(
+            f"finale_answers has an answer that is no act ({'; '.join(passive)}): each answer is something the "
+            "player character does"
+        )
+    doing = [a for a in answers if _already_doing(game, a, action)]
+    if doing:
+        problems.append(
+            f"the player is already doing this answer in their action this turn ({'; '.join(doing)}): a choice "
+            "the player has already made or is making is not the question. Stage the chapter's central question "
+            "as the decision still open to them"
+        )
+    return problems
+
+
 def _open_milestones(game: GameState) -> set[str]:
     return {
         m.id
@@ -222,6 +318,7 @@ def director_problems(
         for field, ids in (("actor_directions", directed), ("urgent_character_ids", urgent))
         for cid in dict.fromkeys(ids)
     ]
+    problems += _restaging_problems(game, d, action)
     chosen = (
         d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))] if d.candidates else None
     )
@@ -249,7 +346,17 @@ def director_problems(
         )  # the beat follows the player out; the question follows in the new scene
         and not game.pending_ooc  # a scene the player asked for opens gently
     ):
-        if chosen.finale_move == FinaleMove.NONE:
+        if (
+            game.finale_staged
+            and chosen.kind == BeatKind.SURPRISE
+            and chosen.finale_move != FinaleMove.QUESTION
+        ):
+            problems.append(
+                "the chosen beat is a surprise, but the chapter's question has been put: a new discovery, place or "
+                "thing to examine widens the question instead of pressing it. Choose a beat that raises the price of one of the answers or makes someone act on it "
+                "(consequence, opposition or stakes)"
+            )
+        elif chosen.finale_move == FinaleMove.NONE:
             problems.append(
                 "the chapter is in its finale with its climax open, and the chosen beat changes nothing "
                 "(finale_move none): choose a beat in which a consequence that was threatened lands or a deadline "

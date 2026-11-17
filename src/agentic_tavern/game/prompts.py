@@ -479,11 +479,14 @@ pressure on a sleeping, resting or absent player; open the scene gently and let 
 FINALE_NOTE = """THIS CHAPTER IS IN ITS FINALE: its central question now presses for an answer, and the climax \
 ({climax}) is where it gets one. The finale works by pressure on the people in the scene, never by the narrator \
 moving things along:
-- THE CLIMAX IS A DECISION PUT TO THE PLAYER, here and now: something the player character can do, give, say or \
-refuse with the means they have in this story (one who cannot speak or be seen answers by an act). It is never a \
-place to reach or a truth to uncover. Never jump ahead in time or move the player to reach it. If it was planned \
-for another time or place, as a discovery, or as something the player character cannot do, restage it \
-(finale_climax: its completion condition, as the decision the player faces in this scene): whoever or whatever it \
+- THE CLIMAX IS THE CHAPTER'S CENTRAL QUESTION, AS A DECISION PUT TO THE PLAYER here and now: something the player \
+character can do, give, say or refuse with the means they have in this story (one who cannot speak or be seen \
+answers by an act). It is the decision whose answer answers the CENTRAL QUESTION, never a step towards it (going \
+in, hearing someone out, naming a name, a first test, a promise), never a place to reach or a truth to uncover, and \
+never an act the player has already agreed to or is already doing. Never jump ahead in time or move the player to \
+reach it. If it was planned for another time or place, as a discovery, as something the player character cannot \
+do, or as a smaller step than the central question, restage it (finale_climax: its completion condition, as the \
+decision the player faces in this scene; finale_answers: its answers): whoever or whatever it \
 turns on arrives, calls, is found out, or acts now, and whatever the decision needs known, someone present knows or \
 learns in this one beat, not piece by piece. A restaged condition states what settles the question — what the \
 player decides, or what happens because they do not — never the arrival of the pressure itself, and it keeps the \
@@ -493,14 +496,19 @@ when the climax as it stands is such a decision and can be answered here.
 is attached to it: no "in full or in part", no required form of answering (a signature, a set phrase, a named \
 gesture), no task another character must finish, no reaction of the world to the answer, no second choice tied to \
 one of the answers, and never a choice the player has already made.
+- EVERY ANSWER IS AN ACT. Each answer the question is put with is something the player character does (gives it \
+up, tells her, signs, tears it, walks out with it); none is doing nothing ("or not", "or leave it open", "or hold \
+back"), so that a plain refusal is itself one of the answers. The question presumes nothing the story has not \
+established: no fact or intent is slipped into it ("tells her the truth, that…").
 - PRESSURE COMES THROUGH THE PEOPLE. Give every NPC with a stake a private direction (what they want settled now, \
 and what they will do if it is not) and make them urgent, so that they act without waiting for the player. The \
 limits on pressure are lifted: beats may stay high, and each one may raise the stakes.
 - EVERY BEAT CHANGES SOMETHING (finale_move). The staging beat puts the question (question). After it, a beat never \
-restates a demand: something that was threatened happens, or a deadline that was set runs out (consequence); \
-someone with a stake acts on their own without waiting (opposition); or a new fact or cost changes what the \
-question means (stakes) — once: new facts alone widen the question, so a stakes beat is followed by a consequence \
-or by someone acting. What is threatened in the finale stands: when its moment comes it happens, it is not \
+restates a demand and never adds a discovery, a new place or a new thing to examine: it raises the price of the \
+staged choice. Something that was threatened happens, or a deadline that was set runs out (consequence); someone \
+with a stake acts on their own without waiting (opposition); or one of the answers costs more — what it costs, who \
+pays for it, how soon (stakes) — once: a stakes beat is followed by a consequence or by someone acting. What is \
+threatened in the finale stands: when its moment comes it happens, it is not \
 repeated, postponed or dropped. Escalate from what is already in the story: do not change an established fact or \
 bring a deadline forward to do it, and when the player has named where and when they will answer, that is theirs.
 - PRESSURE ASKS THE QUESTION, IT NEVER PICKS THE ANSWER. Do not steer toward one of the possible endings: the \
@@ -519,15 +527,16 @@ Once the climax is reached or abandoned, the end of the chapter is the player's 
 it for them."""
 
 FINALE_OPEN_NOTE = """THE FINALE IS UNDER WAY AND ITS CLIMAX IS STILL OPEN (it is settled when: {condition}). The \
-question has been put: this beat changes something (finale_move consequence, opposition or stakes), and never two \
-stakes beats in a row. What do the people with a stake do now that it has not been settled? What that they \
-threatened now happens? If the player has already given their answer in plain words or by what they did — in \
-whatever form, an option of their own included — the beat is that answer taking effect: it may cost them, it is \
-never void, and the question is not put again."""
+question has been put: this beat raises its price (finale_move consequence, opposition or stakes), and never two \
+stakes beats in a row; no surprise, no discovery, nothing new to examine. What do the people with a stake do now \
+that it has not been settled? What that they threatened now happens? If the player has already given their answer \
+in plain words or by what they did — in whatever form, an option of their own or a plain refusal included — the \
+beat is that answer taking effect: it may cost them, it is never void, and the question is not put again."""
 
-FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION INTO A NEW SCENE. If the climax's condition is tied to \
-what they left behind (a place, a person no longer here, a moment that has passed), re-frame it (finale_climax): \
-the same decision, as it faces them where they are now. You may put the question again (finale_move question)."""
+FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION ELSEWHERE (a new scene or a new place). If the \
+climax's condition is tied to what they left behind (a place, a thing, a person no longer here, a moment that has \
+passed), re-frame it (finale_climax, finale_answers): the same decision, as it faces them where they are now. You \
+may put the question again (finale_move question)."""
 
 FINALE_WAIT_NOTE = """THE PLAYER HAS CHOSEN TO WAIT (lets_time_pass): time passes. Jump to the moment the nearest \
 thing that was due comes due (skips_time, finale_move consequence): the deadline falls, the one who was coming \
@@ -541,6 +550,15 @@ make, and nothing played out ahead of the player — a conversation they have ye
 they are still dealing with leaves before they have answered."""
 
 
+def _condition(game: GameState) -> str:
+    """The open climax's completion condition, with the answers it was put with."""
+    top = climax(game)
+    if top is None:
+        return ""
+    answers = "; ".join(game.climax_answers)
+    return top.completion_condition + (f" (the answers put: {answers})" if answers else "")
+
+
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     """The director's note in the finale: how to stage it, and after that, where the open climax stands."""
     if game.arc_state != ArcState.FINALE:
@@ -551,7 +569,7 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
     if not game.finale_staged:
         return f"\n\n{note}"
-    note += "\n" + FINALE_OPEN_NOTE.format(condition=top.completion_condition)
+    note += "\n" + FINALE_OPEN_NOTE.format(condition=_condition(game))
     if may_restage(game, action):
         note += f"\n{FINALE_REFRAME_NOTE}"
     if action is not None and action.lets_time_pass:
@@ -979,6 +997,18 @@ def adjudicator_user(
             "when it meets the completion condition, abandoned when it settles the question another way. NPCs may "
             "answer it with a consequence; it is never void. A demand already made is not restated in this beat: "
             "an NPC who has put it waits, answers what was said to them, or does what they said they would.\n"
+            "A plain refusal to do what the question asks is an answer (refused): 'I will not', 'I close nothing', "
+            "'no', also when it sits inside another act (they write it down, sign it, say it on the way out), and "
+            "also when the condition did not list refusing. Read what the player says against the decision, not "
+            "against what the condition takes for granted: an answer that denies its premise is still an answer. "
+            "A promise to do, here, something they could do now ('I'll tell them myself') is none until they do it; "
+            "a decision about something the fiction has set for later counts when it is given in plain words.\n"
+            + (
+                f"The question was put with these answers: {'; '.join(game.climax_answers)} (or any answer of "
+                "the player's own that disposes of it).\n"
+                if game.climax_answers
+                else ""
+            )
         )
     elif game.arc_state == ArcState.FINALE:
         finale = (
@@ -988,7 +1018,8 @@ def adjudicator_user(
             "player and is theirs to take: do not close the scene unless the player leaves it or chooses to let "
             "time pass (lets_time_pass). Until then the scene plays on in the present: answer what the player "
             "does, put no new question or demand to them, start no new complication, and play nothing out ahead "
-            "of them — a conversation they have yet to have waits.\n"
+            "of them — a conversation they have yet to have waits. The answer and the outcome were given on the "
+            "turn the climax was settled: leave finale_answer none and finale_outcome empty.\n"
         )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
     if wishes := ooc_wishes(game):
@@ -1230,7 +1261,9 @@ never credit them with words, promises or decisions that are not there.
 - Nothing planned, offered, implied or expected counts as done. Do not carry over the wording of the question or of \
 the climax's condition: say what happened instead.
 - If the player gave their own answer, say what it was. If the question was left open, say so in a few words; do not repeat the question.
-- Keep to the answer and what came of it: leave out how the scene got there."""
+- Keep to the answer and what came of it: leave out how the scene got there.
+- The chapter ends at THE SCENE NOW, its last turn: nothing after it has happened. What is due later (a sailing, a \
+meeting, a deadline) has not come yet: never say that it came, passed or was missed."""
 
 OUTCOME_TURNS = 8  # turns of the record shown when the chapter ends outside a finale
 OUTCOME_INPUT_CHARS = 800
@@ -1265,6 +1298,7 @@ def outcome_user(game: GameState) -> str:
         f"{_chapter_arc(game)}\nTHE CLIMAX: {status}\n\n"
         f"THE RECORD OF THE CHAPTER'S LAST TURNS:\n\n"
         + ("\n\n".join(record) or "(nothing recorded)")
+        + f"\n\nTHE SCENE NOW (where and when the chapter ends): {game.scene.location}, {game.scene.time}"
     )
 
 

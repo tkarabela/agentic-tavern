@@ -127,10 +127,16 @@ def apply_director(
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
     if game.arc_state == ArcState.FINALE:
+        offered = may_restage(game, action)
         if restages_climax(game, d, action):
             # a climax planned for another time or place comes to the player instead: its condition is restaged
             game.arc.milestones[-1].completion_condition = d.finale_climax.strip()
+            game.climax_answers = [a.strip() for a in d.finale_answers if a.strip()]
             game.climax_restaged_turn = game.turn
+        if (
+            offered
+        ):  # staged or re-framed (or left as it stands) here: commit records where "here" ends up
+            game.climax_location = ""
         game.finale_staged = True
     game.actor_directions = {}
     for ad in d.actor_directions:
