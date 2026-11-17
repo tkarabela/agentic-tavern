@@ -35,6 +35,7 @@ class StepKind(StrEnum):
     CHAPTER_OPENING = "chapter_opening"
     EPILOGUE = "epilogue"
     ARC_PLANNER = "arc_planner"
+    OUTCOME = "outcome"  # 0.4.2: how the chapter ended, written from its record when it ends
     INTERPRETER = "interpreter"
     DIRECTOR = "director"
     SCHEDULER = "scheduler"

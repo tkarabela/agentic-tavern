@@ -49,6 +49,14 @@ class ArcPlannerStep(ChapterPlan):
     kind: Literal[StepKind.ARC_PLANNER] = StepKind.ARC_PLANNER
 
 
+class OutcomeStep(BaseModel):
+    """How the chapter ended, written from the finale's record when the chapter ends."""
+
+    kind: Literal[StepKind.OUTCOME] = StepKind.OUTCOME
+    outcome: str = ""
+    provisional: str = ""  # what the adjudicator noted on the turn the climax was settled
+
+
 class InterpreterStep(PlayerAction):
     kind: Literal[StepKind.INTERPRETER] = StepKind.INTERPRETER
 
@@ -209,6 +217,7 @@ StepData = Annotated[
     SeedStep
     | NarrationStep
     | ArcPlannerStep
+    | OutcomeStep
     | InterpreterStep
     | DirectorStep
     | SchedulerStep

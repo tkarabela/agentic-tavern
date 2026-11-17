@@ -440,7 +440,10 @@ def test_the_chapter_choice_ends_the_story_or_plans_the_next_chapter(
     assert r.status_code == 409 and r.json() == {"detail": "the chapter has not ended"}
 
     game = services.games.get(gid)
-    game.arc_state = ArcState.AWAITING_CHOICE
+    game.arc_state = ArcState.FINALE  # its climax still open: nothing is offered
+    assert client.post(url, json={"choice": "end"}).status_code == 409
+    # the climax is settled and the scene plays on: the chapter's end is offered, and the player takes it
+    game.finale_staged, game.climax_resolved_turn = True, 1
     assert client.post(url, json={"choice": "later"}).status_code == 422
     assert client.post(url, json={"choice": "continue"}).status_code == 202
     g = wait(client, gid)

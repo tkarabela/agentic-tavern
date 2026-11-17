@@ -180,6 +180,16 @@ def time_is_players(action: PlayerAction | None) -> bool:
     return player_moves_on(action) or (action is not None and action.lets_time_pass)
 
 
+def chapter_end_offered(game: GameState) -> bool:
+    """The finale's climax is settled and the scene plays on: the chapter's end is the player's to take, by the
+    offer (``choose_chapter``), by leaving the scene or by letting time pass. The engine no longer closes the
+    chapter itself (devel/docs/experiments/0.4.x-chapter-pacing-live.md: a close decided by the adjudicator was
+    judged early in 5 of 9 chapters and could not come at all in one)."""
+    return (
+        game.arc_state == ArcState.FINALE and game.finale_staged and game.climax_resolved_turn > 0
+    )
+
+
 def chapter_turn(game: GameState) -> int:
     return game.turn - game.chapter_start_turn
 

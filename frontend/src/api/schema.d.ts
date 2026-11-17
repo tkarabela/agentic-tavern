@@ -589,13 +589,13 @@ export interface components {
        */
       beat_status: components["schemas"]["BeatStatus"];
       /**
-       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)
+       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever form (their own words, another form than the one asked for, an option of their own that disposes of the question), whether or not anyone has reacted to it yet; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)
        * @default none
        */
       finale_answer: components["schemas"]["FinaleAnswer"];
       /**
        * Finale Outcome
-       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved (after that, only to correct it if what the player then does changes how the chapter ended). Else empty
+       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question was answered, from what was said and done this turn and by whom — never from the wording of the completion condition. Else empty
        * @default
        */
       finale_outcome: string;
@@ -629,12 +629,6 @@ export interface components {
        * @default []
        */
       objects_removed: string[];
-      /**
-       * Player Has Open Business
-       * @description true if this beat ends with something still open for the player: a question put to them, an offer they have not answered, an act of theirs begun but not finished, something they said they would do next
-       * @default false
-       */
-      player_has_open_business: boolean;
       /**
        * Rejected
        * @default []
@@ -2644,6 +2638,27 @@ export interface components {
      * @enum {string}
      */
     OnlineStatus: "ok" | "auth_error" | "unreachable" | "error";
+    /**
+     * OutcomeStep
+     * @description How the chapter ended, written from the finale's record when the chapter ends.
+     */
+    OutcomeStep: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "outcome";
+      /**
+       * Outcome
+       * @default
+       */
+      outcome: string;
+      /**
+       * Provisional
+       * @default
+       */
+      provisional: string;
+    };
     /** PlayerDeleted */
     PlayerDeleted: {
       /** Deleted */
@@ -3310,6 +3325,7 @@ export interface components {
         | components["schemas"]["SeedStep"]
         | components["schemas"]["NarrationStep"]
         | components["schemas"]["ArcPlannerStep"]
+        | components["schemas"]["OutcomeStep"]
         | components["schemas"]["InterpreterStep"]
         | components["schemas"]["DirectorStep"]
         | components["schemas"]["SchedulerStep"]

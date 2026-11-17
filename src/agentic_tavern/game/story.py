@@ -22,10 +22,11 @@ from .enums import (
 from .ids import resolve
 from .llm_schemas import ChapterPlan
 from .narration import plan_narration, write_prose
+from .stages import outcome
 from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
 from .steps import SeedStep
 from .transcript import add, step
-from .world import add_threads, reset_finale, settle_items
+from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
 
 if TYPE_CHECKING:
     from agentic_tavern.cards import NormalizedCard
@@ -142,9 +143,29 @@ async def start_game(game: GameState, ctx: TurnContext, card: NormalizedCard | N
     game.current_step = ""
 
 
+async def take_offer(game: GameState, ctx: TurnContext) -> None:
+    """The player takes the chapter's end while the finale scene plays on (``chapter_end_offered``): the chapter
+    ends here, with its outcome written from the record. Nothing to do for a chapter that has already ended."""
+    if not chapter_end_offered(game):
+        return
+    top = climax(game)
+    game.finale_ending = game.finale_ending or (
+        f"{top.title} ({game.milestone_status.get(top.id)})" if top else "the finale"
+    )
+    game.arc_state = ArcState.AWAITING_CHOICE
+    await outcome.settle(game, ctx)
+    add(
+        game,
+        EntryKind.CHAPTER,
+        text=f"Chapter {game.chapter} complete"
+        + (f" — {game.finale_ending}" if game.finale_ending else ""),
+    )
+
+
 async def end_story(game: GameState, ctx: TurnContext) -> None:
     """The player chose to end: plan and write an epilogue, then lock the game."""
     game.turn += 1
+    await take_offer(game, ctx)
     add(game, EntryKind.CHAPTER, text="Epilogue")
     plan = await plan_narration(
         game, ctx, Purpose.EPILOGUE, P.epilogue_user(game), StepKind.EPILOGUE
@@ -158,6 +179,7 @@ async def end_story(game: GameState, ctx: TurnContext) -> None:
 async def continue_story(game: GameState, ctx: TurnContext) -> None:
     """The player chose to continue: plan a new chapter arc from the current world, then open it."""
     game.turn += 1
+    await take_offer(game, ctx)
     async with step(game, StepKind.ARC_PLANNER) as st:
         plan = await ctx.planner.structured(
             stage="arc_planner",

@@ -489,6 +489,10 @@ learns in this one beat, not piece by piece. A restaged condition states what se
 player decides, or what happens because they do not — never the arrival of the pressure itself, and it keeps the \
 world as established: no deadline, weather or timetable changes just to bring it closer. Leave finale_climax empty \
 when the climax as it stands is such a decision and can be answered here.
+- ONE QUESTION. The restaged condition is a single decision in one plain sentence: what the player decides. Nothing \
+is attached to it: no "in full or in part", no required form of answering (a signature, a set phrase, a named \
+gesture), no task another character must finish, no reaction of the world to the answer, no second choice tied to \
+one of the answers, and never a choice the player has already made.
 - PRESSURE COMES THROUGH THE PEOPLE. Give every NPC with a stake a private direction (what they want settled now, \
 and what they will do if it is not) and make them urgent, so that they act without waiting for the player. The \
 limits on pressure are lifted: beats may stay high, and each one may raise the stakes.
@@ -508,14 +512,18 @@ has walked away from the question altogether, abandon the climax (milestone_upda
 decision, and it is not postponed to a later hour ("at dawn", "at eleven"). A deadline the fiction has already set \
 is the price of not answering: it arrives when its time comes, and its time comes when the player chooses to wait \
 (lets_time_pass) — then let the hours pass (skips_time) and let it fall due (finale_move consequence).
-The chapter ends only when the climax is reached or abandoned, the player has acted on the outcome, and the scene \
-then closes."""
+- THE PLAYER'S ANSWER STANDS, in whatever form they give it: their own words, another form than the one asked for, \
+or an option of their own that disposes of the question. The others may answer it with a consequence; nobody \
+declares it void, sets it aside or puts the question again as if it had not been answered.
+Once the climax is reached or abandoned, the end of the chapter is the player's to take: nothing in the story ends \
+it for them."""
 
 FINALE_OPEN_NOTE = """THE FINALE IS UNDER WAY AND ITS CLIMAX IS STILL OPEN (it is settled when: {condition}). The \
 question has been put: this beat changes something (finale_move consequence, opposition or stakes), and never two \
 stakes beats in a row. What do the people with a stake do now that it has not been settled? What that they \
-threatened now happens? If the player has already given their answer in plain words or by what they did, the beat \
-is that answer taking effect."""
+threatened now happens? If the player has already given their answer in plain words or by what they did — in \
+whatever form, an option of their own included — the beat is that answer taking effect: it may cost them, it is \
+never void, and the question is not put again."""
 
 FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION INTO A NEW SCENE. If the climax's condition is tied to \
 what they left behind (a place, a person no longer here, a moment that has passed), re-frame it (finale_climax): \
@@ -525,10 +533,12 @@ FINALE_WAIT_NOTE = """THE PLAYER HAS CHOSEN TO WAIT (lets_time_pass): time passe
 thing that was due comes due (skips_time, finale_move consequence): the deadline falls, the one who was coming \
 arrives, what was threatened happens. Put the question to the player there, as it now stands."""
 
-FINALE_RESOLVED_NOTE = """THIS CHAPTER IS IN ITS FINALE AND ITS CLIMAX IS RESOLVED: let what happened land. Choose \
-one small, quiet beat that answers what the player has just done and no more: no new complication, no move to \
-another place the player did not make, and nothing played out ahead of the player — a conversation they have yet \
-to have waits for them, and nobody they are still dealing with leaves before they have answered."""
+FINALE_RESOLVED_NOTE = """THIS CHAPTER IS IN ITS FINALE AND ITS CLIMAX IS RESOLVED: let what happened land. The \
+end of the chapter has been offered to the player and is theirs to take; until they do, the scene plays on for as \
+long as they like. Choose one small, quiet beat that answers what the player has just done and no more: no new \
+complication, no new question or demand put to the player, no move to another place or time the player did not \
+make, and nothing played out ahead of the player — a conversation they have yet to have waits for them, and nobody \
+they are still dealing with leaves before they have answered."""
 
 
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
@@ -731,6 +741,22 @@ MOMENT = {
 }
 
 
+ACTOR_NO_REPEAT = """WHAT YOU WANTED SETTLED HAS ALREADY BEEN SAID. Do not put the same demand, offer or question \
+again in other words. Answer what was just said or done to you, wait and watch, or do what you said you would do."""
+
+
+def _demand_stands(game: GameState) -> bool:
+    """A finale turn with its climax open on which the director did not run: the actors' directions are a turn or
+    more old and already acted on (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 14 turns that only repeated
+    a demand, one offer made about ten times in 15 turns)."""
+    return (
+        game.arc_state == ArcState.FINALE
+        and game.finale_staged
+        and not climax_resolved(game)
+        and game.last_director_turn < game.turn
+    )
+
+
 def actor_user(
     game: GameState,
     cid: str,
@@ -764,6 +790,7 @@ def actor_user(
         )
         + f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
         + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
+        + (f"{ACTOR_NO_REPEAT}\n\n" if _demand_stands(game) else "")
         + f"THE MOMENT: {MOMENT[pressure]}\n\n"
         + "What do you do in this beat?"
     )
@@ -945,17 +972,23 @@ def adjudicator_user(
             "the question on the turn it is given, even when the fiction has set a later hour for it: what was due "
             "later is then its consequence. If the player chooses to wait for a set hour (lets_time_pass), the "
             "hours pass (scene_update.time) and what was due comes due in this beat.\n"
+            "Judge the answer against the decision, not against its form or the other side's reaction: an answer in "
+            "the player's own words, in another form than the one asked for, or an option of their own that "
+            "disposes of the question is an answer (decided, or refused when they turn the question down), and it "
+            "counts on the turn it is given, whether or not anyone has reacted to it yet. Mark the climax reached "
+            "when it meets the completion condition, abandoned when it settles the question another way. NPCs may "
+            "answer it with a consequence; it is never void. A demand already made is not restated in this beat: "
+            "an NPC who has put it waits, answers what was said to them, or does what they said they would.\n"
         )
     elif game.arc_state == ArcState.FINALE:
         finale = (
             "\nTHIS IS THE CHAPTER FINALE, and its climax is resolved"
             + (f" ({game.finale_ending})" if game.finale_ending else "")
-            + ". Let it land: the player acts on the outcome. The chapter closes on the player, not on a count: "
-            "close the scene only when nothing is left open for them — never on a beat that puts a question to "
-            "them, leaves an offer unanswered or interrupts what they are doing (set player_has_open_business "
-            "truthfully). Nothing is played out ahead of them: a conversation they have yet to have waits. On the "
-            "turn you close the scene, give finale_outcome again: how the chapter's question was answered, in one "
-            "line, from what in fact happened and who did it.\n"
+            + ". Let it land: the player acts on the outcome. The end of the chapter has been offered to the "
+            "player and is theirs to take: do not close the scene unless the player leaves it or chooses to let "
+            "time pass (lets_time_pass). Until then the scene plays on in the present: answer what the player "
+            "does, put no new question or demand to them, start no new complication, and play nothing out ahead "
+            "of them — a conversation they have yet to have waits.\n"
         )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
     if wishes := ooc_wishes(game):
@@ -1184,6 +1217,54 @@ def epilogue_user(game: GameState) -> str:
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
         f"HOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\nCHARACTERS NOW:\n{_json(npcs)}\n\n"
         f"LAST SCENE:\n{transcript(game)}"
+    )
+
+
+# --- the chapter's outcome ---------------------------------------------------------------------
+
+OUTCOME_SYSTEM = """You keep the record of an interactive story. A chapter has just ended. State how its central \
+question was answered, from the record of its last turns: one or two short, plain sentences, 45 words at most.
+
+- Only what the record shows was said or done, and by whom. What the player character said is in THE PLAYER'S INPUT; \
+never credit them with words, promises or decisions that are not there.
+- Nothing planned, offered, implied or expected counts as done. Do not carry over the wording of the question or of \
+the climax's condition: say what happened instead.
+- If the player gave their own answer, say what it was. If the question was left open, say so in a few words; do not repeat the question.
+- Keep to the answer and what came of it: leave out how the scene got there."""
+
+OUTCOME_TURNS = 8  # turns of the record shown when the chapter ends outside a finale
+OUTCOME_INPUT_CHARS = 800
+
+
+def outcome_user(game: GameState) -> str:
+    """The record the chapter's outcome is written from: the finale's turns (or the chapter's last few), each with
+    the player's input, the turn's summary and its events."""
+    first = (
+        game.finale_turn + 1
+        if game.finale_turn > game.chapter_start_turn
+        else max(game.chapter_start_turn + 1, game.turn - OUTCOME_TURNS + 1)
+    )
+    said = {e.turn: e.text for e in game.transcript if e.kind == EntryKind.PLAYER}
+    record = []
+    for t in range(first, game.turn + 1):
+        events = [e.description for e in game.ledger if e.turn == t]
+        if t not in said and t not in game.turn_summaries and not events:
+            continue
+        record.append(
+            f"TURN {t}\nTHE PLAYER'S INPUT: {said.get(t, '(none)')[:OUTCOME_INPUT_CHARS]}\n"
+            f"WHAT HAPPENED: {game.turn_summaries.get(t, '(no summary)')}"
+            + "".join(f"\n- {d}" for d in events)
+        )
+    top = climax(game)
+    status = (
+        f"{top.title} — {game.milestone_status.get(top.id, MilestoneStatus.PENDING)}"
+        if top
+        else "(none)"
+    )
+    return (
+        f"{_chapter_arc(game)}\nTHE CLIMAX: {status}\n\n"
+        f"THE RECORD OF THE CHAPTER'S LAST TURNS:\n\n"
+        + ("\n\n".join(record) or "(nothing recorded)")
     )
 
 

@@ -318,9 +318,11 @@ def commit(
             else f"chapter budget spent ({game.turn - game.chapter_start_turn} turns) → finale"
         )
     elif game.arc_state == ArcState.FINALE:
-        # the chapter ends when its climax is resolved and the scene then closes: a scene that closes with the climax
-        # open (the player walks to the next room) only moves the finale on (devel/docs/experiments/
-        # 0.4.x-chapter-pacing-live.md: 7 of 11 chapters closed with the climax open, 3 of them on a narrator's skip)
+        # once the climax is resolved the chapter's end is the player's to take (world.chapter_end_offered): by the
+        # offer (story.take_offer), or here, when the scene closes because they left it or let time pass
+        # (planner_checks.fix_finale keeps it open otherwise). A scene that closes with the climax open (the player
+        # walks to the next room) only moves the finale on (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 7
+        # of 11 chapters closed with the climax open, 3 of them on a narrator's skip)
         resolved = climax_resolved(game)
         if resolved and not game.climax_resolved_turn:
             game.climax_resolved_turn = game.turn

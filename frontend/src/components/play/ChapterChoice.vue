@@ -1,7 +1,13 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import { useGameStore } from "@/stores/game";
 
 const game = useGameStore();
+// the finale's climax is settled and the scene plays on: the chapter's end is the player's to take
+const offered = computed(
+  () => game.world?.arc_state === "finale" && game.world.finale_staged && game.world.climax_resolved_turn > 0,
+);
 </script>
 
 <template>
@@ -15,5 +21,13 @@ const game = useGameStore();
     </span>
     <button type="button" class="secondary" @click="game.choose('end')">Epilogue &amp; end</button>
     <button type="button" @click="game.choose('continue')">Continue story</button>
+  </div>
+  <div v-else-if="offered && !game.busy" class="choice offer">
+    <span>
+      <b>The chapter's question is settled.</b>
+      Play on in this scene for as long as you like, or end the chapter here.
+    </span>
+    <button type="button" class="secondary" @click="game.choose('end')">Epilogue &amp; end</button>
+    <button type="button" class="secondary" @click="game.choose('continue')">Next chapter</button>
   </div>
 </template>

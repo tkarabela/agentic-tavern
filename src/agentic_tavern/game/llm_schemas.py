@@ -241,10 +241,12 @@ class DirectorTurn(BaseModel):
         "Only in the finale, when staging it or when the finale note says the question may be re-framed, and only "
         "if the climax as it stands cannot be answered where and when the player is now (it was planned for another "
         "time or place, as a discovery, or as something the player character cannot do): its completion condition "
-        "restated as the decision the player faces here. It rests on the player's answer alone (what the player "
-        "decides, or what happens because they do not), never on another character's decision and never on the "
-        "arrival of the pressure itself, and the answer is due in this scene, not at a later hour. Empty when the "
-        "climax as it stands can be answered here"
+        "restated as the decision the player faces here: ONE question in one plain sentence. It rests on the "
+        "player's answer alone (what the player decides, or what happens because they do not), never on another "
+        "character's decision and never on the arrival of the pressure itself, and the answer is due in this scene, "
+        "not at a later hour. No 'in full or in part', no required form of answering, no task for another "
+        "character, no reaction of the world, no second choice tied to it, and never a choice the player has "
+        "already made. Empty when the climax as it stands can be answered here"
     )
 
 
@@ -400,22 +402,28 @@ class Adjudication(BaseModel):
     )
     finale_outcome: str = _f(
         "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's "
-        "central question resolved (after that, only to correct it if what the player then does changes how the "
-        "chapter ended). Else empty"
+        "central question was answered, from what was said and done this turn and by whom — never from the wording "
+        "of the completion condition. Else empty"
     )
     finale_answer: FinaleAnswer = _f(
         "Only in the chapter finale while its climax is open: what the player did with the chapter's question this "
-        "turn. decided / refused = they answered it, by a finished act or plain words of their own; deferred = they "
-        "put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an "
-        "act begun but not finished, an offer made on a condition)",
+        "turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever "
+        "form (their own words, another form than the one asked for, an option of their own that disposes of the "
+        "question), whether or not anyone has reacted to it yet; deferred = they put it off; none = it was not put "
+        "to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an "
+        "offer made on a condition)",
         FinaleAnswer.NONE,
     )
-    player_has_open_business: bool = _f(
-        "true if this beat ends with something still open for the player: a question put to them, an offer they have "
-        "not answered, an act of theirs begun but not finished, something they said they would do next",
-        default=False,
-    )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
+
+
+class ChapterOutcome(BaseModel):
+    """How a chapter ended, written from its record when the chapter ends."""
+
+    outcome: str = _f(
+        "One or two short, plain sentences (45 words at most): how the chapter's central question was answered — what the player character "
+        "said or did about it, and what others then did. Only what the record shows"
+    )
 
 
 class ContinuityIssue(BaseModel):

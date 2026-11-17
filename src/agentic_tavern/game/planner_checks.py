@@ -70,17 +70,16 @@ def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | 
             if _settled_this_turn(game, res):
                 abrupt = (
                     f"scene_closed is set on the turn {which} is settled: the player gets to act on the outcome. "
-                    "Leave the scene open and end the beat on the outcome; it closes on a later turn"
+                    "Leave the scene open and end the beat on the outcome"
                 )
                 return [abrupt]
-            if res.player_has_open_business:
-                unfinished = (
-                    "scene_closed is set, but the beat leaves something open for the player "
-                    "(player_has_open_business): the chapter does not close on a question put to them or on "
-                    "something they are in the middle of. Leave the scene open; if nothing is in fact left open "
-                    "for them, clear player_has_open_business"
+            if not time_is_players(action):
+                theirs = (
+                    f"scene_closed is set, but {which} is settled and the chapter's end is the player's to take: "
+                    "the scene plays on until the player leaves it, lets time pass or ends the chapter. Leave the "
+                    "scene open"
                 )
-                return [unfinished]
+                return [theirs]
         return []
     problems = []
     if res.finale_answer in (FinaleAnswer.DECIDED, FinaleAnswer.REFUSED):
@@ -151,9 +150,10 @@ def adjudication_problems(
 
 
 def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None = None) -> list[str]:
-    """The chapter closes on the player, not on a count: never on the turn its climax is settled, and never on a
-    beat that leaves the player with something open, unless the player moves on (devel/docs/experiments/
-    0.4.x-chapter-pacing-live.md: a close on the first turn after the climax was judged early in 5 of 10 chapters)."""
+    """Once the climax is settled the chapter's end is the player's to take (``chapter_end_offered``): the scene
+    never closes on the turn the climax is settled unless the player moves on, and after it only when the player
+    leaves or lets time pass (devel/docs/experiments/0.4.x-chapter-pacing-live.md: a close decided by the
+    adjudicator was judged early in 5 of 10 and 5 of 9 chapters)."""
     if game.arc_state != ArcState.FINALE or not res.scene_closed or player_moves_on(action):
         return []
     if not climax_resolved(game, res.milestone_updates):
@@ -163,9 +163,9 @@ def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None =
         return [
             "kept the scene open: the climax is settled this turn, the player acts on the outcome first"
         ]
-    if res.player_has_open_business:
+    if not time_is_players(action):
         res.scene_closed, res.scene_summary = False, ""
-        return ["kept the scene open: the beat leaves the player with something open"]
+        return ["kept the scene open: the chapter's end is the player's to take"]
     return []
 
 

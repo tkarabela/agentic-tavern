@@ -5,18 +5,23 @@ import asyncio
 from agentic_tavern.cards import NormalizedCard
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import story
+from agentic_tavern.game.enums import EntryKind
 from agentic_tavern.game.llm_schemas import (
     Adjudication,
     BeatCandidate,
     CarriedItem,
+    ChapterOutcome,
     ChapterPlan,
     DirectorTurn,
     MilestoneUpdate,
     NarrationPlan,
     PlayerAction,
 )
+from agentic_tavern.game.stages import outcome
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director, director_reason
+from agentic_tavern.game.transcript import add
+from agentic_tavern.game.world import chapter_end_offered
 from agentic_tavern.models import (
     CardAnalysis,
     DirectorArc,
@@ -83,6 +88,55 @@ def test_continue_story_starts_new_chapter(game):
     assert game.scene.present_character_ids == ["lucy", "player"] and game.force_director
     assert any(e.kind == "chapter" and "Moonfall" in e.text for e in game.transcript)
     assert "Chapter 1 (untitled): Lucy left." in P.scene_history(game)
+
+
+def test_taking_the_offer_ends_the_chapter_with_its_outcome_from_the_record(game):
+    game.turn = 3
+    done = [
+        MilestoneUpdate(milestone_id="m1", status="reached"),
+        MilestoneUpdate(milestone_id="m2", status="abandoned"),
+    ]
+    commit(game, {}, Adjudication(milestone_updates=done))
+    apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="showdown")]))
+    top = game.arc.milestones[-1].id
+    game.turn = 4
+    add(game, EntryKind.PLAYER, text="I tear the letter up.")
+    commit(
+        game,
+        {},
+        Adjudication(
+            milestone_updates=[MilestoneUpdate(milestone_id=top, status="abandoned")],
+            finale_outcome="Kael kept his promise of plain truth.",
+            turn_summary="Kael tears the letter in two.",
+        ),
+    )
+    assert game.arc_state == "finale" and chapter_end_offered(game)
+    record = P.outcome_user(game)
+    assert "I tear the letter up." in record and "Kael tears the letter in two." in record
+    assert "promise of plain truth" not in record  # the provisional line is not part of the record
+    planner = FakeLLM(
+        {
+            "outcome": [ChapterOutcome(outcome="Kael tore the letter up.")],
+            "epilogue": [NarrationPlan(beat_sheet=sheet())],
+        }
+    )
+    asyncio.run(
+        story.end_story(
+            game, models(planner, FakeLLM({}, prose=['Years later. "Goodbye," Lucy says.']))
+        )
+    )
+    marks = [e.text for e in game.transcript if e.kind == EntryKind.CHAPTER]
+    assert marks == ["Chapter 1 complete — Kael tore the letter up.", "Epilogue", "The End"]
+    assert game.arc_state == "ended" and game.finale_ending == "Kael tore the letter up."
+    steps = [e.step for e in game.transcript if e.step and e.step.name == "outcome"]
+    assert steps[0].data["provisional"] == "Kael kept his promise of plain truth."
+
+
+def test_a_failed_outcome_keeps_the_line_there_is(game):
+    game.arc_state, game.finale_ending = "awaiting_choice", "Lucy leaves"
+    asyncio.run(outcome.settle(game, models(FakeLLM({}), FakeLLM({}))))
+    assert game.finale_ending == "Lucy leaves"
+    assert [e.step.status for e in game.transcript if e.step] == ["error"]
 
 
 def test_end_story_locks_game(game):

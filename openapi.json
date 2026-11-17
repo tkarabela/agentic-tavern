@@ -207,11 +207,11 @@
           "finale_answer": {
             "$ref": "#/components/schemas/FinaleAnswer",
             "default": "none",
-            "description": "Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)"
+            "description": "Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever form (their own words, another form than the one asked for, an option of their own that disposes of the question), whether or not anyone has reacted to it yet; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition)"
           },
           "finale_outcome": {
             "default": "",
-            "description": "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved (after that, only to correct it if what the player then does changes how the chapter ended). Else empty",
+            "description": "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question was answered, from what was said and done this turn and by whom — never from the wording of the completion condition. Else empty",
             "title": "Finale Outcome",
             "type": "string"
           },
@@ -260,12 +260,6 @@
             },
             "title": "Objects Removed",
             "type": "array"
-          },
-          "player_has_open_business": {
-            "default": false,
-            "description": "true if this beat ends with something still open for the player: a question put to them, an offer they have not answered, an act of theirs begun but not finished, something they said they would do next",
-            "title": "Player Has Open Business",
-            "type": "boolean"
           },
           "rejected": {
             "default": [],
@@ -331,7 +325,6 @@
           "story_moved",
           "finale_outcome",
           "finale_answer",
-          "player_has_open_business",
           "beat_sheet",
           "kind",
           "story_moved_recorded",
@@ -3725,6 +3718,34 @@
         "title": "OnlineStatus",
         "type": "string"
       },
+      "OutcomeStep": {
+        "description": "How the chapter ended, written from the finale's record when the chapter ends.",
+        "properties": {
+          "kind": {
+            "const": "outcome",
+            "default": "outcome",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "default": "",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "provisional": {
+            "default": "",
+            "title": "Provisional",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "outcome",
+          "provisional"
+        ],
+        "title": "OutcomeStep",
+        "type": "object"
+      },
       "PlayerDeleted": {
         "properties": {
           "deleted": {
@@ -4902,6 +4923,7 @@
                 "epilogue": "#/components/schemas/NarrationStep",
                 "interpreter": "#/components/schemas/InterpreterStep",
                 "opening": "#/components/schemas/NarrationStep",
+                "outcome": "#/components/schemas/OutcomeStep",
                 "promote": "#/components/schemas/PromoteStep",
                 "raw": "#/components/schemas/RawStep",
                 "scheduler": "#/components/schemas/SchedulerStep",
@@ -4920,6 +4942,9 @@
               },
               {
                 "$ref": "#/components/schemas/ArcPlannerStep"
+              },
+              {
+                "$ref": "#/components/schemas/OutcomeStep"
               },
               {
                 "$ref": "#/components/schemas/InterpreterStep"

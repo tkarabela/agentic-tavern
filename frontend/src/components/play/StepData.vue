@@ -10,6 +10,7 @@ import ContinuityStep from "./steps/ContinuityStep.vue";
 import DirectorStep from "./steps/DirectorStep.vue";
 import InterpreterStep from "./steps/InterpreterStep.vue";
 import NarrationStep from "./steps/NarrationStep.vue";
+import OutcomeStep from "./steps/OutcomeStep.vue";
 import PromoteStep from "./steps/PromoteStep.vue";
 import SchedulerStep from "./steps/SchedulerStep.vue";
 import SeedStep from "./steps/SeedStep.vue";
@@ -26,6 +27,7 @@ defineProps<{ data: StepData }>();
     :data="data"
   />
   <ArcPlannerStep v-else-if="data.kind === 'arc_planner'" :data="data" />
+  <OutcomeStep v-else-if="data.kind === 'outcome'" :data="data" />
   <InterpreterStep v-else-if="data.kind === 'interpreter'" :data="data" />
   <DirectorStep v-else-if="data.kind === 'director'" :data="data" />
   <SchedulerStep v-else-if="data.kind === 'scheduler'" :data="data" />

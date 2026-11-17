@@ -19,6 +19,7 @@ from .state import GameState, LastAction
 from .story import continue_story, end_story, new_game, opening_missing, start_game
 from .transcript import add_system
 from .turn import run_turn
+from .world import chapter_end_offered
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -234,9 +235,10 @@ class GameSessions:
         return game.turn + 1
 
     def choose_chapter(self, game_id: str, choice: ChapterChoice) -> None:
-        """At the end of a chapter: write the epilogue, or plan the next chapter."""
+        """At the end of a chapter, or when its end is offered (the finale's climax is settled and the scene plays
+        on): write the epilogue, or plan the next chapter."""
         game = self._idle(game_id, "a turn is already running")
-        if game.arc_state != ArcState.AWAITING_CHOICE:
+        if game.arc_state != ArcState.AWAITING_CHOICE and not chapter_end_offered(game):
             raise ConflictError("the chapter has not ended")
         ctx = self._context(game)
         self._begin(game, ctx, LastAction(kind=ActionKind.CHAPTER, choice=choice))

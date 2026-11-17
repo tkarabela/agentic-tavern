@@ -18,7 +18,12 @@ from agentic_tavern.game.planner_checks import (
 )
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director, director_reason
-from agentic_tavern.game.world import arc_progress, behind_budget, stale_milestones
+from agentic_tavern.game.world import (
+    arc_progress,
+    behind_budget,
+    chapter_end_offered,
+    stale_milestones,
+)
 from agentic_tavern.models import (
     Milestone,
     Thread,
@@ -363,10 +368,12 @@ def test_the_player_gets_a_turn_after_the_climax(game):
     commit(game, {}, settled)
     assert game.arc_state == "finale" and game.climax_resolved_turn == game.turn
     game.turn += 1
-    closing = Adjudication(scene_closed=True, scene_summary="Done.", finale_outcome="She signs it.")
-    assert adjudication_problems(game, {}, closing, stay) == [] and not fix_finale(game, closing)
+    closing = Adjudication(scene_closed=True, scene_summary="Done.")
+    leaves = PlayerAction(summary="walks out", leaves_scene=True)
+    assert adjudication_problems(game, {}, closing, leaves) == []
+    assert not fix_finale(game, closing, leaves)
     commit(game, {}, closing)
-    assert game.arc_state == "awaiting_choice" and game.finale_ending == "She signs it."
+    assert game.arc_state == "awaiting_choice" and game.finale_ending == "She signs."
 
 
 def test_a_player_who_leaves_may_close_the_chapter_at_once(game):
@@ -395,23 +402,49 @@ def test_only_a_plain_answer_settles_the_question(game):
     assert adjudication_problems(game, {}, decided, stay) == []
 
 
-def test_the_chapter_does_not_close_on_the_players_open_business(game):
+def test_the_chapters_end_is_the_players_to_take(game):
     _in_finale(game)
-    stay = PlayerAction(summary="starts to answer")
+    assert not chapter_end_offered(game)
+    stay = PlayerAction(summary="pours the tea")
     game.turn += 1
     commit(
         game,
         {},
         Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m4", status="reached")]),
     )
+    assert chapter_end_offered(game)
+    assert "theirs to take" in P.finale_note(game, stay)
+    for _ in range(
+        3
+    ):  # the scene plays on for as long as the player likes: the engine never closes it
+        game.turn += 1
+        closing = Adjudication(scene_closed=True, scene_summary="Done.")
+        assert "player's to take" in adjudication_problems(game, {}, closing, stay)[0]
+        assert fix_finale(game, closing, stay) and not closing.scene_closed
+        commit(game, {}, closing)
+        assert game.arc_state == "finale" and chapter_end_offered(game)
+    closing = Adjudication(scene_closed=True, scene_summary="Done.")
+    for theirs in (
+        PlayerAction(summary="walks out", leaves_scene=True),
+        PlayerAction(summary="sleeps", lets_time_pass=True),
+    ):
+        assert adjudication_problems(game, {}, closing, theirs) == []
+        assert not fix_finale(game, closing, theirs)
+    commit(game, {}, closing)
+    assert game.arc_state == "awaiting_choice" and not chapter_end_offered(game)
+
+
+def test_a_demand_is_not_restated_between_director_beats(game):
+    _in_finale(game)
+    cid = game.base.characters[0].id
+    game.actor_directions = {cid: "make them sign now"}
+    action = PlayerAction(summary="asks what the clause means")
+    game.last_director_turn = game.turn
+    assert "ALREADY BEEN SAID" not in P.actor_user(game, cid, action)
     game.turn += 1
-    closing = Adjudication(scene_closed=True, scene_summary="Done.", player_has_open_business=True)
-    assert "open for the player" in adjudication_problems(game, {}, closing, stay)[0]
-    leaves = PlayerAction(summary="walks out", leaves_scene=True)
-    assert adjudication_problems(game, {}, closing, leaves) == []
-    assert fix_finale(game, closing, stay) and not closing.scene_closed
-    done = Adjudication(scene_closed=True, scene_summary="Done.")
-    assert adjudication_problems(game, {}, done, stay) == [] and not fix_finale(game, done, stay)
+    assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
+    game.milestone_status["m4"] = "reached"
+    assert "ALREADY BEEN SAID" not in P.actor_user(game, cid, action)
 
 
 def test_facts_alone_do_not_press_the_question(game):
