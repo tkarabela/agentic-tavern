@@ -589,6 +589,12 @@ export interface components {
        */
       beat_status: components["schemas"]["BeatStatus"];
       /**
+       * Finale Outcome
+       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved. Else empty
+       * @default
+       */
+      finale_outcome: string;
+      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
@@ -769,6 +775,12 @@ export interface components {
       rationale: string;
       scores: components["schemas"]["BeatScores"];
       /**
+       * Skips Time
+       * @description true if the beat jumps ahead in time, or moves the player to another place without the player going there
+       * @default false
+       */
+      skips_time: boolean;
+      /**
        * Surprise Id
        * @description planned surprise id if this realises one, else empty
        * @default
@@ -884,6 +896,11 @@ export interface components {
       scores: {
         [key: string]: number;
       };
+      /**
+       * Skips Time
+       * @default false
+       */
+      skips_time: boolean;
       /**
        * Surprise Id
        * @default
@@ -1376,7 +1393,7 @@ export interface components {
       central_question: string;
       /**
        * Milestones
-       * @description 4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages
+       * @description 4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages: something that can come to the player wherever they are in the chapter's present, never an appointment at a later date or in another place
        */
       milestones: components["schemas"]["Milestone"][];
       /**
@@ -1450,6 +1467,11 @@ export interface components {
        * @default []
        */
       exit_character_ids: string[];
+      /**
+       * Finale Climax
+       * @default
+       */
+      finale_climax: string;
       /**
        * Finale Ending
        * @default
@@ -1763,6 +1785,11 @@ export interface components {
        */
       chapters: components["schemas"]["Chapter"][];
       /**
+       * Climax Restaged Turn
+       * @default 0
+       */
+      climax_restaged_turn: number;
+      /**
        * Created At
        * @default
        */
@@ -1788,6 +1815,11 @@ export interface components {
        * @default
        */
       finale_ending: string;
+      /**
+       * Finale Staged
+       * @default false
+       */
+      finale_staged: boolean;
       /**
        * Finale Turn
        * @default 0

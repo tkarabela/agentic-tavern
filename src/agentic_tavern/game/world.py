@@ -3,7 +3,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from .enums import MilestoneStatus, OOCRequest, ThreadStatus
+from .enums import Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
 from .state import NPCRuntime
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
     from agentic_tavern.models import Milestone, Thread
 
-    from .llm_schemas import MilestoneUpdate, NPCUpdate
+    from .llm_schemas import MilestoneUpdate, NPCUpdate, PlayerAction
     from .state import GameState
 
 DONE_MILESTONES = (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
@@ -128,6 +128,29 @@ def arc_complete(game: GameState) -> bool:
     """
     done, total = arc_progress(game)
     return bool(game.arc.milestones) and done == total
+
+
+def climax_resolved(game: GameState, updates: Iterable[MilestoneUpdate] = ()) -> bool:
+    """The finale's question is answered: the climax is reached or abandoned, now or by ``updates`` (an answer not
+    applied yet). An arc too short for a climax has none to wait for."""
+    top = climax(game)
+    if top is None:
+        return True
+    status = game.milestone_status.get(top.id)
+    for u in updates:
+        if u.milestone_id == top.id:
+            status = u.status
+    return status in DONE_MILESTONES
+
+
+def player_moves_on(action: PlayerAction | None) -> bool:
+    """The player leaves, changes the scene, or asks (out of character) to wrap it up or skip ahead: a jump in time
+    or place this turn is theirs, not the narrator's."""
+    return action is not None and (
+        action.leaves_scene
+        or action.materiality == Materiality.SCENE_CHANGE
+        or action.ooc_request in CLOSING_REQUESTS
+    )
 
 
 def chapter_turn(game: GameState) -> int:

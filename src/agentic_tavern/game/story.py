@@ -227,7 +227,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
     game.milestone_active_since = {}
-    game.arc_state, game.finale_ending = ArcState.ACTIVE, ""
+    game.arc_state, game.finale_ending, game.finale_staged = ArcState.ACTIVE, "", False
     game.force_director, game.current_beat, game.beat_status = True, None, BeatStatus.IN_PROGRESS
     game.actor_directions = {}
     game.last_advance_turn = game.last_milestone_turn = game.last_arc_turn = game.turn

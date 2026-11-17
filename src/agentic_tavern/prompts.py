@@ -155,7 +155,10 @@ Principles:
 - The arc is a set of possibilities, not a railroad. Milestones have preconditions and observable completion \
 conditions, and must never require a specific player decision.
 - The arc covers the first chapter, about 20 turns of play. Plan 4 milestones (at most 5), each a step the story can \
-reach in a few turns, not a whole investigation; the last is the chapter's climax, which its finale stages.
+reach in a few turns, not a whole investigation; the last is the chapter's climax, which its finale stages. \
+The climax is a confrontation, demand or decision that can come to the player wherever they are in the chapter's \
+present (someone arrives, a deadline falls due, a secret comes out), never an appointment at a later date or in \
+another place; it asks the chapter's central question, and the possible endings are its answers.
 - Every surprise must alter an existing thread or NPC plan, be plausible from established facts (state the cause \
 and how to foreshadow it), carry a cost, leave an observable consequence, and offer the player a meaningful choice. \
 Reject pure novelty.

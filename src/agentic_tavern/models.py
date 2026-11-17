@@ -318,7 +318,8 @@ class DirectorArc(BaseModel):
     open_questions: list[str] = _f("Unresolved mysteries the story can pay off", [])
     milestones: list[Milestone] = _f(
         "4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last "
-        "is the chapter's climax, which its finale stages",
+        "is the chapter's climax, which its finale stages: something that can come to the player wherever they are "
+        "in the chapter's present, never an appointment at a later date or in another place",
         [],
     )
     surprises: list[Surprise] = _f("2-4 causally grounded surprise candidates", [])

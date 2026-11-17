@@ -64,6 +64,7 @@ class CandidateRecord(BaseModel):
         ""  # 0.4.2: the open milestone the beat moves toward ("" before, or off the arc)
     )
     surprise_id: str = ""
+    skips_time: bool = False  # 0.4.2: the beat jumps ahead in time or moves the player
     scores: dict[
         str, int
     ] = {}  # as scored then (0.2.0 had player_agency where 0.3.0 has player_fit)
@@ -87,7 +88,8 @@ class DirectorStep(BaseModel):
     arc_revision_reason: str = ""
     new_milestones: list[Milestone] = []
     new_threads: list[Thread] = []
-    finale_ending: str = ""
+    finale_climax: str = ""
+    finale_ending: str = ""  # until 0.4.1: the ending the director steered the finale toward
 
 
 class ScheduleScore(TypedDict):

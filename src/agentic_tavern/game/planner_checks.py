@@ -15,10 +15,10 @@ from .enums import OPEN_MILESTONES, ArcState, MilestoneStatus
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, name_of
 from .prose_checks import MIN_NAME_PART, names_player
-from .world import behind_budget
+from .world import behind_budget, climax, climax_resolved, player_moves_on
 
 if TYPE_CHECKING:
-    from .llm_schemas import ActorProposal, Adjudication, DirectorTurn
+    from .llm_schemas import ActorProposal, Adjudication, DirectorTurn, PlayerAction
     from .state import GameState
 
 _CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
@@ -32,12 +32,49 @@ def _present_after(game: GameState, res: Adjudication) -> set[str]:
     )
 
 
+def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
+    """In the finale the scene stays in the present until the climax is resolved: only the player moves it on."""
+    top = climax(game)
+    if game.arc_state != ArcState.FINALE or top is None:
+        return []
+    which = f"its climax ({top.id} '{top.title}')"
+    if climax_resolved(game, res.milestone_updates):
+        reached = any(
+            u.milestone_id == top.id and u.status == MilestoneStatus.REACHED
+            for u in res.milestone_updates
+        )
+        if reached and game.climax_restaged_turn == game.turn:
+            early = (
+                f"{which} is marked reached on the turn the director brought it to the player: the player has not "
+                "answered it yet. Leave it active; it is reached on a later turn, by what the player then does"
+            )
+            return [early]
+        return []
+    problems = []
+    if res.scene_closed and not player_moves_on(action):
+        problems.append(
+            f"scene_closed is set, but the chapter is in its finale and {which} is still open: keep the scene "
+            "running in the present, with no jump in time or place the player did not make. If this beat does "
+            "settle the chapter's question, mark the climax reached or abandoned in milestone_updates"
+        )
+    if res.finale_outcome.strip():
+        problems.append(
+            f"finale_outcome is set, but {which} is still open: mark it reached or abandoned in "
+            "milestone_updates if this beat settles the chapter's question, else clear finale_outcome"
+        )
+    return problems
+
+
 def adjudication_problems(
-    game: GameState, proposals: dict[str, ActorProposal], res: Adjudication
+    game: GameState,
+    proposals: dict[str, ActorProposal],
+    res: Adjudication,
+    action: PlayerAction | None = None,
 ) -> list[str]:
+    """``action``: the player's interpreted input (None: a beat without one)."""
     player = game.player.name
     sheet = res.beat_sheet
-    problems = []
+    problems = _finale_problems(game, res, action)
     named = [
         ("outcome", sheet.outcome),
         *((f"moments[{i}].does", m.does) for i, m in enumerate(sheet.moments)),
@@ -114,9 +151,12 @@ def _open_milestones(game: GameState) -> set[str]:
     }
 
 
-def director_problems(game: GameState, d: DirectorTurn, chapter_turns: int = 0) -> list[str]:
+def director_problems(
+    game: GameState, d: DirectorTurn, chapter_turns: int = 0, action: PlayerAction | None = None
+) -> list[str]:
     """``chapter_turns``: the chapter's turn budget (0: none). Behind it, the chosen beat must move an open milestone,
-    or the answer must close one (reached or abandoned)."""
+    or the answer must close one (reached or abandoned). ``action``: the player's interpreted input. In the finale
+    the chosen beat stays in the present unless the player moves the scene on."""
     _, directed, urgent = _absent(game, d)
     problems = [
         f"{name_of(game, cid)} ({cid}) is not present but is in {field}: add them to enter_character_ids if they "
@@ -124,8 +164,23 @@ def director_problems(game: GameState, d: DirectorTurn, chapter_turns: int = 0) 
         for field, ids in (("actor_directions", directed), ("urgent_character_ids", urgent))
         for cid in dict.fromkeys(ids)
     ]
-    if d.candidates and game.arc_state == ArcState.ACTIVE and behind_budget(game, chapter_turns):
-        chosen = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
+    chosen = (
+        d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))] if d.candidates else None
+    )
+    if (
+        chosen
+        and chosen.skips_time
+        and game.arc_state == ArcState.FINALE
+        and not d.arc_revision_reason
+        and not player_moves_on(action)
+    ):
+        problems.append(
+            "the chosen beat skips time or moves the player (skips_time), but the chapter is in its finale and the "
+            "player has not asked to move on: the climax comes to the player where and when they are now. Choose a "
+            "beat in the present scene; if the climax was planned for another time or place, restage it "
+            "(finale_climax)"
+        )
+    if chosen and game.arc_state == ArcState.ACTIVE and behind_budget(game, chapter_turns):
         closes = any(
             u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
             for u in d.milestone_updates

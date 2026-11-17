@@ -45,16 +45,15 @@ def test_arc_completion_finale_and_choice(game):
     )
     assert game.arc_state == "finale" and game.force_director
     assert "finale" in director_reason(game, PlayerAction(summary="x"))
-    apply_director(
-        game,
-        DirectorTurn(
-            candidates=[BeatCandidate(description="showdown")], finale_ending="Lucy leaves"
-        ),
-    )
-    assert game.finale_ending == "Lucy leaves" and not game.force_director
+    apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="showdown")]))
+    assert game.finale_staged and not game.finale_ending and not game.force_director
     game.turn = 4
-    commit(game, {}, Adjudication(scene_closed=True, scene_summary="It ended."))
-    assert game.arc_state == "awaiting_choice"
+    commit(
+        game,
+        {},
+        Adjudication(scene_closed=True, scene_summary="It ended.", finale_outcome="Lucy leaves"),
+    )
+    assert game.arc_state == "awaiting_choice" and game.finale_ending == "Lucy leaves"
 
 
 def test_continue_story_starts_new_chapter(game):

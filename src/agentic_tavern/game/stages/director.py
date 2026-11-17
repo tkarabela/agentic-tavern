@@ -26,6 +26,8 @@ from agentic_tavern.game.world import (
     arc_progress,
     behind_budget,
     chapter_turn,
+    climax,
+    climax_resolved,
     stale_milestones,
 )
 
@@ -46,7 +48,7 @@ ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 
 def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 0) -> str:
     """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none)."""
-    if game.arc_state == ArcState.FINALE and not game.finale_ending:
+    if game.arc_state == ArcState.FINALE and not game.finale_staged:
         return "the chapter has come to its finale — stage it"
     if game.force_director:
         return "scene start" + (
@@ -89,6 +91,17 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
     return ""
 
 
+def restages_climax(game: GameState, d: DirectorTurn) -> bool:
+    """The director restages the climax: once per finale, when it stages it, and only while the climax is open."""
+    return (
+        game.arc_state == ArcState.FINALE
+        and not game.finale_staged
+        and bool(d.finale_climax.strip())
+        and climax(game) is not None
+        and not climax_resolved(game)
+    )
+
+
 def apply_director(
     game: GameState, d: DirectorTurn
 ) -> tuple[set[str], list[str], ArcRevision | None, list[str]]:
@@ -106,11 +119,12 @@ def apply_director(
         game.beat_turn = game.turn
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
-    if game.arc_state == ArcState.FINALE and not game.finale_ending:
-        game.finale_ending = d.finale_ending or (
-            game.current_beat.description if game.current_beat else "the finale"
-        )
-        game.finale_turn = game.turn
+    if game.arc_state == ArcState.FINALE:
+        if restages_climax(game, d):
+            # a climax planned for another time or place comes to the player instead: its condition is restaged
+            game.arc.milestones[-1].completion_condition = d.finale_climax.strip()
+            game.climax_restaged_turn = game.turn
+        game.finale_staged = True
     game.actor_directions = {}
     for ad in d.actor_directions:
         cid = resolve_one(game, ad.character_id, allow_player=False)
@@ -146,7 +160,7 @@ def apply_director(
         )
         game.arc_revisions.append(revision)
         if game.arc_state == ArcState.FINALE:  # a revised arc has open milestones again
-            game.arc_state, game.finale_ending = ArcState.ACTIVE, ""
+            game.arc_state, game.finale_ending, game.finale_staged = ArcState.ACTIVE, "", False
         game.last_arc_turn = game.turn
 
     threads = add_threads(game, d.new_threads, prefix=f"p{game.turn}")
@@ -185,9 +199,10 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 trace=st.calls,
                 temperature=0.8,
                 require=("candidates",),
-                check=lambda d: director_problems(game, d, budget),
+                check=lambda d: director_problems(game, d, budget, action),
             )
             fixed = fix_director(game, direction)
+            restaged = restages_climax(game, direction)
             turn.urgent, turn.exits, revision, threads = apply_director(game, direction)
             beat = game.current_beat
             if beat is None:  # apply_director always sets it
@@ -195,6 +210,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             st.summary = (
                 f"{reason} → {beat.kind}/{beat.pressure}: {beat.description}"
                 + (" · ARC REVISED" if revision else "")
+                + (" · climax restaged" if restaged else "")
                 + (f" · new threads: {', '.join(threads)}" if threads else "")
                 + "".join(f" · {f}" for f in fixed)
             )

@@ -100,12 +100,24 @@ def _chapter_start(data: Raw) -> None:
     data["chapter_start_turn"] = max(starts, default=0)
 
 
+def _finale_staged(data: Raw) -> None:
+    """Until 0.4.1 the director chose an ending when it staged the finale, and ``finale_ending`` being set meant
+    "staged". 0.4.2 keeps that in ``finale_staged``; ``finale_ending`` is how the climax resolved, empty until it
+    does."""
+    if "finale_staged" in data:
+        return
+    data["finale_staged"] = data.get("arc_state") == "finale" and bool(data.get("finale_ending"))
+    if data["finale_staged"]:
+        data["finale_ending"] = ""
+
+
 UPGRADES: list[tuple[str, Callable[[Raw], None]]] = [
     ("0.2.0", _threads_in_the_world),
     ("0.3.0", _arc_clock),
     ("0.3.0", _last_action),
     ("0.4.1", _item_ids),
     ("0.4.2", _chapter_start),
+    ("0.4.2", _finale_staged),
 ]
 
 

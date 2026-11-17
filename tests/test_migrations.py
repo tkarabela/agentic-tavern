@@ -84,3 +84,13 @@ def test_old_saves_get_the_turn_their_chapter_opened(game):
     ]
     raw = upgrade_game(dict(data))
     assert raw["chapter_start_turn"] == 31
+
+
+def test_old_saves_in_their_finale_stay_staged_with_the_ending_open(game):
+    data = game.model_dump(mode="json") | {"version": "0.4.1", "arc_state": "finale"}
+    del data["finale_staged"]
+    assert not load_game(dict(data)).finale_staged  # the finale had only begun
+    staged = load_game(data | {"finale_ending": "Everyone on the Boat"})
+    assert staged.finale_staged and staged.finale_ending == ""
+    ended = data | {"arc_state": "awaiting_choice", "finale_ending": "Everyone on the Boat"}
+    assert load_game(ended).finale_ending == "Everyone on the Boat"

@@ -9,7 +9,11 @@ from agentic_tavern.game.llm_schemas import (
     PlayerAction,
     SceneUpdate,
 )
-from agentic_tavern.game.planner_checks import director_problems, fix_director
+from agentic_tavern.game.planner_checks import (
+    adjudication_problems,
+    director_problems,
+    fix_director,
+)
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director, director_reason
 from agentic_tavern.game.world import arc_progress, behind_budget, stale_milestones
@@ -253,3 +257,108 @@ def test_director_checks_milestone_ids_when_behind(game):
     bad = DirectorTurn(candidates=[BeatCandidate(description="x", milestone_id="m9")])
     assert fix_director(game, bad) == ["dropped milestone ids that are not open milestones: m9"]
     assert bad.candidates[0].milestone_id == ""
+
+
+def _in_finale(game, turn=10):
+    """A four-milestone arc with only its climax (m4) left, the finale staged by the director."""
+    _four_milestones(game)
+    game.turn = turn
+    updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
+    commit(game, {}, Adjudication(milestone_updates=updates))
+    assert game.arc_state == "finale" and not game.finale_staged
+    game.turn += 1
+    apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="it comes to a head")]))
+    assert game.finale_staged
+
+
+def test_the_chapter_ends_on_its_climax_not_on_a_scene_close(game):
+    _in_finale(game)
+    changes = commit(game, {}, Adjudication(scene_closed=True, scene_summary="They moved on."))
+    assert game.arc_state == "finale" and "the finale goes on" in changes.arc
+    game.turn += 3  # no cap on the finale's length
+    reached = [MilestoneUpdate(milestone_id="m4", status="reached")]
+    commit(game, {}, Adjudication(milestone_updates=reached, finale_outcome="She signs."))
+    assert game.arc_state == "finale" and game.finale_ending == "She signs."
+    game.turn += 1
+    changes = commit(game, {}, Adjudication(scene_closed=True, scene_summary="Done."))
+    assert game.arc_state == "awaiting_choice" and "finale scene closed" in changes.arc
+
+
+def test_an_abandoned_climax_ends_the_chapter_too(game):
+    _in_finale(game)
+    abandoned = [MilestoneUpdate(milestone_id="m4", status="abandoned")]
+    commit(
+        game,
+        {},
+        Adjudication(milestone_updates=abandoned, scene_closed=True, scene_summary="She left."),
+    )
+    assert game.arc_state == "awaiting_choice" and game.finale_ending == "Step 4 (abandoned)"
+
+
+def test_a_finale_beat_stays_in_the_present(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="waits")
+    skip = DirectorTurn(candidates=[BeatCandidate(description="three weeks on", skips_time=True)])
+    assert "skips_time" in director_problems(game, skip, 20, stay)[0]
+    assert director_problems(game, skip, 20, PlayerAction(summary="goes", leaves_scene=True)) == []
+    here = DirectorTurn(candidates=[BeatCandidate(description="the colonel comes out")])
+    assert director_problems(game, here, 20, stay) == []
+    game.arc_state = "active"  # outside the finale a cut is the director's to make
+    assert director_problems(game, skip, 0, stay) == []
+
+
+def test_the_finale_scene_closes_only_for_the_player_or_the_climax(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="waits")
+    closing = Adjudication(scene_closed=True, scene_summary="Dawn.")
+    assert "scene_closed" in adjudication_problems(game, {}, closing, stay)[0]
+    assert (
+        adjudication_problems(game, {}, closing, PlayerAction(summary="x", leaves_scene=True)) == []
+    )
+    asked = PlayerAction(summary="x", ooc_request="skip_time")
+    assert adjudication_problems(game, {}, closing, asked) == []
+    closing.milestone_updates = [MilestoneUpdate(milestone_id="m4", status="reached")]
+    assert adjudication_problems(game, {}, closing, stay) == []
+    early = Adjudication(finale_outcome="It is over.")
+    assert "finale_outcome" in adjudication_problems(game, {}, early, stay)[0]
+
+
+def test_the_director_restages_a_climax_set_elsewhere_once(game):
+    _four_milestones(game)
+    game.turn = 10
+    updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
+    commit(game, {}, Adjudication(milestone_updates=updates))
+    top = game.arc.milestones[-1]
+    top.completion_condition = "The group plays the opening stage in three weeks."
+    game.turn = 11
+    restaged = DirectorTurn(
+        candidates=[BeatCandidate(description="the promoter calls")],
+        finale_climax="The group answers the promoter's offer on the phone, tonight.",
+    )
+    apply_director(game, restaged)
+    assert top.completion_condition.endswith("tonight.")
+    # the player answers on a later turn: the turn that brings the climax to them cannot also reach it
+    reached = Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m4", status="reached")])
+    assert "not answered it yet" in adjudication_problems(game, {}, reached)[0]
+    game.turn = 12
+    assert adjudication_problems(game, {}, reached) == []
+    restaged.finale_climax = "The promoter gives up and leaves."  # no moving the goalposts later
+    apply_director(game, restaged)
+    assert top.completion_condition.endswith("tonight.")
+
+
+def test_the_finale_lifts_the_pacing_limits(game):
+    _in_finale(game)
+    game.pressure_history.append("high")
+    game.scene_start_turn = game.turn - 12
+    pacing = P.pacing(game, 20)
+    assert "THE CHAPTER IS IN ITS FINALE" in pacing
+    assert (
+        "soft limit" not in pacing
+        and "RUN LONG" not in pacing
+        and "let this one breathe" not in pacing
+    )
+    note = P.finale_note(game)
+    assert "m4 'Step 4'" in note and "STILL OPEN" in note
+    game.milestone_status["m4"] = "reached"
+    assert "CLIMAX IS RESOLVED" in P.finale_note(game)

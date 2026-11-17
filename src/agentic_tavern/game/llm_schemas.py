@@ -179,6 +179,10 @@ class BeatCandidate(BaseModel):
         "id of the open milestone this beat moves toward, else empty (a beat on the player's own business)"
     )
     surprise_id: str = _f("planned surprise id if this realises one, else empty")
+    skips_time: bool = _f(
+        "true if the beat jumps ahead in time, or moves the player to another place without the player going there",
+        default=False,
+    )
     scores: BeatScores = Field(default_factory=BeatScores)
     rationale: str = ""
 
@@ -218,8 +222,11 @@ class DirectorTurn(BaseModel):
         "Only when the player has started something of their own worth following: 1-2 new threads (new ids)",
         [],
     )
-    finale_ending: str = _f(
-        "Only when asked to stage the finale: title of the possible ending you steer toward, else empty"
+    finale_climax: str = _f(
+        "Only when asked to stage the finale, and only if the climax was planned for another time or place: its "
+        "completion condition restaged for where and when the player is now. It states what settles the chapter's "
+        "question (what the player decides, or what happens because they do not), never the arrival of the pressure "
+        "itself. Empty when the planned climax can already happen here"
     )
 
 
@@ -372,6 +379,10 @@ class Adjudication(BaseModel):
         "true if something consequential changed this turn - a relationship, a plan, information, a location, a "
         "possession - whether or not it concerns the planned arc; false if the turn only repeated or idled",
         default=True,
+    )
+    finale_outcome: str = _f(
+        "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's "
+        "central question resolved. Else empty"
     )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
 

@@ -31,6 +31,7 @@ const candidates = computed(() =>
     <dl class="kv">
       <KvRow label="Called because" :text="data.reason" />
       <KvRow label="Scene goal" :text="data.scene_goal" />
+      <KvRow v-if="data.finale_climax" label="Climax restaged" :text="data.finale_climax" />
       <KvRow v-if="data.finale_ending" label="Finale ending" :text="data.finale_ending" />
       <KvRow v-if="data.pacing" label="Pacing">
         <pre>{{ data.pacing }}</pre>
@@ -57,7 +58,10 @@ const candidates = computed(() =>
           <br />
           <span class="muted nl">{{ c.rationale }}</span>
         </td>
-        <td>{{ c.thread_id }}{{ c.surprise_id ? ` / ${c.surprise_id}` : "" }}</td>
+        <td>
+          {{ c.thread_id }}{{ c.surprise_id ? ` / ${c.surprise_id}` : ""
+          }}{{ c.skips_time ? " / skips time" : "" }}
+        </td>
         <td>
           <template v-for="line in c.scoreLines" :key="line">{{ line }}<br /></template>
         </td>

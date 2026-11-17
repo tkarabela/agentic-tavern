@@ -39,6 +39,7 @@ from .world import (
     behind_budget,
     chapter_turn,
     climax,
+    climax_resolved,
     item_label,
     stale_milestones,
 )
@@ -308,8 +309,10 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
 def pacing(game: GameState, chapter_turns: int = 0) -> str:
     stalled = game.turn - game.last_advance_turn
     drift = game.turn - game.last_arc_turn
+    finale = game.arc_state == ArcState.FINALE
     lines = [
-        f"Turns in this scene: {game.scene_turns} (soft limit {SCENE_SOFT_TURNS})",
+        f"Turns in this scene: {game.scene_turns}"
+        + ("" if finale else f" (soft limit {SCENE_SOFT_TURNS})"),
         f"Turns since anything consequential happened: {stalled}",
         f"Turns since the planned arc (milestones/threads) last moved: {drift}",
         f"Recent beats, kind/pressure (oldest first): {recent_beats(game)}",
@@ -323,14 +326,19 @@ def pacing(game: GameState, chapter_turns: int = 0) -> str:
             + ", ".join(f"{chapter.count(k)} {k}" for k in Pressure)
         )
     flat = next((i for i, p in enumerate(reversed(chapter)) if p != Pressure.MEDIUM), len(chapter))
-    if game.pressure_history[-1:] == [Pressure.HIGH]:
+    if finale:  # no pressure curve and no scene limit: the finale holds its scene until the climax is resolved
+        lines.append(
+            "THE CHAPTER IS IN ITS FINALE: the limits on pressure and scene length are lifted. The scene stays in "
+            "the present until the climax is resolved."
+        )
+    elif game.pressure_history[-1:] == [Pressure.HIGH]:
         lines.append("THE LAST BEAT WAS HIGH PRESSURE: let this one breathe (low or medium).")
     elif flat >= FLAT_PRESSURE_BEATS:
         lines.append(
             f"THE PRESSURE HAS BEEN FLAT ({flat} medium beats in a row): vary it — a quiet low beat (texture, "
             "character, room to breathe), or a high one if the story has earned it."
         )
-    if game.scene_turns >= SCENE_SOFT_TURNS:
+    if game.scene_turns >= SCENE_SOFT_TURNS and not finale:
         lines.append(
             "THE SCENE HAS RUN LONG: look for a natural exit (a cut, a departure, an interruption, a time skip)."
         )
@@ -426,7 +434,7 @@ openings, never by forcing it. Milestones are possibilities, not a schedule.
 - PRESSURE FOLLOWS A CURVE. Give each beat a pressure. Most beats are low or medium: texture, character, a shift \
 the player may pick up or ignore. A dilemma, ultimatum or threat that forces an immediate choice is high pressure — \
 normally at most one per scene, never two in a row, and after one, let the story breathe. Not every beat needs the \
-player to resolve something.
+player to resolve something. (The chapter's finale lifts these limits: see the finale note when it comes.)
 - Keep the story alive without pushing: read the PACING block. When nothing consequential has happened for a while, \
 let something change (news, an arrival, an NPC acting on their own goals) — it need not be a confrontation. When the \
 scene has run long, choose a beat that brings it to a natural end or cuts away.
@@ -451,6 +459,8 @@ establishes those. When the player states such a fact about themselves, it is tr
 them wrong or has the world produce evidence against it (an NPC may still doubt them). Unconfirmed items are not \
 established. A claim listed in the action's bluffs is a lie: NPCs may see through it or not, and the truth may come \
 out.
+- skips_time: mark every candidate that jumps ahead in time, or moves the player to another place without the \
+player going there.
 - exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
 - The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
 of it only through what they can perceive later (consequences, traces, news).
@@ -465,10 +475,41 @@ Those voiced by the adjudicator take no actor_directions; they may still enter o
 AFTER_OOC_NOTE = """The player just asked (out of character) to {what}. The new scene picks up after it: do not put \
 pressure on a sleeping, resting or absent player; open the scene gently and let them act first."""
 
-FINALE_NOTE = """THIS CHAPTER HAS COME TO ITS FINALE. Stage it: pick the possible ending that best fits what has \
-actually happened (set finale_ending to its title, or a short title of your own if none fits), and choose a beat that \
-brings the central question to a head within the next few turns, through the arc's last milestone (its climax) where \
-it still fits. The player's choices still decide how it resolves."""
+FINALE_NOTE = """THIS CHAPTER IS IN ITS FINALE: its central question now presses for an answer, and the climax \
+({climax}) is where it gets one. The finale works by pressure on the people in the scene, never by the narrator \
+moving things along:
+- THE CLIMAX COMES TO THE PLAYER, here and now. Never jump ahead in time or move the player to reach it. If it was \
+planned for another time or place, restage it in the present (finale_climax: its completion condition as it can be \
+met in this scene): whoever or whatever it turns on arrives, calls, is found out, or acts now. A restaged condition \
+states what settles the question — what the player decides, or what happens because they do not — never the \
+arrival of the pressure itself, and it keeps the world as established: no deadline, weather or timetable changes \
+just to bring it closer. Leave finale_climax empty when the planned climax can already happen here.
+- PRESSURE COMES THROUGH THE PEOPLE. Give every NPC with a stake a private direction (what they want settled now, \
+and what they will do if it is not) and make them urgent, so that they act without waiting for the player. The \
+limits on pressure are lifted: beats may stay high, and each one may raise the stakes.
+- PRESSURE ASKS THE QUESTION, IT NEVER PICKS THE ANSWER. Do not steer toward one of the possible endings: the \
+player's choice decides which it becomes, and a refusal is an answer too.
+- IF THE PLAYER HOLDS BACK, the others act on their own goals and the consequences land: the question can be \
+settled without the player, and that also resolves the climax. If the player has walked away from the question \
+altogether, abandon the climax (milestone_updates) or revise the arc.
+The chapter ends only when the climax is reached or abandoned and the scene then closes."""
+
+FINALE_OPEN_NOTE = """THE FINALE IS UNDER WAY AND ITS CLIMAX IS STILL OPEN: what do the people with a stake do now \
+that it has not been settled? Raise the pressure through them, in this scene."""
+
+FINALE_RESOLVED_NOTE = """THIS CHAPTER IS IN ITS FINALE AND ITS CLIMAX IS RESOLVED: let what happened land. Choose a \
+quiet beat that brings the scene to rest; no new complication."""
+
+
+def finale_note(game: GameState) -> str:
+    """The director's note in the finale: how to stage it, and after that, whether the climax is still open."""
+    if game.arc_state != ArcState.FINALE:
+        return ""
+    top = climax(game)
+    if top is None or climax_resolved(game):
+        return f"\n\n{FINALE_RESOLVED_NOTE}"
+    note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
+    return f"\n\n{note}" + (f"\n{FINALE_OPEN_NOTE}" if game.finale_staged else "")
 
 
 def director_user(
@@ -512,9 +553,7 @@ def director_user(
         if game.current_beat
         else "(none yet)"
     )
-    finale = f"\n\n{FINALE_NOTE}" if game.arc_state == ArcState.FINALE else ""
-    if game.finale_ending:
-        finale += f"\nThe finale is steering toward: {game.finale_ending}"
+    finale = finale_note(game)
     if game.pending_ooc:
         finale += "\n\n" + AFTER_OOC_NOTE.format(what=game.pending_ooc)
     finale = ooc_wishes(game) + finale  # a wish made this turn is already the last one in the list
@@ -849,10 +888,22 @@ def adjudicator_user(
         else None
     )
     finale = ""
-    if game.arc_state == ArcState.FINALE:
+    top = climax(game)
+    if game.arc_state == ArcState.FINALE and top is not None and not climax_resolved(game):
         finale = (
-            f"\nTHIS IS THE CHAPTER FINALE (steering toward: {game.finale_ending or 'an ending that fits'}). "
-            "Close the scene once the central question is resolved one way or another.\n"
+            f"\nTHIS IS THE CHAPTER FINALE, and its climax ({top.id} '{top.title}') is still open. Until it is "
+            "resolved, the scene stays in the present: no jump in time or place that the player did not make or ask "
+            "for, and do not close the scene unless the player leaves it. NPCs under pressure act on their own, and "
+            "what they do has consequences. On the turn the chapter's question is settled, mark the climax in "
+            "milestone_updates — reached when its completion condition is observably met, abandoned when it is "
+            "settled another way (the player refuses or walks away, or someone settles it without them) — and "
+            "give finale_outcome. The outcome is whatever the player's choices made it: do not steer it.\n"
+        )
+    elif game.arc_state == ArcState.FINALE:
+        finale = (
+            "\nTHIS IS THE CHAPTER FINALE, and its climax is resolved"
+            + (f" ({game.finale_ending})" if game.finale_ending else "")
+            + ". Let it land, then close the scene at the first natural pause.\n"
         )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
     if wishes := ooc_wishes(game):
@@ -1101,7 +1152,10 @@ Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
 - arc: a fresh premise, central question, 4 milestones (at most 5; with preconditions and observable completion \
 conditions, none requiring a specific player decision), 2-4 causally grounded surprises, 2-4 divergent possible \
 endings, replan triggers and pacing notes. A chapter is about 20 turns of play: each milestone is a step the story \
-can reach in a few turns, and the last is the chapter's climax, which its finale stages. Use new milestone ids \
+can reach in a few turns, and the last is the chapter's climax, which its finale stages. The climax is a \
+confrontation, demand or decision that can come to the player wherever they are in the chapter's present (someone \
+arrives, a deadline falls due, a secret comes out), never an appointment at a later date or in another place; it \
+asks the chapter's central question, and the possible endings are its answers. Use new milestone ids \
 (e.g. c{{n}}m1) and surprise ids (c{{n}}s1).
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""

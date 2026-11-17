@@ -71,7 +71,7 @@ class EventSource(StrEnum):
 
 class ArcState(StrEnum):
     ACTIVE = "active"
-    FINALE = "finale"  # every milestone reached: the director steers to an ending
+    FINALE = "finale"  # only the climax is left: pressure builds until it is reached or abandoned
     AWAITING_CHOICE = "awaiting_choice"  # the chapter ended: the player chooses to end or continue
     ENDED = "ended"
 

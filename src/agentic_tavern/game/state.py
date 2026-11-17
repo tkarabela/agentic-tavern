@@ -158,8 +158,12 @@ class GameWorld(BaseModel):
     chapter_title: str = ""
     chapters: list[Chapter] = []
     arc_state: ArcState = ArcState.ACTIVE
-    finale_ending: str = ""
-    finale_turn: int = 0
+    finale_ending: str = ""  # how the chapter's central question resolved (empty until it does)
+    finale_turn: int = 0  # the turn the finale began
+    finale_staged: bool = False  # the director has staged the finale
+    climax_restaged_turn: int = (
+        0  # the turn the director restaged the climax in the present (0: it did not)
+    )
     chapter_first_scene: int = 0  # index into scene_summaries where the current chapter starts
     # --- 0.3.0: player-led pacing, OOC requests, inventory, swipes ---
     pressure_history: list[Pressure] = []  # pressure of the beats chosen so far

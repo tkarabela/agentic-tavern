@@ -30,6 +30,8 @@ from agentic_tavern.game.world import (
     arc_complete,
     budget_spent,
     carry,
+    climax,
+    climax_resolved,
     find_item,
     settle_items,
 )
@@ -291,7 +293,9 @@ def commit(
     arc = ""
     if ooc == OOCRequest.END_CHAPTER and game.arc_state in (ArcState.ACTIVE, ArcState.FINALE):
         game.arc_state = ArcState.AWAITING_CHOICE
-        game.finale_ending = game.finale_ending or "closed at the player's request"
+        game.finale_ending = (
+            res.finale_outcome.strip() or game.finale_ending or "closed at the player's request"
+        )
         open_ms = [
             m.id
             for m in game.arc.milestones
@@ -306,20 +310,28 @@ def commit(
         arc_complete(game) or budget_spent(game, chapter_turns)
     ):
         game.arc_state, game.force_director, game.finale_ending = ArcState.FINALE, True, ""
-        game.finale_turn = game.turn
+        game.finale_turn, game.finale_staged, game.climax_restaged_turn = game.turn, False, 0
         arc = (
             "milestones before the climax done → finale"
             if arc_complete(game)
             else f"chapter budget spent ({game.turn - game.chapter_start_turn} turns) → finale"
         )
-    elif (
-        game.arc_state == ArcState.FINALE
-        and res.scene_closed
-        and game.finale_ending
-        and game.turn > game.finale_turn
-    ):
-        game.arc_state = ArcState.AWAITING_CHOICE
-        arc = "finale scene closed → waiting for the player's choice"
+    elif game.arc_state == ArcState.FINALE:
+        # the chapter ends when its climax is resolved and the scene then closes: a scene that closes with the climax
+        # open (the player walks to the next room) only moves the finale on (devel/docs/experiments/
+        # 0.4.x-chapter-pacing-live.md: 7 of 11 chapters closed with the climax open, 3 of them on a narrator's skip)
+        resolved = climax_resolved(game)
+        if resolved and res.finale_outcome.strip():
+            game.finale_ending = res.finale_outcome.strip()
+        if res.scene_closed and game.finale_staged and resolved:
+            top = climax(game)
+            game.finale_ending = game.finale_ending or (
+                f"{top.title} ({game.milestone_status.get(top.id)})" if top else "the finale"
+            )
+            game.arc_state = ArcState.AWAITING_CHOICE
+            arc = "finale scene closed → waiting for the player's choice"
+        elif res.scene_closed and game.finale_staged:
+            arc = "scene closed with the climax open → the finale goes on"
 
     return CommitStep(
         introduced=[f"{P.name_of(game, c)} ({c})" for c in introduced],

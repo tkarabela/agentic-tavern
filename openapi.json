@@ -204,6 +204,12 @@
             "default": "in_progress",
             "description": "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress"
           },
+          "finale_outcome": {
+            "default": "",
+            "description": "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved. Else empty",
+            "title": "Finale Outcome",
+            "type": "string"
+          },
           "kind": {
             "const": "adjudicator",
             "default": "adjudicator",
@@ -312,6 +318,7 @@
           "scene_summary",
           "turn_summary",
           "story_moved",
+          "finale_outcome",
           "beat_sheet",
           "kind",
           "story_moved_recorded",
@@ -519,6 +526,12 @@
           "scores": {
             "$ref": "#/components/schemas/BeatScores"
           },
+          "skips_time": {
+            "default": false,
+            "description": "true if the beat jumps ahead in time, or moves the player to another place without the player going there",
+            "title": "Skips Time",
+            "type": "boolean"
+          },
           "surprise_id": {
             "default": "",
             "description": "planned surprise id if this realises one, else empty",
@@ -539,6 +552,7 @@
           "thread_id",
           "milestone_id",
           "surprise_id",
+          "skips_time",
           "scores",
           "rationale"
         ],
@@ -693,6 +707,11 @@
             "title": "Scores",
             "type": "object"
           },
+          "skips_time": {
+            "default": false,
+            "title": "Skips Time",
+            "type": "boolean"
+          },
           "surprise_id": {
             "default": "",
             "title": "Surprise Id",
@@ -711,6 +730,7 @@
           "thread_id",
           "milestone_id",
           "surprise_id",
+          "skips_time",
           "scores",
           "rationale"
         ],
@@ -1513,7 +1533,7 @@
             "type": "string"
           },
           "milestones": {
-            "description": "4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages",
+            "description": "4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages: something that can come to the player wherever they are in the chapter's present, never an appointment at a later date or in another place",
             "items": {
               "$ref": "#/components/schemas/Milestone"
             },
@@ -1630,6 +1650,11 @@
             "title": "Exit Character Ids",
             "type": "array"
           },
+          "finale_climax": {
+            "default": "",
+            "title": "Finale Climax",
+            "type": "string"
+          },
           "finale_ending": {
             "default": "",
             "title": "Finale Ending",
@@ -1704,6 +1729,7 @@
           "arc_revision_reason",
           "new_milestones",
           "new_threads",
+          "finale_climax",
           "finale_ending"
         ],
         "title": "DirectorStep",
@@ -2214,6 +2240,11 @@
             "title": "Chapters",
             "type": "array"
           },
+          "climax_restaged_turn": {
+            "default": 0,
+            "title": "Climax Restaged Turn",
+            "type": "integer"
+          },
           "created_at": {
             "default": "",
             "title": "Created At",
@@ -2251,6 +2282,11 @@
             "default": "",
             "title": "Finale Ending",
             "type": "string"
+          },
+          "finale_staged": {
+            "default": false,
+            "title": "Finale Staged",
+            "type": "boolean"
           },
           "finale_turn": {
             "default": 0,
@@ -2514,6 +2550,8 @@
           "arc_state",
           "finale_ending",
           "finale_turn",
+          "finale_staged",
+          "climax_restaged_turn",
           "chapter_first_scene",
           "pressure_history",
           "last_arc_turn",

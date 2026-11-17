@@ -42,7 +42,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             trace=st.calls,
             temperature=0.6,
             require=("beat_sheet.closing_hook",),
-            check=lambda r: adjudication_problems(game, turn.proposals, r),
+            check=lambda r: adjudication_problems(game, turn.proposals, r, turn.action),
         )
         fixed = fix_witnesses(game, res)
         st.summary = (
