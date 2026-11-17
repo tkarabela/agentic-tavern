@@ -140,6 +140,31 @@ class Pressure(StrEnum):
     HIGH = "high"
 
 
+class FinaleMove(StrEnum):
+    """What a beat changes in a finale whose climax is open (the director labels it, ``director_problems`` checks)."""
+
+    NONE = "none"  # nothing new: a demand restated, waiting
+    QUESTION = "question"  # the chapter's question is put to the player (at staging, or re-framed in a new scene)
+    CONSEQUENCE = (
+        "consequence"  # something threatened earlier happens, or a deadline that was set runs out
+    )
+    OPPOSITION = (
+        "opposition"  # someone with a stake acts on their own, without waiting for the player
+    )
+    STAKES = "stakes"  # a new fact or cost changes what the question means
+
+
+class FinaleAnswer(StrEnum):
+    """What the player did with the chapter's question on a finale turn (the adjudicator labels it)."""
+
+    NONE = "none"  # not put to them yet, or they are working on it (asking, bargaining, acting toward an answer)
+    DECIDED = "decided"
+    REFUSED = "refused"
+    DEFERRED = (
+        "deferred"  # put off: asked for time, a provisional or conditional yes, changed the subject
+    )
+
+
 class BeatStatus(StrEnum):
     IN_PROGRESS = "in_progress"
     LANDED = "landed"

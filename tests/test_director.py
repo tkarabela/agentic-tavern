@@ -1,6 +1,7 @@
 """The director: when it runs, what it records, and the pacing clocks it reads."""
 
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.enums import FinaleMove
 from agentic_tavern.game.llm_schemas import (
     Adjudication,
     BeatCandidate,
@@ -13,6 +14,7 @@ from agentic_tavern.game.planner_checks import (
     adjudication_problems,
     director_problems,
     fix_director,
+    fix_finale,
 )
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director, director_reason
@@ -298,13 +300,100 @@ def test_an_abandoned_climax_ends_the_chapter_too(game):
 def test_a_finale_beat_stays_in_the_present(game):
     _in_finale(game)
     stay = PlayerAction(summary="waits")
-    skip = DirectorTurn(candidates=[BeatCandidate(description="three weeks on", skips_time=True)])
+    skip = DirectorTurn(
+        candidates=[
+            BeatCandidate(description="three weeks on", skips_time=True, finale_move="stakes")
+        ]
+    )
     assert "skips_time" in director_problems(game, skip, 20, stay)[0]
     assert director_problems(game, skip, 20, PlayerAction(summary="goes", leaves_scene=True)) == []
-    here = DirectorTurn(candidates=[BeatCandidate(description="the colonel comes out")])
+    here = DirectorTurn(
+        candidates=[BeatCandidate(description="the colonel comes out", finale_move="opposition")]
+    )
     assert director_problems(game, here, 20, stay) == []
     game.arc_state = "active"  # outside the finale a cut is the director's to make
     assert director_problems(game, skip, 0, stay) == []
+
+
+def test_every_beat_of_an_open_finale_changes_something(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="waits")
+    again = DirectorTurn(candidates=[BeatCandidate(description="she asks again")])
+    assert "changes nothing" in director_problems(game, again, 20, stay)[0]
+    again.candidates[0].finale_move = FinaleMove.QUESTION  # already put in this scene
+    assert "already been put" in director_problems(game, again, 20, stay)[0]
+    again.candidates[0].finale_move = FinaleMove.CONSEQUENCE
+    assert director_problems(game, again, 20, stay) == []
+    # a beat that settles the question, or one after it is settled, need not escalate
+    quiet = DirectorTurn(
+        candidates=[BeatCandidate(description="it is over")],
+        milestone_updates=[MilestoneUpdate(milestone_id="m4", status="abandoned")],
+    )
+    assert director_problems(game, quiet, 20, stay) == []
+    # the director does not sit out an open finale
+    game.force_director, game.beat_status = False, "in_progress"
+    game.last_director_turn = game.last_advance_turn = game.turn
+    game.turn += 2
+    assert "still open" in director_reason(game, stay)
+    game.milestone_status["m4"] = "reached"
+    assert director_reason(game, stay) == ""
+
+
+def test_the_off_arc_trigger_rests_in_the_finale(game):
+    _in_finale(game)
+    game.force_director, game.beat_status = False, "in_progress"
+    game.last_arc_turn = game.turn - 20
+    game.last_director_turn = game.last_advance_turn = game.turn - 1
+    assert director_reason(game, PlayerAction(summary="x")) == ""
+    assert "OWN PATH" not in P.pacing(game, 20)
+
+
+def test_the_player_gets_a_turn_after_the_climax(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="signs")
+    game.turn += 1
+    settled = Adjudication(
+        milestone_updates=[MilestoneUpdate(milestone_id="m4", status="reached")],
+        finale_outcome="She signs.",
+        scene_closed=True,
+        scene_summary="Done.",
+    )
+    assert "act on the outcome" in adjudication_problems(game, {}, settled, stay)[0]
+    assert fix_finale(game, settled, stay) and not settled.scene_closed
+    commit(game, {}, settled)
+    assert game.arc_state == "finale" and game.climax_resolved_turn == game.turn
+    game.turn += 1
+    closing = Adjudication(scene_closed=True, scene_summary="Done.", finale_outcome="She signs it.")
+    assert adjudication_problems(game, {}, closing, stay) == [] and not fix_finale(game, closing)
+    commit(game, {}, closing)
+    assert game.arc_state == "awaiting_choice" and game.finale_ending == "She signs it."
+
+
+def test_a_player_who_leaves_may_close_the_chapter_at_once(game):
+    _in_finale(game)
+    settled = Adjudication(
+        milestone_updates=[MilestoneUpdate(milestone_id="m4", status="abandoned")],
+        scene_closed=True,
+    )
+    leaves = PlayerAction(summary="walks out", leaves_scene=True)
+    assert adjudication_problems(game, {}, settled, leaves) == []
+    assert not fix_finale(game, settled, leaves) and settled.scene_closed
+
+
+def test_a_deferral_is_an_answer(game):
+    _in_finale(game)
+    stay = PlayerAction(summary="asks for time")
+    game.turn += 1
+    later = Adjudication(finale_answer="deferred")
+    assert adjudication_problems(game, {}, later, stay) == []
+    commit(game, {}, later)
+    assert game.finale_deferrals == 1 and "PUT THE QUESTION OFF" in P.finale_note(game)
+    game.turn += 1
+    assert "that is their answer" in adjudication_problems(game, {}, later, stay)[0]
+    decided = Adjudication(finale_answer="decided")
+    assert "left open" in adjudication_problems(game, {}, decided, stay)[0]
+    decided.milestone_updates = [MilestoneUpdate(milestone_id="m4", status="reached")]
+    assert adjudication_problems(game, {}, decided, stay) == []
 
 
 def test_the_finale_scene_closes_only_for_the_player_or_the_climax(game):
@@ -318,12 +407,15 @@ def test_the_finale_scene_closes_only_for_the_player_or_the_climax(game):
     asked = PlayerAction(summary="x", ooc_request="skip_time")
     assert adjudication_problems(game, {}, closing, asked) == []
     closing.milestone_updates = [MilestoneUpdate(milestone_id="m4", status="reached")]
+    closing.scene_closed = (
+        False  # the climax is settled: no complaint (the scene closes a turn later)
+    )
     assert adjudication_problems(game, {}, closing, stay) == []
     early = Adjudication(finale_outcome="It is over.")
     assert "finale_outcome" in adjudication_problems(game, {}, early, stay)[0]
 
 
-def test_the_director_restages_a_climax_set_elsewhere_once(game):
+def test_the_director_restages_a_climax_once_per_scene(game):
     _four_milestones(game)
     game.turn = 10
     updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
@@ -342,9 +434,28 @@ def test_the_director_restages_a_climax_set_elsewhere_once(game):
     assert "not answered it yet" in adjudication_problems(game, {}, reached)[0]
     game.turn = 12
     assert adjudication_problems(game, {}, reached) == []
-    restaged.finale_climax = "The promoter gives up and leaves."  # no moving the goalposts later
+    restaged.finale_climax = (
+        "The promoter gives up and leaves."  # no moving the goalposts in the same scene
+    )
     apply_director(game, restaged)
     assert top.completion_condition.endswith("tonight.")
+    # the player carries the question into a new scene: it may be re-framed there, once
+    commit(
+        game,
+        {},
+        Adjudication(scene_closed=True, scene_summary="They drove home."),
+        PlayerAction(summary="drives home", leaves_scene=True),
+    )
+    game.turn = 13
+    assert "NEW SCENE" in P.finale_note(game)
+    restaged.finale_climax = "The group answers the promoter at their door."
+    apply_director(game, restaged)
+    assert top.completion_condition.endswith("door.") and game.climax_restaged_turn == 13
+    assert "NEW SCENE" not in P.finale_note(game)
+    restaged.finale_climax = "Something else."
+    game.turn = 14
+    apply_director(game, restaged)
+    assert top.completion_condition.endswith("door.")
 
 
 def test_the_finale_lifts_the_pacing_limits(game):

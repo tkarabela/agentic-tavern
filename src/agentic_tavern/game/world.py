@@ -3,7 +3,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from .enums import Materiality, MilestoneStatus, OOCRequest, ThreadStatus
+from .enums import ArcState, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
 from .state import NPCRuntime
@@ -151,6 +151,26 @@ def player_moves_on(action: PlayerAction | None) -> bool:
         or action.materiality == Materiality.SCENE_CHANGE
         or action.ooc_request in CLOSING_REQUESTS
     )
+
+
+def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
+    """The director may state the climax's completion condition anew: when it stages the finale, and again each time
+    the player carries the question into a new scene (once per scene). A condition tied to what the player left
+    behind otherwise stays open for good (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 19 turns judged
+    against a door the player had already talked open)."""
+    if game.arc_state != ArcState.FINALE or climax(game) is None or climax_resolved(game):
+        return False
+    return (
+        not game.finale_staged
+        or player_moves_on(action)
+        or game.scene_start_turn > max(game.climax_restaged_turn, game.finale_turn)
+    )
+
+
+def reset_finale(game: GameState) -> None:
+    """The finale's clocks, for a finale that begins and for an arc that leaves it."""
+    game.finale_ending, game.finale_staged = "", False
+    game.climax_restaged_turn = game.climax_resolved_turn = game.finale_deferrals = 0
 
 
 def chapter_turn(game: GameState) -> int:

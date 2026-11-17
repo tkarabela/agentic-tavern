@@ -60,7 +60,8 @@ const candidates = computed(() =>
         </td>
         <td>
           {{ c.thread_id }}{{ c.surprise_id ? ` / ${c.surprise_id}` : ""
-          }}{{ c.skips_time ? " / skips time" : "" }}
+          }}{{ c.skips_time ? " / skips time" : ""
+          }}{{ c.finale_move && c.finale_move !== "none" ? ` / finale: ${c.finale_move}` : "" }}
         </td>
         <td>
           <template v-for="line in c.scoreLines" :key="line">{{ line }}<br /></template>

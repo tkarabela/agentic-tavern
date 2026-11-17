@@ -162,8 +162,12 @@ class GameWorld(BaseModel):
     finale_turn: int = 0  # the turn the finale began
     finale_staged: bool = False  # the director has staged the finale
     climax_restaged_turn: int = (
-        0  # the turn the director restaged the climax in the present (0: it did not)
+        0  # the turn the director last restaged the climax in the present (0: it did not)
     )
+    climax_resolved_turn: int = (
+        0  # the turn the climax was reached or abandoned in the finale (0: still open)
+    )
+    finale_deferrals: int = 0  # times the player has put the finale's question off
     chapter_first_scene: int = 0  # index into scene_summaries where the current chapter starts
     # --- 0.3.0: player-led pacing, OOC requests, inventory, swipes ---
     pressure_history: list[Pressure] = []  # pressure of the beats chosen so far

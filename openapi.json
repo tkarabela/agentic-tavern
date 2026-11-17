@@ -204,9 +204,14 @@
             "default": "in_progress",
             "description": "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress"
           },
+          "finale_answer": {
+            "$ref": "#/components/schemas/FinaleAnswer",
+            "default": "none",
+            "description": "Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it; deferred = they put it off (asked for time, gave a provisional or conditional yes, changed the subject, turned to something else); none = it was not put to them yet, or they are working on it (asking, bargaining, acting toward an answer)"
+          },
           "finale_outcome": {
             "default": "",
-            "description": "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved. Else empty",
+            "description": "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved (after that, only to correct it if what the player then does changes how the chapter ended). Else empty",
             "title": "Finale Outcome",
             "type": "string"
           },
@@ -319,6 +324,7 @@
           "turn_summary",
           "story_moved",
           "finale_outcome",
+          "finale_answer",
           "beat_sheet",
           "kind",
           "story_moved_recorded",
@@ -503,6 +509,11 @@
             "title": "Description",
             "type": "string"
           },
+          "finale_move": {
+            "$ref": "#/components/schemas/FinaleMove",
+            "default": "none",
+            "description": "Only in the chapter finale while its climax is open: what this beat changes. question = it puts the chapter's question to the player (when staging the finale, or re-framing it in a new scene); consequence = something threatened earlier now happens, or a deadline that was set runs out; opposition = someone with a stake acts on their own without waiting for the player; stakes = a new fact or cost changes what the question means; none = nothing new (a demand restated, waiting). Outside the finale: none"
+          },
           "kind": {
             "$ref": "#/components/schemas/BeatKind",
             "default": "advance"
@@ -553,6 +564,7 @@
           "milestone_id",
           "surprise_id",
           "skips_time",
+          "finale_move",
           "scores",
           "rationale"
         ],
@@ -675,6 +687,10 @@
             "title": "Description",
             "type": "string"
           },
+          "finale_move": {
+            "$ref": "#/components/schemas/FinaleMove",
+            "default": "none"
+          },
           "kind": {
             "$ref": "#/components/schemas/BeatKind",
             "default": "advance"
@@ -731,6 +747,7 @@
           "milestone_id",
           "surprise_id",
           "skips_time",
+          "finale_move",
           "scores",
           "rationale"
         ],
@@ -1961,6 +1978,29 @@
         "title": "Feasibility",
         "type": "string"
       },
+      "FinaleAnswer": {
+        "description": "What the player did with the chapter's question on a finale turn (the adjudicator labels it).",
+        "enum": [
+          "none",
+          "decided",
+          "refused",
+          "deferred"
+        ],
+        "title": "FinaleAnswer",
+        "type": "string"
+      },
+      "FinaleMove": {
+        "description": "What a beat changes in a finale whose climax is open (the director labels it, ``director_problems`` checks).",
+        "enum": [
+          "none",
+          "question",
+          "consequence",
+          "opposition",
+          "stakes"
+        ],
+        "title": "FinaleMove",
+        "type": "string"
+      },
       "ForkRequest": {
         "properties": {
           "turn": {
@@ -2240,6 +2280,11 @@
             "title": "Chapters",
             "type": "array"
           },
+          "climax_resolved_turn": {
+            "default": 0,
+            "title": "Climax Resolved Turn",
+            "type": "integer"
+          },
           "climax_restaged_turn": {
             "default": 0,
             "title": "Climax Restaged Turn",
@@ -2277,6 +2322,11 @@
             },
             "title": "Extras",
             "type": "array"
+          },
+          "finale_deferrals": {
+            "default": 0,
+            "title": "Finale Deferrals",
+            "type": "integer"
           },
           "finale_ending": {
             "default": "",
@@ -2552,6 +2602,8 @@
           "finale_turn",
           "finale_staged",
           "climax_restaged_turn",
+          "climax_resolved_turn",
+          "finale_deferrals",
           "chapter_first_scene",
           "pressure_history",
           "last_arc_turn",

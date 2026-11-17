@@ -21,6 +21,8 @@ from .enums import (
     BeatKind,
     BeatStatus,
     Feasibility,
+    FinaleAnswer,
+    FinaleMove,
     IssueKind,
     Materiality,
     MilestoneStatus,
@@ -183,6 +185,14 @@ class BeatCandidate(BaseModel):
         "true if the beat jumps ahead in time, or moves the player to another place without the player going there",
         default=False,
     )
+    finale_move: FinaleMove = _f(
+        "Only in the chapter finale while its climax is open: what this beat changes. question = it puts the "
+        "chapter's question to the player (when staging the finale, or re-framing it in a new scene); consequence = "
+        "something threatened earlier now happens, or a deadline that was set runs out; opposition = someone with a "
+        "stake acts on their own without waiting for the player; stakes = a new fact or cost changes what the "
+        "question means; none = nothing new (a demand restated, waiting). Outside the finale: none",
+        FinaleMove.NONE,
+    )
     scores: BeatScores = Field(default_factory=BeatScores)
     rationale: str = ""
 
@@ -223,10 +233,12 @@ class DirectorTurn(BaseModel):
         [],
     )
     finale_climax: str = _f(
-        "Only when asked to stage the finale, and only if the climax was planned for another time or place: its "
-        "completion condition restaged for where and when the player is now. It states what settles the chapter's "
-        "question (what the player decides, or what happens because they do not), never the arrival of the pressure "
-        "itself. Empty when the planned climax can already happen here"
+        "Only in the finale, when staging it or when the finale note says the question may be re-framed, and only "
+        "if the climax as it stands cannot be answered where and when the player is now (it was planned for another "
+        "time or place, as a discovery, or as something the player character cannot do): its completion condition "
+        "restated as the decision the player faces here. It states what settles the chapter's question (what the "
+        "player decides, or what happens because they do not), never the arrival of the pressure itself. Empty "
+        "when the climax as it stands can be answered here"
     )
 
 
@@ -382,7 +394,15 @@ class Adjudication(BaseModel):
     )
     finale_outcome: str = _f(
         "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's "
-        "central question resolved. Else empty"
+        "central question resolved (after that, only to correct it if what the player then does changes how the "
+        "chapter ended). Else empty"
+    )
+    finale_answer: FinaleAnswer = _f(
+        "Only in the chapter finale while its climax is open: what the player did with the chapter's question this "
+        "turn. decided / refused = they answered it; deferred = they put it off (asked for time, gave a provisional "
+        "or conditional yes, changed the subject, turned to something else); none = it was not put to them yet, or "
+        "they are working on it (asking, bargaining, acting toward an answer)",
+        FinaleAnswer.NONE,
     )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
 

@@ -14,7 +14,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 from agentic_tavern.llm.status import ModelsInfo
 from agentic_tavern.models import BaseModel, CharacterRecord, Milestone, SceneSnapshot, Thread
 
-from .enums import BeatKind, Pressure, Purpose, ReviewMode, StepKind, Verdict
+from .enums import BeatKind, FinaleMove, Pressure, Purpose, ReviewMode, StepKind, Verdict
 from .llm_schemas import (
     ActorDirection,
     ActorProposal,
@@ -65,6 +65,7 @@ class CandidateRecord(BaseModel):
     )
     surprise_id: str = ""
     skips_time: bool = False  # 0.4.2: the beat jumps ahead in time or moves the player
+    finale_move: FinaleMove = FinaleMove.NONE  # 0.4.2: what the beat changes in an open finale
     scores: dict[
         str, int
     ] = {}  # as scored then (0.2.0 had player_agency where 0.3.0 has player_fit)

@@ -26,8 +26,9 @@ from agentic_tavern.game.world import (
     arc_progress,
     behind_budget,
     chapter_turn,
-    climax,
     climax_resolved,
+    may_restage,
+    reset_finale,
     stale_milestones,
 )
 
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 DIRECTOR_PERIOD = 6
 MIN_BEAT_TURNS = 2  # a landed beat brings in the director only after it has had this many turns
 STALL_DIRECTOR_GAP = 2  # min turns since the director last ran before a stall re-triggers it
+FINALE_DIRECTOR_PERIOD = 2  # in a finale with its climax open the director runs at least this often
 DRIFT_DIRECTOR_GAP = 3  # same, for arc drift
 STALL_TURNS = P.STALL_TURNS
 ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
@@ -62,6 +64,12 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         game.beat_status == BeatStatus.LANDED and game.turn - game.beat_turn >= MIN_BEAT_TURNS
     ):  # beats span turns: a beat that "landed" on its first turn still gets a turn to unfold
         return f"previous beat {game.beat_status}"
+    if (
+        game.arc_state == ArcState.FINALE
+        and not climax_resolved(game)
+        and game.turn - game.last_director_turn >= FINALE_DIRECTOR_PERIOD
+    ):  # pressure does not wait: an open finale without the director drifts (5 turns in one live game)
+        return "the finale's climax is still open — what changes now?"
     if game.turn - game.last_director_turn >= DIRECTOR_PERIOD:
         return "periodic check"
     if (
@@ -84,28 +92,25 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
             m, turns = stale[0]
             return f"milestone {m.id} has been in view for {turns} turns without landing"
     if (
-        game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
+        game.arc_state != ArcState.FINALE  # in the finale the arc is its climax: nothing to adapt
+        and game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
     ):
         return f"the player is following their own path ({game.turn - game.last_arc_turn} turns away from the arc) — adapt the arc"
     return ""
 
 
-def restages_climax(game: GameState, d: DirectorTurn) -> bool:
-    """The director restages the climax: once per finale, when it stages it, and only while the climax is open."""
-    return (
-        game.arc_state == ArcState.FINALE
-        and not game.finale_staged
-        and bool(d.finale_climax.strip())
-        and climax(game) is not None
-        and not climax_resolved(game)
-    )
+def restages_climax(game: GameState, d: DirectorTurn, action: PlayerAction | None = None) -> bool:
+    """The director restages the climax: when it stages the finale, and again when the player has carried the
+    question into a new scene (``may_restage``), only while the climax is open."""
+    return bool(d.finale_climax.strip()) and may_restage(game, action)
 
 
 def apply_director(
-    game: GameState, d: DirectorTurn
+    game: GameState, d: DirectorTurn, action: PlayerAction | None = None
 ) -> tuple[set[str], list[str], ArcRevision | None, list[str]]:
-    """Apply a director turn; returns (urgent NPCs, NPCs to leave, the arc revision if any, new thread ids)."""
+    """Apply a director turn; returns (urgent NPCs, NPCs to leave, the arc revision if any, new thread ids).
+    ``action``: the player's interpreted input (None: none this turn)."""
     if d.candidates:
         game.current_beat = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
         game.beat_history.append(game.current_beat.kind)
@@ -120,7 +125,7 @@ def apply_director(
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
     if game.arc_state == ArcState.FINALE:
-        if restages_climax(game, d):
+        if restages_climax(game, d, action):
             # a climax planned for another time or place comes to the player instead: its condition is restaged
             game.arc.milestones[-1].completion_condition = d.finale_climax.strip()
             game.climax_restaged_turn = game.turn
@@ -160,7 +165,8 @@ def apply_director(
         )
         game.arc_revisions.append(revision)
         if game.arc_state == ArcState.FINALE:  # a revised arc has open milestones again
-            game.arc_state, game.finale_ending, game.finale_staged = ArcState.ACTIVE, "", False
+            game.arc_state = ArcState.ACTIVE
+            reset_finale(game)
         game.last_arc_turn = game.turn
 
     threads = add_threads(game, d.new_threads, prefix=f"p{game.turn}")
@@ -202,8 +208,8 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 check=lambda d: director_problems(game, d, budget, action),
             )
             fixed = fix_director(game, direction)
-            restaged = restages_climax(game, direction)
-            turn.urgent, turn.exits, revision, threads = apply_director(game, direction)
+            restaged = restages_climax(game, direction, action)
+            turn.urgent, turn.exits, revision, threads = apply_director(game, direction, action)
             beat = game.current_beat
             if beat is None:  # apply_director always sets it
                 raise RuntimeError("director produced no current beat")

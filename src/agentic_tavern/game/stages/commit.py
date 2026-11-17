@@ -12,6 +12,7 @@ from agentic_tavern.game.enums import (
     BeatKind,
     BeatStatus,
     EventSource,
+    FinaleAnswer,
     MilestoneStatus,
     OOCRequest,
     StepKind,
@@ -33,6 +34,7 @@ from agentic_tavern.game.world import (
     climax,
     climax_resolved,
     find_item,
+    reset_finale,
     settle_items,
 )
 from agentic_tavern.models import PLAYER_ID
@@ -309,8 +311,8 @@ def commit(
     elif game.arc_state == ArcState.ACTIVE and (
         arc_complete(game) or budget_spent(game, chapter_turns)
     ):
-        game.arc_state, game.force_director, game.finale_ending = ArcState.FINALE, True, ""
-        game.finale_turn, game.finale_staged, game.climax_restaged_turn = game.turn, False, 0
+        game.arc_state, game.force_director, game.finale_turn = ArcState.FINALE, True, game.turn
+        reset_finale(game)
         arc = (
             "milestones before the climax done → finale"
             if arc_complete(game)
@@ -321,6 +323,10 @@ def commit(
         # open (the player walks to the next room) only moves the finale on (devel/docs/experiments/
         # 0.4.x-chapter-pacing-live.md: 7 of 11 chapters closed with the climax open, 3 of them on a narrator's skip)
         resolved = climax_resolved(game)
+        if resolved and not game.climax_resolved_turn:
+            game.climax_resolved_turn = game.turn
+        if not resolved and res.finale_answer == FinaleAnswer.DEFERRED:
+            game.finale_deferrals += 1  # a deferral is an answer: the next one settles the question
         if resolved and res.finale_outcome.strip():
             game.finale_ending = res.finale_outcome.strip()
         if res.scene_closed and game.finale_staged and resolved:

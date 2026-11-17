@@ -11,11 +11,11 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.models import PLAYER_ID
 
-from .enums import OPEN_MILESTONES, ArcState, MilestoneStatus
+from .enums import OPEN_MILESTONES, ArcState, FinaleAnswer, FinaleMove, MilestoneStatus
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, name_of
 from .prose_checks import MIN_NAME_PART, names_player
-from .world import behind_budget, climax, climax_resolved, player_moves_on
+from .world import behind_budget, climax, climax_resolved, may_restage, player_moves_on
 
 if TYPE_CHECKING:
     from .llm_schemas import ActorProposal, Adjudication, DirectorTurn, PlayerAction
@@ -24,6 +24,19 @@ if TYPE_CHECKING:
 _CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
 _TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”]*”')
+FINALE_DEFERRALS = (
+    2  # the player puts the finale's question off this many times: that is their answer
+)
+
+
+def _settled_this_turn(game: GameState, res: Adjudication) -> bool:
+    """The climax is resolved on this turn (by the director's update or the adjudicator's), not on an earlier one."""
+    return (
+        game.arc_state == ArcState.FINALE
+        and climax(game) is not None
+        and climax_resolved(game, res.milestone_updates)
+        and game.climax_resolved_turn in (0, game.turn)
+    )
 
 
 def _present_after(game: GameState, res: Adjudication) -> set[str]:
@@ -49,8 +62,31 @@ def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | 
                 "answered it yet. Leave it active; it is reached on a later turn, by what the player then does"
             )
             return [early]
+        if res.scene_closed and _settled_this_turn(game, res) and not player_moves_on(action):
+            abrupt = (
+                f"scene_closed is set on the turn {which} is settled: the player gets a turn to act on the "
+                "outcome. Leave the scene open and end the beat on the outcome; it closes on a later turn"
+            )
+            return [abrupt]
         return []
     problems = []
+    if res.finale_answer in (FinaleAnswer.DECIDED, FinaleAnswer.REFUSED):
+        problems.append(
+            f"finale_answer says the player {res.finale_answer} the chapter's question, but {which} is left open: "
+            "if their answer settles the question, mark the climax in milestone_updates (reached when its "
+            "completion condition is met, abandoned when it is settled another way) and give finale_outcome; if it "
+            "does not settle it yet, set finale_answer to none"
+        )
+    elif (
+        res.finale_answer == FinaleAnswer.DEFERRED and game.finale_deferrals + 1 >= FINALE_DEFERRALS
+    ):
+        problems.append(
+            f"the player has now put the chapter's question off {game.finale_deferrals + 1} times: that is their "
+            f"answer. Settle it in this beat: accept what the others do about it, let the consequence land, and "
+            f"mark {which} abandoned (or reached, if its completion condition is met) with finale_outcome. If the "
+            "player did engage with the question this turn (asked, bargained, acted toward an answer), set "
+            "finale_answer to none"
+        )
     if res.scene_closed and not player_moves_on(action):
         problems.append(
             f"scene_closed is set, but the chapter is in its finale and {which} is still open: keep the scene "
@@ -109,6 +145,17 @@ def adjudication_problems(
                     "drop the lines (they may still react silently)"
                 )
     return problems
+
+
+def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None = None) -> list[str]:
+    """The chapter never closes on the turn its climax is settled, unless the player moves on: they get a turn to act
+    on the outcome (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 5 of 8 finished chapters gave them none)."""
+    if res.scene_closed and _settled_this_turn(game, res) and not player_moves_on(action):
+        res.scene_closed, res.scene_summary = False, ""
+        return [
+            "kept the scene open: the climax is settled this turn, the player acts on the outcome first"
+        ]
+    return []
 
 
 def fix_witnesses(game: GameState, res: Adjudication) -> list[str]:
@@ -180,6 +227,30 @@ def director_problems(
             "beat in the present scene; if the climax was planned for another time or place, restage it "
             "(finale_climax)"
         )
+    if (
+        chosen
+        and game.arc_state == ArcState.FINALE
+        and climax(game) is not None
+        and not climax_resolved(game, d.milestone_updates)
+        and not d.arc_revision_reason
+        and not player_moves_on(
+            action
+        )  # the beat follows the player out; the question follows in the new scene
+        and not game.pending_ooc  # a scene the player asked for opens gently
+    ):
+        if chosen.finale_move == FinaleMove.NONE:
+            problems.append(
+                "the chapter is in its finale with its climax open, and the chosen beat changes nothing "
+                "(finale_move none): choose a beat in which a consequence that was threatened lands or a deadline "
+                "runs out (consequence), someone with a stake acts without waiting for the player (opposition), or "
+                "a new fact or cost changes the question (stakes), and label it. Never restate a demand"
+            )
+        elif chosen.finale_move == FinaleMove.QUESTION and not may_restage(game, action):
+            problems.append(
+                "the chosen beat puts the chapter's question to the player (finale_move question), but it has "
+                "already been put in this scene: choose a beat that changes something instead (consequence, "
+                "opposition or stakes)"
+            )
     if chosen and game.arc_state == ArcState.ACTIVE and behind_budget(game, chapter_turns):
         closes = any(
             u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)

@@ -589,8 +589,13 @@ export interface components {
        */
       beat_status: components["schemas"]["BeatStatus"];
       /**
+       * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it; deferred = they put it off (asked for time, gave a provisional or conditional yes, changed the subject, turned to something else); none = it was not put to them yet, or they are working on it (asking, bargaining, acting toward an answer)
+       * @default none
+       */
+      finale_answer: components["schemas"]["FinaleAnswer"];
+      /**
        * Finale Outcome
-       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved. Else empty
+       * @description Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's central question resolved (after that, only to correct it if what the player then does changes how the chapter ended). Else empty
        * @default
        */
       finale_outcome: string;
@@ -755,6 +760,11 @@ export interface components {
        * @default
        */
       description: string;
+      /**
+       * @description Only in the chapter finale while its climax is open: what this beat changes. question = it puts the chapter's question to the player (when staging the finale, or re-framing it in a new scene); consequence = something threatened earlier now happens, or a deadline that was set runs out; opposition = someone with a stake acts on their own without waiting for the player; stakes = a new fact or cost changes what the question means; none = nothing new (a demand restated, waiting). Outside the finale: none
+       * @default none
+       */
+      finale_move: components["schemas"]["FinaleMove"];
       /** @default advance */
       kind: components["schemas"]["BeatKind"];
       /**
@@ -876,6 +886,8 @@ export interface components {
        * @default
        */
       description: string;
+      /** @default none */
+      finale_move: components["schemas"]["FinaleMove"];
       /** @default advance */
       kind: components["schemas"]["BeatKind"];
       /**
@@ -1642,6 +1654,18 @@ export interface components {
      * @enum {string}
      */
     Feasibility: "ok" | "questionable" | "impossible";
+    /**
+     * FinaleAnswer
+     * @description What the player did with the chapter's question on a finale turn (the adjudicator labels it).
+     * @enum {string}
+     */
+    FinaleAnswer: "none" | "decided" | "refused" | "deferred";
+    /**
+     * FinaleMove
+     * @description What a beat changes in a finale whose climax is open (the director labels it, ``director_problems`` checks).
+     * @enum {string}
+     */
+    FinaleMove: "none" | "question" | "consequence" | "opposition" | "stakes";
     /** ForkRequest */
     ForkRequest: {
       /** Turn */
@@ -1785,6 +1809,11 @@ export interface components {
        */
       chapters: components["schemas"]["Chapter"][];
       /**
+       * Climax Resolved Turn
+       * @default 0
+       */
+      climax_resolved_turn: number;
+      /**
        * Climax Restaged Turn
        * @default 0
        */
@@ -1810,6 +1839,11 @@ export interface components {
        * @default []
        */
       extras: components["schemas"]["CharacterRecord"][];
+      /**
+       * Finale Deferrals
+       * @default 0
+       */
+      finale_deferrals: number;
       /**
        * Finale Ending
        * @default

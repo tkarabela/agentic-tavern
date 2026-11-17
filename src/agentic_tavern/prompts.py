@@ -158,7 +158,10 @@ conditions, and must never require a specific player decision.
 reach in a few turns, not a whole investigation; the last is the chapter's climax, which its finale stages. \
 The climax is a confrontation, demand or decision that can come to the player wherever they are in the chapter's \
 present (someone arrives, a deadline falls due, a secret comes out), never an appointment at a later date or in \
-another place; it asks the chapter's central question, and the possible endings are its answers.
+another place, and never a place to reach or a truth to uncover. Its completion condition is that the player \
+character answers the chapter's central question, whichever way, by something they can do, give, say or refuse \
+with the means they have in this story (one who cannot speak or be seen answers by an act); whatever the answer \
+needs known is known by someone who can be there. The possible endings are its answers.
 - Every surprise must alter an existing thread or NPC plan, be plausible from established facts (state the cause \
 and how to foreshadow it), carry a cost, leave an observable consequence, and offer the player a meaningful choice. \
 Reject pure novelty.

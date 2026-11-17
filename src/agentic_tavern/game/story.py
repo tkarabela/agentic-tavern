@@ -25,7 +25,7 @@ from .narration import plan_narration, write_prose
 from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
 from .steps import SeedStep
 from .transcript import add, step
-from .world import add_threads, settle_items
+from .world import add_threads, reset_finale, settle_items
 
 if TYPE_CHECKING:
     from agentic_tavern.cards import NormalizedCard
@@ -227,7 +227,8 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
     game.milestone_active_since = {}
-    game.arc_state, game.finale_ending, game.finale_staged = ArcState.ACTIVE, "", False
+    game.arc_state = ArcState.ACTIVE
+    reset_finale(game)
     game.force_director, game.current_beat, game.beat_status = True, None, BeatStatus.IN_PROGRESS
     game.actor_directions = {}
     game.last_advance_turn = game.last_milestone_turn = game.last_arc_turn = game.turn

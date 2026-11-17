@@ -41,6 +41,7 @@ from .world import (
     climax,
     climax_resolved,
     item_label,
+    may_restage,
     stale_milestones,
 )
 
@@ -347,7 +348,7 @@ def pacing(game: GameState, chapter_turns: int = 0) -> str:
             "THE STORY IS IDLING: something should change — news, an arrival, a shift in someone's mood or plan. "
             "It need not be a confrontation or a dilemma."
         )
-    elif drift >= ARC_DRIFT_TURNS:
+    elif drift >= ARC_DRIFT_TURNS and not finale:
         lines.append(
             "THE PLAYER IS FOLLOWING THEIR OWN PATH: build on it. Adapt the arc to it (new threads or a "
             "revision) rather than pulling them back."
@@ -478,38 +479,65 @@ pressure on a sleeping, resting or absent player; open the scene gently and let 
 FINALE_NOTE = """THIS CHAPTER IS IN ITS FINALE: its central question now presses for an answer, and the climax \
 ({climax}) is where it gets one. The finale works by pressure on the people in the scene, never by the narrator \
 moving things along:
-- THE CLIMAX COMES TO THE PLAYER, here and now. Never jump ahead in time or move the player to reach it. If it was \
-planned for another time or place, restage it in the present (finale_climax: its completion condition as it can be \
-met in this scene): whoever or whatever it turns on arrives, calls, is found out, or acts now. A restaged condition \
-states what settles the question — what the player decides, or what happens because they do not — never the \
-arrival of the pressure itself, and it keeps the world as established: no deadline, weather or timetable changes \
-just to bring it closer. Leave finale_climax empty when the planned climax can already happen here.
+- THE CLIMAX IS A DECISION PUT TO THE PLAYER, here and now: something the player character can do, give, say or \
+refuse with the means they have in this story (one who cannot speak or be seen answers by an act). It is never a \
+place to reach or a truth to uncover. Never jump ahead in time or move the player to reach it. If it was planned \
+for another time or place, as a discovery, or as something the player character cannot do, restage it \
+(finale_climax: its completion condition, as the decision the player faces in this scene): whoever or whatever it \
+turns on arrives, calls, is found out, or acts now, and whatever the decision needs known, someone present knows or \
+learns in this one beat, not piece by piece. A restaged condition states what settles the question — what the \
+player decides, or what happens because they do not — never the arrival of the pressure itself, and it keeps the \
+world as established: no deadline, weather or timetable changes just to bring it closer. Leave finale_climax empty \
+when the climax as it stands is such a decision and can be answered here.
 - PRESSURE COMES THROUGH THE PEOPLE. Give every NPC with a stake a private direction (what they want settled now, \
 and what they will do if it is not) and make them urgent, so that they act without waiting for the player. The \
 limits on pressure are lifted: beats may stay high, and each one may raise the stakes.
+- EVERY BEAT CHANGES SOMETHING (finale_move). The staging beat puts the question (question). After it, a beat never \
+restates a demand: something that was threatened happens, or a deadline that was set runs out (consequence); \
+someone with a stake acts on their own without waiting (opposition); or a new fact or cost changes what the \
+question means (stakes). What is threatened in the finale stands: when its moment comes it happens, it is not \
+repeated, postponed or dropped.
 - PRESSURE ASKS THE QUESTION, IT NEVER PICKS THE ANSWER. Do not steer toward one of the possible endings: the \
-player's choice decides which it becomes, and a refusal is an answer too.
-- IF THE PLAYER HOLDS BACK, the others act on their own goals and the consequences land: the question can be \
-settled without the player, and that also resolves the climax. If the player has walked away from the question \
-altogether, abandon the climax (milestone_updates) or revise the arc.
-The chapter ends only when the climax is reached or abandoned and the scene then closes."""
+player's choice decides which it becomes, and a refusal is an answer too — one with its price, which is paid.
+- A DEFERRAL IS AN ANSWER. If the player asks for time, gives a provisional yes or turns to something else, the \
+others take that as the answer for now and act on it at once, at its price. If the player holds back again, the \
+others settle the question on their own goals and the consequences land: that also resolves the climax. If the \
+player has walked away from the question altogether, abandon the climax (milestone_updates) or revise the arc.
+The chapter ends only when the climax is reached or abandoned, the player has had a turn to act on the outcome, and \
+the scene then closes."""
 
-FINALE_OPEN_NOTE = """THE FINALE IS UNDER WAY AND ITS CLIMAX IS STILL OPEN: what do the people with a stake do now \
-that it has not been settled? Raise the pressure through them, in this scene."""
+FINALE_OPEN_NOTE = """THE FINALE IS UNDER WAY AND ITS CLIMAX IS STILL OPEN (it is settled when: {condition}). The \
+question has been put: this beat changes something (finale_move consequence, opposition or stakes). What do the \
+people with a stake do now that it has not been settled? What that they threatened now happens?"""
+
+FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION INTO A NEW SCENE. If the climax's condition is tied to \
+what they left behind (a place, a person no longer here, a moment that has passed), re-frame it (finale_climax): \
+the same decision, as it faces them where they are now. You may put the question again (finale_move question)."""
+
+FINALE_DEFERRED_NOTE = """THE PLAYER HAS PUT THE QUESTION OFF ({n} time(s)): that was their answer for now. The \
+people with a stake act on it in this beat, and its price is paid (finale_move consequence or opposition). If the \
+player puts it off again, the question is settled without them."""
 
 FINALE_RESOLVED_NOTE = """THIS CHAPTER IS IN ITS FINALE AND ITS CLIMAX IS RESOLVED: let what happened land. Choose a \
-quiet beat that brings the scene to rest; no new complication."""
+quiet beat that leaves the player room to act on the outcome and then brings the scene to rest; no new complication."""
 
 
-def finale_note(game: GameState) -> str:
-    """The director's note in the finale: how to stage it, and after that, whether the climax is still open."""
+def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
+    """The director's note in the finale: how to stage it, and after that, where the open climax stands."""
     if game.arc_state != ArcState.FINALE:
         return ""
     top = climax(game)
     if top is None or climax_resolved(game):
         return f"\n\n{FINALE_RESOLVED_NOTE}"
     note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
-    return f"\n\n{note}" + (f"\n{FINALE_OPEN_NOTE}" if game.finale_staged else "")
+    if not game.finale_staged:
+        return f"\n\n{note}"
+    note += "\n" + FINALE_OPEN_NOTE.format(condition=top.completion_condition)
+    if may_restage(game, action):
+        note += f"\n{FINALE_REFRAME_NOTE}"
+    if game.finale_deferrals:
+        note += "\n" + FINALE_DEFERRED_NOTE.format(n=game.finale_deferrals)
+    return f"\n\n{note}"
 
 
 def director_user(
@@ -553,7 +581,7 @@ def director_user(
         if game.current_beat
         else "(none yet)"
     )
-    finale = finale_note(game)
+    finale = finale_note(game, action)
     if game.pending_ooc:
         finale += "\n\n" + AFTER_OOC_NOTE.format(what=game.pending_ooc)
     finale = ooc_wishes(game) + finale  # a wish made this turn is already the last one in the list
@@ -897,13 +925,30 @@ def adjudicator_user(
             "what they do has consequences. On the turn the chapter's question is settled, mark the climax in "
             "milestone_updates — reached when its completion condition is observably met, abandoned when it is "
             "settled another way (the player refuses or walks away, or someone settles it without them) — and "
-            "give finale_outcome. The outcome is whatever the player's choices made it: do not steer it.\n"
+            "give finale_outcome, which states only what has happened. The outcome is whatever the player's choices "
+            "made it: do not steer it. Do not close the scene on that turn: the player gets a turn to act on the "
+            "outcome.\nSet finale_answer to what the player did with the question this turn. A decision or a "
+            "refusal that settles it resolves the climax now. A deferral (asking for time, a provisional or "
+            "conditional yes, changing the subject) is an answer for now: whoever has a stake acts on it in this "
+            "beat, and what they threatened happens — accept those proposals; a demand is never just repeated.\n"
         )
+        if game.finale_deferrals:
+            finale += (
+                f"The player has already put the question off ({game.finale_deferrals} time(s)): if they do so "
+                "again, that is their answer, and the question is settled on it in this beat.\n"
+            )
     elif game.arc_state == ArcState.FINALE:
         finale = (
             "\nTHIS IS THE CHAPTER FINALE, and its climax is resolved"
             + (f" ({game.finale_ending})" if game.finale_ending else "")
-            + ". Let it land, then close the scene at the first natural pause.\n"
+            + ". Let it land: the player acts on the outcome first. "
+            + (
+                "It was settled last turn, so this turn is theirs: close the scene only if what they do brings it "
+                "to rest. "
+                if game.climax_resolved_turn >= game.turn - 1
+                else "Close the scene at the first natural pause. "
+            )
+            + "If what they do changes how the chapter ended, give the corrected finale_outcome.\n"
         )
     finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
     if wishes := ooc_wishes(game):
@@ -1154,8 +1199,11 @@ conditions, none requiring a specific player decision), 2-4 causally grounded su
 endings, replan triggers and pacing notes. A chapter is about 20 turns of play: each milestone is a step the story \
 can reach in a few turns, and the last is the chapter's climax, which its finale stages. The climax is a \
 confrontation, demand or decision that can come to the player wherever they are in the chapter's present (someone \
-arrives, a deadline falls due, a secret comes out), never an appointment at a later date or in another place; it \
-asks the chapter's central question, and the possible endings are its answers. Use new milestone ids \
+arrives, a deadline falls due, a secret comes out), never an appointment at a later date or in another place, \
+and never a place to reach or a truth to uncover. Its completion condition is that the player character answers \
+the chapter's central question, whichever way, by something they can do, give, say or refuse with the means they \
+have in this story (one who cannot speak or be seen answers by an act); whatever the answer needs known is known \
+by someone who can be there. The possible endings are its answers. Use new milestone ids \
 (e.g. c{{n}}m1) and surprise ids (c{{n}}s1).
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""
