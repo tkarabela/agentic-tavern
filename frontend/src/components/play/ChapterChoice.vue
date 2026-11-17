@@ -25,7 +25,8 @@ const offered = computed(
   <div v-else-if="offered && !game.busy" class="choice offer">
     <span>
       <b>The chapter's question is settled.</b>
-      Play on in this scene for as long as you like, or end the chapter here.
+      Play on in this scene for as long as you like, or end the chapter here. Leaving the scene or letting
+      time pass also ends it.
     </span>
     <button type="button" class="secondary" @click="game.choose('end')">Epilogue &amp; end</button>
     <button type="button" class="secondary" @click="game.choose('continue')">Next chapter</button>
