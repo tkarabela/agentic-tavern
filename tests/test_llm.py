@@ -358,3 +358,63 @@ def test_an_unknown_response_format_is_a_settings_error():
     with pytest.raises(SettingsError, match="response_format"):
         _llm({"base_url": "http://x", "model": "m", "response_format": "xml"}, "planner")
     assert _llm({"base_url": "http://x", "model": "m"}, "planner").response_format == "json_object"  # type: ignore[union-attr]
+
+
+# --- session affinity: a game's id reaches the gateway, its stage keys the prompt cache ---
+
+SESSION = "20260101-120000"
+SESSION_HEADERS = {"x-session-id": SESSION, "x-tavern-session-id": SESSION}
+
+
+def client_recording(**config: Any) -> tuple[LLMClient, list[dict]]:
+    """An LLMClient whose requests fail after being recorded: each attempt's kwargs end up in the list."""
+    llm = LLMClient(LLMConfig(base_url="http://llm.test/v1", api_key="k", model="m", **config))
+    sent: list[dict] = []
+
+    async def create(**kw: object) -> None:
+        sent.append(kw)
+        raise RuntimeError("recorded")
+
+    llm._client = SimpleNamespace(  # type: ignore[assignment]  # a stub in place of AsyncOpenAI
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return llm, sent
+
+
+def test_a_session_reaches_the_headers_and_the_stage_prompt_cache_key():
+    llm, sent = client_recording()
+    with pytest.raises(LLMError):
+        asyncio.run(
+            llm.prose(stage="writer", label="l", messages=[], trace=[], retries=0, session=SESSION)
+        )
+    with pytest.raises(LLMError):
+        asyncio.run(
+            llm.structured(
+                stage="adjudicator",
+                label="l",
+                system="",
+                user="",
+                output=Answer,
+                trace=[],
+                retries=0,
+                session=SESSION,
+            )
+        )
+    assert [request["extra_headers"] for request in sent] == [SESSION_HEADERS, SESSION_HEADERS]
+    assert [request["extra_body"] for request in sent] == [
+        {"prompt_cache_key": f"{SESSION}:writer"},
+        {"prompt_cache_key": f"{SESSION}:adjudicator"},
+    ]
+
+
+def test_without_a_session_no_session_headers_or_cache_key_are_sent():
+    llm, sent = client_recording()
+    with pytest.raises(LLMError):
+        asyncio.run(llm.prose(stage="writer", label="l", messages=[], trace=[], retries=0))
+    assert sent[0]["extra_headers"] == {} and "extra_body" not in sent[0]
+
+
+def test_a_configured_prompt_cache_key_wins_over_the_generated_one():
+    llm, _ = client_recording(extra={"prompt_cache_key": "one-shared-prefix"})
+    params = llm.params("writer", 0.9, 700, session=SESSION)
+    assert params["extra_body"] == {"prompt_cache_key": "one-shared-prefix"}

@@ -47,6 +47,19 @@ TIMEOUT_S = 240
 STATUS_TIMEOUT_S = 5.0  # the online check (GET /models)
 LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
 
+# Session headers a gateway can read to keep one conversation on the replica that holds its prompt cache:
+# ``x-session-id`` is what OpenRouter and Vercel AI Gateway use, and LiteLLM's fallback pattern matches any
+# ``x-<vendor>-session-id`` (at least 8 characters of letters, digits, hyphens or underscores).
+SESSION_HEADER = "x-session-id"
+VENDOR_SESSION_HEADER = "x-tavern-session-id"
+
+
+def session_headers(session: str | None) -> dict[str, str]:
+    """Headers that pin one conversation's calls to the server holding its prompt cache."""
+    if not session:
+        return {}
+    return {SESSION_HEADER: session, VENDOR_SESSION_HEADER: session}
+
 
 def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
     """Render a pydantic model as a commented JSON skeleton the LLM can fill in."""
@@ -336,11 +349,19 @@ class LLMClient:
     def label(self) -> str:
         return f"{self.config.role}: {self.config.model}"
 
-    def params(self, stage: str, temperature: float, max_tokens: int) -> dict[str, Any]:
-        """Request parameters for ``stage``: caller defaults < model config < per-role overrides."""
+    def params(
+        self, stage: str, temperature: float, max_tokens: int, *, session: str | None = None
+    ) -> dict[str, Any]:
+        """Request parameters for ``stage``: caller defaults < model config < per-role overrides.
+
+        ``session`` adds a ``prompt_cache_key`` per stage, so each stage's traffic finds its own warm prefix
+        cache; a ``prompt_cache_key`` set in the config's ``extra`` wins over the generated one.
+        """
         cfg = self.config
         role = cfg.roles.get(stage) or {}
         extra = _deep_merge(cfg.extra, role.get("extra") or {})
+        if session:
+            extra = {"prompt_cache_key": f"{session}:{stage}", **extra}
         return {
             "temperature": role.get("temperature", temperature),
             "max_tokens": role.get("max_tokens") or cfg.max_tokens or max_tokens,
@@ -369,12 +390,16 @@ class LLMClient:
         max_tokens: int = 700,
         stop: tuple[str, ...] = (),
         retries: int = 1,
+        session: str | None = None,
     ) -> str:
         """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive."""
         cfg = self.config
         stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
         params = self.params(
-            stage, cfg.temperature if cfg.temperature is not None else temperature, max_tokens
+            stage,
+            cfg.temperature if cfg.temperature is not None else temperature,
+            max_tokens,
+            session=session,
         )
         last_error = ""
         for attempt in range(1, retries + 2):
@@ -400,6 +425,7 @@ class LLMClient:
                     stop=stops or None,
                     stream=True,
                     stream_options={"include_usage": True},
+                    extra_headers=session_headers(session),
                     **params,
                 )
                 async for chunk in stream:
@@ -452,6 +478,7 @@ class LLMClient:
         retries: int = 2,
         require: tuple[str, ...] = (),
         check: Callable[[T], Sequence[str]] | None = None,
+        session: str | None = None,
     ) -> T:
         """Call the model and parse its JSON into ``output``.
 
@@ -475,7 +502,7 @@ class LLMClient:
             *base,
             {"role": "user", "content": JSON_NUDGE},
         ]
-        params = self.params(stage, temperature, MAX_TOKENS)
+        params = self.params(stage, temperature, MAX_TOKENS, session=session)
         schema = self.config.response_format == "json_schema"
         response_format = (
             {
@@ -506,6 +533,7 @@ class LLMClient:
                     model=self.config.model,
                     messages=messages,
                     response_format=response_format,
+                    extra_headers=session_headers(session),
                     **params,
                 )
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong

@@ -222,6 +222,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 temperature=0.8,
                 require=("candidates",),
                 check=lambda d: director_problems(game, d, budget, action),
+                session=game.game_id,
             )
             fixed = fix_director(game, direction)
             restaged = restages_climax(game, direction, action)

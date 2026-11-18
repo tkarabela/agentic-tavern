@@ -122,6 +122,7 @@ async def promote_character(
                 trace=st.calls,
                 temperature=0.6,
                 require=("summary", "traits"),
+                session=game.game_id,
             )
         except Exception as exc:
             rt.promotion_failed_turn = game.turn

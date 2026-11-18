@@ -50,6 +50,7 @@ async def plan_narration(
             trace=st.calls,
             temperature=0.8,
             require=("beat_sheet.moments",),
+            session=game.game_id,
         )
         apply_npc_updates(game, plan.npc_updates)
         if purpose in (Purpose.OPENING, Purpose.CHAPTER):
@@ -190,6 +191,7 @@ async def _draft(
             "on_delta": on_delta,
             "max_tokens": max_tokens,
             "stop": W.writer_stops(game),
+            "session": game.game_id,
         }
         fallback = False
         try:
@@ -305,6 +307,7 @@ async def _review(
                     output=ContinuityCheck,
                     trace=st.calls,
                     temperature=0.2,
+                    session=game.game_id,
                 )
                 issues, judged = check.issues, True
             except Exception as exc:  # noqa: BLE001 - the editor is advisory: never fail the turn over it

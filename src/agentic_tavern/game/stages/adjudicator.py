@@ -51,6 +51,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             trace=st.calls,
             temperature=0.6,
             check=lambda r: adjudication_problems(game, turn.proposals, r, turn.action),
+            session=game.game_id,
         )
         fixed = (
             fix_silent_lines(game, turn.proposals, res)

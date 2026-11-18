@@ -207,6 +207,7 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
             trace=st.calls,
             temperature=0.8,
             require=CHAPTER_PLAN_REQUIRED,
+            session=game.game_id,
         )
         changes = apply_chapter(game, plan)
         st.summary = (
