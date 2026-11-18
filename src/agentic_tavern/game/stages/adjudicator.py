@@ -10,6 +10,7 @@ from agentic_tavern.game.llm_schemas import Adjudication
 from agentic_tavern.game.planner_checks import (
     adjudication_problems,
     fix_finale,
+    fix_objects,
     fix_silent_lines,
     fix_witnesses,
 )
@@ -53,6 +54,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         )
         fixed = (
             fix_silent_lines(game, turn.proposals, res)
+            + fix_objects(res)
             + fix_witnesses(game, res)
             + fix_finale(game, res, turn.action)
         )

@@ -144,6 +144,74 @@ def pov_issues(text: str, player_name: str) -> list[str]:
     return []
 
 
+HOOK_COPIED = "closing line copied"
+NARRATOR_NAMED = "narrator named"
+NO_NARRATOR = "no narrator"
+HOOK_WORDS = 5  # a run of the beat sheet's closing hook this long ...
+HOOK_SHARE = 0.8  # ... that is this share of the hook's words is a copy, not a retelling
+_YOU = re.compile(r"(?<![\w'])(?:you|your|yours|yourself)(?![\w'])", re.IGNORECASE)
+_I = re.compile(r"(?<![\w'])(?:I|I'm|I'd|I'll|I've|me|my|mine|myself)(?![\w'])")
+# a verb in the past tense: a regular one, or a common irregular one (a closing line without any is not in it)
+_PAST = re.compile(
+    r"\b(?:\w{2,}ed|was|were|had|did|stood|sat|lay|laid|took|gave|made|came|went|said|held|kept|left|felt|saw|knew|"
+    r"thought|brought|found|told|got|ran|set|put|let|shut|hung|struck|rose|fell|drew|grew|threw|wore|broke|spoke|"
+    r"woke|caught|fought|bought|led|meant|sent|spent|built|lit|slid|hid|shook|swung|stuck|rang|sank|began|became|"
+    r"stole|tore|bent|dug|spun|split|cut|hit|burst|cast|crept|swept|slept|wept|knelt|leapt|dealt|heard|paid|sold|"
+    r"stayed|ate|drank|chose|froze|blew|flew|wrote|rode|drove|smelled|smelt)\b",
+    re.IGNORECASE,
+)
+
+
+def voice_issues(
+    text: str,
+    hook: str = "",
+    narrator_name: str = "",
+    *,
+    first_person: bool = False,
+    past_tense: bool = False,
+    narrator_present: bool = False,
+) -> list[str]:
+    """A card told in another voice than the second person (``writer.narration_voice``): where the prose slips out of
+    it (devel/docs/experiments/0.4.x-phase0-final-run.md: Leo Marrin's closing lines pasted from the beat sheet in the
+    second person or present tense, Marrin named in the third person, and passages told to "you" with Marrin gone).
+
+    - past tense: the beat sheet's closing hook copied into the prose with no verb in the past tense (a hook already
+      in the story's voice may stand as it is);
+    - first person: the narrator named outside quoted speech while they are in the scene (they are "I");
+    - first person: narration that calls the player "you" with no first-person narrator in it at all.
+
+    A narrator who says "I … you" to the player is a voice of its own, and not flagged."""
+    narration = _QUOTES.sub('"…"', text)
+    problems: list[str] = []
+    runs = repeated_phrases(text, [hook], n=HOOK_WORDS) if hook and past_tense else []
+    copied = max(runs, key=lambda r: len(r.split()), default="")
+    if (
+        copied
+        and len(copied.split()) >= HOOK_SHARE * len(_words(hook))
+        and not _PAST.search(copied)
+    ):
+        problems.append(
+            f"{HOOK_COPIED}: the passage ends on the narrator note's closing line as it stands, out of the past "
+            f"tense: “…{copied}…”"
+        )
+    if not first_person:
+        return problems
+    if _YOU.search(narration) and not _I.search(narration):
+        problems.append(
+            f"{NO_NARRATOR}: the passage follows the player as “you”, and the narrator is gone"
+        )
+    if narrator_name and narrator_present:
+        for part in _name_parts(narrator_name):
+            m = re.search(rf"(?<!\w){re.escape(part)}(?!\w)", narration)
+            if m:
+                context = narration[max(0, m.start() - 30) : m.end() + 30].strip()
+                problems.append(
+                    f"{NARRATOR_NAMED}: the narration names {narrator_name} in the third person: “…{context}…”"
+                )
+                break
+    return problems
+
+
 def echoes_player(text: str, player_text: str) -> list[str]:
     """A long run of the player's own input copied into the prose (a rewrite artefact)."""
     runs = repeated_phrases(text, [player_text], n=ECHO_WORDS, limit=1) if player_text else []

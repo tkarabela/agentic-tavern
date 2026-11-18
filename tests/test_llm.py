@@ -244,11 +244,60 @@ def test_a_rule_break_is_shown_back_once_to_fix():
     assert "breaks these rules:\n- count must be positive" in sent[1][3]["content"]
 
 
-def test_an_unfixed_rule_break_is_kept_after_one_try():
-    llm, sent = client_answering(('{"count": 0}', "stop"), ('{"count": -1, "text": "b"}', "stop"))
+def test_an_unfixed_rule_break_keeps_the_first_answer_after_one_try():
+    llm, sent = client_answering(
+        ('{"count": 0, "text": "a"}', "stop"), ('{"count": -1, "text": "b"}', "stop")
+    )
     trace: list[LLMCall] = []
-    assert ask_checked(llm, trace) == Reply(text="b", count=-1)
-    assert len(sent) == 2 and trace[1].ok and trace[1].error.startswith("check (kept)")
+    assert ask_checked(llm, trace) == Reply(text="a", count=0)  # the fix did no better
+    assert len(sent) == 2 and trace[0].ok and not trace[1].ok
+    assert trace[0].error.startswith("check (kept)")
+
+
+def _two_rules(r: Reply) -> list[str]:
+    return [
+        p
+        for p, broken in (
+            ("count must be positive", r.count <= 0),
+            ("text must be set", not r.text),
+        )
+        if broken
+    ]
+
+
+def test_a_fix_that_breaks_another_rule_is_checked_and_fixed_again():
+    llm, sent = client_answering(
+        ('{"count": 0, "text": "a"}', "stop"),
+        ('{"count": 1}', "stop"),  # fixes the count, drops the text
+        ('{"count": 1, "text": "c"}', "stop"),
+    )
+    trace: list[LLMCall] = []
+    res = asyncio.run(
+        llm.structured(
+            stage="s", label="l", system="S", user="U", output=Reply, trace=trace, check=_two_rules
+        )
+    )
+    assert res == Reply(text="c", count=1) and len(sent) == 3
+    third = sent[2][3]["content"]
+    assert (
+        "- text must be set" in third
+        and "must not break either:\n- count must be positive" in third
+    )
+
+
+def test_a_fix_that_trades_one_break_for_another_keeps_the_first_answer():
+    llm, sent = client_answering(
+        ('{"count": 0, "text": "a"}', "stop"),
+        ('{"count": 1}', "stop"),
+        ('{"count": 1}', "stop"),
+    )
+    trace: list[LLMCall] = []
+    res = asyncio.run(
+        llm.structured(
+            stage="s", label="l", system="S", user="U", output=Reply, trace=trace, check=_two_rules
+        )
+    )
+    assert res == Reply(text="a", count=0) and len(sent) == 3 and trace[0].ok
 
 
 def test_a_failed_fix_falls_back_to_the_checked_answer():

@@ -204,6 +204,9 @@ class GameWorld(BaseModel):
     milestone_active_since: dict[
         str, int
     ] = {}  # milestone id -> the turn it was last marked active (in view)
+    # --- the clock: since when the scene's time has stood, and the places visited meanwhile ---
+    time_set_turn: int = 0
+    time_places: list[str] = []
 
     @property
     def scene_turns(self) -> int:

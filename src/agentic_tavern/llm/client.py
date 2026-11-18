@@ -98,13 +98,17 @@ def json_schema(model: type[BaseModel], require: tuple[str, ...] = ()) -> dict:
             node = defs[node["$ref"].split("/")[-1]]
         return node
 
-    def walk(node: object) -> None:
+    def walk(node: object, *, fields: bool = False) -> None:
+        """``fields``: ``node`` is a ``properties`` map, whose keys are field names: a field called "title" is kept
+        (until 2026-11-18 it was dropped with the annotations, so a schema-bound model could give no title at all:
+        devel/docs/experiments/0.4.x-phase0-final-run.md, Gemma's empty chapter, milestone and ending titles)."""
         if isinstance(node, dict):
-            node.pop("title", None)
+            if not fields:
+                node.pop("title", None)
             if node.get("type") == "object" and "properties" in node:
                 node["additionalProperties"] = False
-            for v in node.values():
-                walk(v)
+            for k, v in node.items():
+                walk(v, fields=k == "properties" and not fields)
         elif isinstance(node, list):
             for v in node:
                 walk(v)
@@ -114,7 +118,10 @@ def json_schema(model: type[BaseModel], require: tuple[str, ...] = ()) -> dict:
         node = schema
         parts = path.split(".")
         for part in parts[:-1]:
-            node = resolve(node["properties"][part])
+            if part.endswith("[]"):  # "arc.milestones[].title": the field of every item
+                node = resolve(resolve(node["properties"][part[:-2]])["items"])
+            else:
+                node = resolve(node["properties"][part])
         node["required"] = list(dict.fromkeys([*node.get("required", []), parts[-1]]))
         leaf = node["properties"][parts[-1]]
         target = resolve(leaf) if "$ref" in leaf else leaf
@@ -137,11 +144,42 @@ def _extract_json(text: str) -> str:
     return text
 
 
+CHECK_FIXES = (
+    2  # check fixes at most: the second only when the first broke a rule its answer had kept
+)
+RULE_KEY_CHARS = (
+    40  # a check's message opens with its rule; what follows names the case (quotes, ids)
+)
+
+
+def _rule(problem: str) -> str:
+    """Which rule a check message is about, so a fix that breaks another rule shows as new."""
+    return problem[:RULE_KEY_CHARS]
+
+
+def _best[T](checked: list[tuple[T, LLMCall, list[str]]]) -> T:
+    """The checked answer with the fewest rule breaks (the earliest on a tie: a fix that only trades one break for
+    another is not kept), marked as the call that counts."""
+    result, call, problems = min(checked, key=lambda c: len(c[2]))
+    call.ok = True
+    call.error = "check (kept): " + "; ".join(problems)
+    return result
+
+
 def _lookup(model: BaseModel, path: str) -> object:
-    value: object = model
-    for part in path.split("."):
-        value = getattr(value, part, None)
-    return value
+    """The value at a dotted ``path``. A ``name[]`` part stands for every item of that list: the path is filled when
+    it is filled in each item (an empty list counts as filled; require the list itself to forbid that)."""
+
+    def get(value: object, parts: list[str]) -> object:
+        if not parts:
+            return value
+        part, rest = parts[0], parts[1:]
+        if part.endswith("[]"):
+            items = getattr(value, part[:-2], None) or []
+            return all(get(item, rest) for item in items)
+        return get(getattr(value, part, None), rest)
+
+    return get(model, path.split("."))
 
 
 class LLMError(RuntimeError):
@@ -418,8 +456,9 @@ class LLMClient:
         """Call the model and parse its JSON into ``output``.
 
         ``require`` lists dotted field paths that must be non-empty for the answer to count.
-        ``check`` lists rule breaks in a valid answer (soft): the answer is shown back once with them to fix, and the
-        best answer so far is returned if the fix does not come back clean.
+        ``check`` lists rule breaks in a valid answer (soft): the answer is shown back once with them to fix (twice
+        when the fix breaks a rule the answer before it kept), and the answer with the fewest breaks is returned if
+        no fix comes back clean (the earliest on a tie).
         """
         system = (
             f"{system}\n\nRespond with a single JSON object only, matching this structure "
@@ -447,9 +486,7 @@ class LLMClient:
             else {"type": "json_object"}
         )
         last_error = ""
-        fallback: tuple[T, LLMCall] | None = (
-            None  # a valid answer that failed ``check``, in case the fix fails
-        )
+        checked: list[tuple[T, LLMCall, list[str]]] = []  # valid answers and the rules each broke
         for attempt in range(1, retries + 2):
             call = LLMCall(
                 stage=stage,
@@ -527,30 +564,35 @@ class LLMClient:
                 ]
                 continue
             problems = list(check(result)) if check else []
-            if problems and fallback is None and attempt <= retries:
+            checked.append((result, call, problems))
+            if not problems:
+                call.ok = True
+                return result
+            # One fix; a second only when the fix broke a rule the answer before it kept, with both sets of rules
+            # named (devel/docs/experiments/0.4.x-phase0-final-run.md: a finale pacing fix moved the player
+            # across the map, a rule the first answer had kept, and the fix was kept unchecked).
+            earlier = {_rule(p) for _, _, ps in checked[:-1] for p in ps}
+            new_break = any(_rule(p) not in earlier for p in problems)
+            second = len(checked) == CHECK_FIXES
+            if attempt <= retries and (len(checked) == 1 or (second and new_break)):
                 call.error = "check: " + "; ".join(problems)
                 last_error = call.error
-                fallback = (result, call)
+                text = "That answer breaks these rules:\n" + "\n".join(f"- {p}" for p in problems)
+                if second:
+                    text += (
+                        "\nThe answer before it broke these, which the corrected answer must not break either:\n"
+                        + "\n".join(f"- {p}" for p in checked[0][2])
+                    )
                 messages = [
                     *base,
                     {"role": "assistant", "content": content},
                     {
                         "role": "user",
-                        "content": "That answer breaks these rules:\n"
-                        + "\n".join(f"- {p}" for p in problems)
-                        + "\nReturn the corrected, complete JSON object only.",
+                        "content": text + "\nReturn the corrected, complete JSON object only.",
                     },
                 ]
                 continue
-            call.ok = True
-            if problems:  # still not clean after one fix: keep it, the stage's own fixes and Validate take over
-                call.error = "check (kept): " + "; ".join(problems)
-            return result
-        if (
-            fallback is not None
-        ):  # the fix attempts failed outright: the checked answer is still usable
-            result, call = fallback
-            call.ok = True
-            call.error = call.error.replace("check: ", "check (kept): ", 1)
-            return result
+            return _best(checked)
+        if checked:  # the fix attempts failed outright: the checked answers are still usable
+            return _best(checked)
         raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")

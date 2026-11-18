@@ -595,6 +595,20 @@ established. A claim listed in the action's bluffs is a lie: NPCs may see throug
 out.
 - skips_time: mark every candidate that jumps ahead in time, or moves the player to another place without the \
 player going there.
+- THE PLAYER'S TIME IS THEIRS. Never cut ahead in time (to the next morning, hours later) unless the player chose to \
+wait, rest or sleep (lets_time_pass) or asked to skip ahead: a player on their way somewhere is followed there, in \
+the present. Only the player decides when they leave: an NPC may tell them to go, but if they stay, the scene plays \
+on with them. Never choose a skips_time beat unless the player left, chose to wait or asked to skip: to move the \
+story on, put the jump to the player as a choice (someone proposes going, or sets a time to meet).
+- ONE STEP AT A TIME. A beat is what happens next, not a sequence: when the player sets out somewhere, the beat ends \
+on the way or on arrival, and what happens there waits for the player. Never play out a journey, an arrival and what \
+is done there in one beat.
+- Decide specifics or leave them to the NPC: never give examples ("e.g. three secrets"), which the others take as \
+fact. Terms already stated in the story (a price, a debt, a deal) stand as stated unless someone changes them in \
+the story.
+- milestone_updates: mark a milestone reached only when the story has already shown its completion condition met, \
+and say in the note on which turn and what happened ("turn 31: she signs the docket"); never on what is planned, \
+expected or only in view.
 - exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
 - The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
 of it only through what they can perceive later (consequences, traces, news).
@@ -1007,6 +1021,9 @@ they did not witness (WHO KNOWS WHAT) or the player's private_speech without bei
 something they give, a promise or deal they make. Each is an accepted event with actor_ids ['{PLAYER_ID}'] that \
 keeps their names, titles and key terms verbatim (e.g. "the player says her mentor is Ottoline Vask of \
 Harrowmere"). Only the player establishes facts about the player's past: never commit ones they did not state.
+- Record terms when they are stated: a price, a debt, a deadline, the conditions of a deal, said by anyone, go into \
+an accepted event word for word ("Thistle states the debt: three secrets and safe passage through the Black-Briar"). \
+From then on they stand as stated unless someone changes them in the story.
 - An NPC recalling what the player established earlier is remembering, not inventing: NPC MEMORY lists the earlier \
 ledger events each proposing NPC witnessed or was told that bear on its proposal. Accept recall that matches them \
 (a paraphrase is fine); modify or reject only recall that they contradict or that the NPC could not know. When an \
@@ -1208,6 +1225,7 @@ def adjudicator_user(
             B.Section(
                 f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
                 f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\n"
+                + (f"{clock}\n\n" if (clock := clock_note(game)) else "")
                 + (
                     f"RECENT CLOSING IMAGES kept returning to: {', '.join(motifs)}. End this beat on something "
                     "else, or on nothing.\n\n"
@@ -1232,6 +1250,32 @@ def adjudicator_user(
             ),
         ],
         budget,
+    )
+
+
+# the clock: shown once the scene's time has stood this many turns, or across this many places
+CLOCK_TURNS = 6
+CLOCK_PLACES = 3
+
+
+def clock_due(game: GameState) -> bool:
+    """The scene's time has stood long enough, in turns or places, that the time of day should have moved on."""
+    turns, places = game.turn - game.time_set_turn, len(game.time_places)
+    return bool(game.scene.time) and (turns >= CLOCK_TURNS or places >= CLOCK_PLACES)
+
+
+def clock_note(game: GameState) -> str:
+    """How long the scene's time has stood (devel/docs/experiments/0.4.x-phase0-final-run.md: "Tuesday morning" for 20
+    turns across six places, "Late night" for a whole game; nothing moved the clock unless a beat skipped time). The
+    adjudicator check (``planner_checks._clock_problems``) holds it to the note."""
+    if not clock_due(game):
+        return ""
+    turns, places = game.turn - game.time_set_turn, len(game.time_places)
+    where = f", across {places} places" if places > 1 else ""
+    return (
+        f"THE CLOCK: the time has been '{game.scene.time}' for {turns} turns{where}. Time passes in play: when what "
+        "happens would have moved the clock on (a journey, a long talk, a meal, a search), give the time it is now "
+        "in scene_update.time — never a jump the player did not make, just the time their own doings have taken."
     )
 
 
@@ -1413,7 +1457,10 @@ def continuity_user(
     previous: str,
     suspects: Sequence[str] = (),
     missing: Sequence[str] = (),
+    *,
+    voice: str = "",
 ) -> str:
+    """``voice``: for a card not told in the second person, its voice as a rule (``narration._voice_rule``)."""
     secrets = {  # the card's, and the promoted newcomers' in play: static per chapter, cache-friendly
         c.name: c.secrets
         for c in {x.id: x for x in [*game.base.characters, *profiled(game)]}.values()
@@ -1432,6 +1479,13 @@ def continuity_user(
             "\n\nA MODEL CHECK SUGGESTS THESE PLANNED MOMENTS MAY BE MISSING FROM THE PROSE — verify each against "
             "the prose: flag missing_moment only if it is really absent (a paraphrase or an implied action counts as "
             "present):\n" + "\n".join(f"- {m}" for m in missing)
+        )
+    if voice:
+        flagged += (
+            f"\n\nTHIS STORY HAS A VOICE OF ITS OWN — the prose must {voice}. The beat sheet is written to the "
+            "player in the second person and present tense; the prose is not. A passage that slips out of the "
+            "story's person or tense, names its first-person narrator in the third person, or follows the player "
+            'as "you" with the narrator gone is a slip (kind other, verdict rewrite).'
         )
     return (
         f"CHARACTER SECRETS (must not leak unless the beat sheet's may_state allows it):\n{_json(secrets)}\n\n"
@@ -1471,7 +1525,10 @@ PURPOSES = {
     Purpose.CHAPTER: (
         (
             "Plan the opening beat of a new chapter: bridge the time skip, establish the new scene and make the "
-            "new tension felt."
+            "new tension felt. It starts from how the last chapter ended (HOW THE LAST CHAPTER ENDED, THE "
+            "PLAYER'S LAST TURNS) and never contradicts it: what the player kept they still have, what they gave "
+            "away or paid is gone, what they settled stays settled, and where they said they would go next is "
+            "where the chapter picks up."
         ),
         ", inviting the player to act. No option menus, no questions to the player.",
     ),
@@ -1513,9 +1570,31 @@ def opening_user(game: GameState) -> str:
     )
 
 
+LAST_TURNS = 3  # the player's last inputs of a chapter, shown to the next chapter's planning
+LAST_TURN_CHARS = 600
+
+
+def last_player_turns(game: GameState, n: int = LAST_TURNS) -> str:
+    """The player's last ``n`` inputs, verbatim (shortened), with their turns: what they said and did as the chapter
+    ended (devel/docs/experiments/0.4.x-phase0-final-run.md: chapter openings that undid a payment, dropped an item the
+    player kept, or overrode where the player said they would go next)."""
+    said = [e for e in game.transcript if e.kind == EntryKind.PLAYER and e.text.strip()][-n:]
+    return (
+        "\n".join(f"[turn {e.turn}] {e.text.strip()[:LAST_TURN_CHARS]}" for e in said) or "(none)"
+    )
+
+
+def last_ending(game: GameState) -> str:
+    """How the chapter that just ended ended (after ``apply_chapter`` it is in ``chapters``)."""
+    ending = game.chapters[-1].ending if game.chapters else game.finale_ending
+    return ending or "(see the story so far)"
+
+
 def chapter_opening_user(game: GameState, time_skip: str) -> str:
     return (
-        f"STORY SO FAR:\n{scene_history(game)}\n\n{_chapter_arc(game)} (the central question is private)\n"
+        f"STORY SO FAR:\n{scene_history(game)}\n\nHOW THE LAST CHAPTER ENDED: {last_ending(game)}\n\n"
+        f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
+        f"{_chapter_arc(game)} (the central question is private)\n"
         f"TIME SKIP: {time_skip or 'none'}\n\nOPENING SCENE:\n{public_scene(game)}\nSCENE GOAL (private): {game.scene.scene_goal}"
     )
 
@@ -1592,6 +1671,13 @@ Design the next chapter so the story can continue: it must grow out of what actu
 - previous_summary: what the ended chapter amounted to.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
+- The new chapter starts from how the last one ended: HOW IT ENDED, THE PLAYER'S LAST TURNS and what the player \
+carries (CURRENT SCENE) are facts. Never undo them: an answer given, a debt paid, a thing kept or given away stays \
+so. When the player said what they would do or where they would go next, the chapter opens on that.
+- scene.notable_objects: things only, each with its state. A creature or person is not an object, and no object \
+waits for a trigger ("turns whenever someone says…"): what will happen belongs in the milestones and surprises.
+- Fill every title: the chapter's, each milestone's and each ending's; and give the arc its premise and central \
+question.
 - First re-evaluate the ended chapter as a whole. It may have ended before its milestones were reached: carry over \
 at most 2 unfinished milestones that still matter, with their completion conditions unchanged; the rest of what is \
 unfinished goes on as threads or is dropped. Build on what actually happened and what the player showed interest \
@@ -1631,6 +1717,7 @@ def chapter_user(game: GameState) -> str:
     ]
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
+        f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"

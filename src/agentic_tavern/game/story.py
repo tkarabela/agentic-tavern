@@ -22,6 +22,7 @@ from .enums import (
 from .ids import resolve
 from .llm_schemas import ChapterPlan
 from .narration import plan_narration, write_prose
+from .planner_checks import strip_triggers
 from .stages import outcome
 from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
 from .steps import SeedStep
@@ -32,6 +33,21 @@ if TYPE_CHECKING:
     from agentic_tavern.cards import NormalizedCard
 
     from .context import TurnContext
+
+
+# What a new chapter cannot do without (devel/docs/experiments/0.4.x-phase0-final-run.md: Gemma 31B with schema output
+# left a chapter's title, premise, central question and every milestone and ending title empty, and nothing failed)
+CHAPTER_PLAN_REQUIRED = (
+    "title",
+    "previous_summary",
+    "scene.location",
+    "arc.premise",
+    "arc.central_question",
+    "arc.milestones",
+    "arc.milestones[].title",
+    "arc.milestones[].completion_condition",
+    "arc.possible_endings[].title",
+)
 
 
 def new_game(
@@ -71,6 +87,7 @@ def apply_base(game: GameState, base: SessionState) -> None:
     game.scene.present_character_ids = resolve(game, game.scene.present_character_ids)
     if PLAYER_ID not in game.scene.present_character_ids:
         game.scene.present_character_ids.append(PLAYER_ID)
+    game.time_set_turn, game.time_places = 0, [game.scene.location]
     game.npc_state = {
         c.id: NPCRuntime(
             current_intent=c.goals.immediate[0] if c.goals.immediate else "",
@@ -189,7 +206,7 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
             output=ChapterPlan,
             trace=st.calls,
             temperature=0.8,
-            require=("arc.milestones", "scene.location"),
+            require=CHAPTER_PLAN_REQUIRED,
         )
         changes = apply_chapter(game, plan)
         st.summary = (
@@ -213,7 +230,12 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
         P.chapter_opening_user(game, plan.time_skip),
         StepKind.CHAPTER_OPENING,
     )
-    await write_prose(game, ctx, plan_open.beat_sheet, purpose=Purpose.CHAPTER)
+    # the continuity check holds the opening to how the last chapter ended, as the planner was told to
+    ending = [
+        f"(from the end of the last chapter) how it ended: {P.last_ending(game)}",
+        f"(from the end of the last chapter) the player's last turns:\n{P.last_player_turns(game)}",
+    ]
+    await write_prose(game, ctx, plan_open.beat_sheet, purpose=Purpose.CHAPTER, facts=ending)
     game.current_step = ""
 
 
@@ -245,7 +267,9 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     scene.present_character_ids = resolve(game, scene.present_character_ids)
     if PLAYER_ID not in scene.present_character_ids:
         scene.present_character_ids.append(PLAYER_ID)
+    scene.notable_objects, _ = strip_triggers(scene.notable_objects)
     game.scene = scene
+    game.time_set_turn, game.time_places = game.turn, [scene.location]
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
     game.milestone_active_since = {}

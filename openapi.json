@@ -2542,6 +2542,19 @@
             "title": "Threads",
             "type": "array"
           },
+          "time_places": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Time Places",
+            "type": "array"
+          },
+          "time_set_turn": {
+            "default": 0,
+            "title": "Time Set Turn",
+            "type": "integer"
+          },
           "title": {
             "default": "",
             "title": "Title",
@@ -2637,7 +2650,9 @@
           "chapter_first_beat",
           "extras",
           "chapter_start_turn",
-          "milestone_active_since"
+          "milestone_active_since",
+          "time_set_turn",
+          "time_places"
         ],
         "title": "GameWorld",
         "type": "object"

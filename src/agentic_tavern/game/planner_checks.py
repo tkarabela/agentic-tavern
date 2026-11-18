@@ -15,12 +15,14 @@ from .enums import (
     OPEN_MILESTONES,
     ArcState,
     BeatKind,
+    EntryKind,
     FinaleAnswer,
     FinaleMove,
     MilestoneStatus,
+    OOCRequest,
 )
 from .ids import is_adhoc, resolve, resolve_one
-from .prompts import characters, name_of
+from .prompts import characters, clock_due, name_of
 from .prose_checks import MIN_NAME_PART, names_player
 from .world import (
     behind_budget,
@@ -32,7 +34,13 @@ from .world import (
 )
 
 if TYPE_CHECKING:
-    from .llm_schemas import ActorProposal, Adjudication, DirectorTurn, PlayerAction
+    from .llm_schemas import (
+        ActorProposal,
+        Adjudication,
+        BeatCandidate,
+        DirectorTurn,
+        PlayerAction,
+    )
     from .state import GameState
 
 _CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
@@ -60,6 +68,66 @@ _DOING_SHARE = 0.75  # this share of an answer's words in the player's action th
 _ANSWERS = 2  # a restaged question is put with at least this many answers
 _TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”]*”')
+# a beat that jumps ahead in time on its own (devel/docs/experiments/0.4.x-phase0-final-run.md: "the scene cuts to
+# Tuesday morning" while the player was in a cab on her way across town)
+_TIME_JUMP = re.compile(
+    r"\b(?:scene|story|narrative|action|time)\s+(?:then\s+|now\s+)?(?:cuts?|jumps?|skips?|fast[- ]forwards?|shifts?)"
+    r"\s+(?:ahead\s+|forward\s+)?(?:to|until|past)\b|\b(?:jumps?|skips?|fast[- ]forwards?)\s+(?:ahead|forward)\b"
+    r"|\bcut(?:s|ting)?\s+(?:away\s+)?to\s+(?:the\s+)?(?:next|following|later)\b"
+    r"|\b(?:hours|days|weeks|an hour|a day)\s+later\b|\btime[- ](?:skip|jump)\b|\btime passes\b|\bovernight\b"
+    r"|(?:^|[.;:]\s+)(?:the\s+)?(?:next|following)\s+(?:morning|day|evening|night|afternoon|dawn)\b",
+    re.IGNORECASE,
+)
+# the director's examples are taken as facts by the actor and the writer (the same report: "e.g. three secrets, safe
+# passage" became Thistle's debt terms, and a later beat named different ones)
+_EXAMPLES = re.compile(r"\be\.\s?g\.|\bfor (?:example|instance)\b", re.IGNORECASE)
+_CITED_TURN = re.compile(r"\bturns?\s+(\d+)\b", re.IGNORECASE)
+_CITED_WORDS = (
+    2  # a milestone's note shares at least this many words with the record of the turn it cites
+)
+# a scene object that waits for a trigger is a beat in disguise: the adjudicator re-emits it every turn (the same
+# report: Thistle's starling "head turning to follow whichever voice says 'owe'", five turns running)
+_TRIGGER = re.compile(
+    r"\b(?:whenever|whichever|each time|every time|as soon as|at the (?:sound|mention) of"
+    r"|if (?:anyone|anybody|someone|somebody)|when(?:ever)? (?:anyone|anybody|someone|somebody|a voice))\b",
+    re.IGNORECASE,
+)
+_DASHES = chr(0x2014) + chr(0x2013) + "-"
+_OBJECT_PARTS = re.compile(rf",\s*|;\s*|\s+[{_DASHES}]\s+")  # a comma, a semicolon or a dash
+# an event that is a silent NPC's speech: quoted words, or a verb of speech right after the speaker's name ("MARGUERITE
+# answers: …"); an event in which they act ("Abara closes the talk, folds her schematics away …") stays
+_SPEECH = re.compile(
+    rf"[\"“”]|^\W*(?:[\w.'{_TYPOGRAPHIC_APOSTROPHE}-]+\s+){{1,4}}?(?:\w+ly,?\s+)?(?:says?|said|asks?|asked|tells?"
+    r"|told|repl(?:y|ies|ied)"
+    r"|answer(?:s|ed)?|whisper(?:s|ed)?|shout(?:s|ed)?|mutter(?:s|ed)?|warn(?:s|ed)?|insist(?:s|ed)?|calls? out"
+    r"|called out)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_triggers(objects: list[str]) -> tuple[list[str], list[str]]:
+    """Drop the part of each object's description that waits for a trigger ("…, head turning whenever someone says
+    'owe'"); in the first part, which names the thing, only the trigger itself goes ("a bell that rings whenever
+    someone lies" keeps "a bell that rings"). Returns (the objects, the ones that were changed)."""
+    out, changed = [], []
+    for o in objects:
+        if not _TRIGGER.search(o):
+            out.append(o)
+            continue
+        first, *rest = [p for p in _OBJECT_PARTS.split(o) if p.strip()]
+        if m := _TRIGGER.search(first):
+            first = first[: m.start()].rstrip(" ,;")
+        kept = [p for p in [first, *rest] if p and not _TRIGGER.search(p)]
+        if text := ", ".join(kept).strip(" ,;"):
+            out.append(text)
+        changed.append(o)
+    return out, changed
+
+
+def fix_objects(res: Adjudication) -> list[str]:
+    """The scene's objects carry no triggers (``strip_triggers``)."""
+    res.scene_update.objects, changed = strip_triggers(res.scene_update.objects)
+    return [f"cut triggers from objects: {'; '.join(changed)}"] if changed else []
 
 
 def _settled_this_turn(game: GameState, res: Adjudication) -> bool:
@@ -170,9 +238,36 @@ def adjudication_problems(
                     f"beat_sheet.moments[{i}] is {c.name} ({cid}), who is not present: list them in "
                     "scene_update.add_present_ids if they arrive in this beat, else drop the moment"
                 )
+    problems += _clock_problems(game, res, action)
     return (
         problems  # lines for an actor who made no proposal: ``fix_silent_lines``, without a retry
     )
+
+
+def _clock_problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
+    """The time of day moves on: when this turn's beat skips time (only ever the player's choice), when the player
+    waits it out, and once the time has stood ``CLOCK_TURNS`` turns or ``CLOCK_PLACES`` places (live games of
+    0.4.x-phase0-final-run.md: the clock note alone left "Monday night, later" standing for 25 turns across 9
+    places, and a milestone "a day has turned" out of reach)."""
+    now = game.scene.time
+    new = res.scene_update.time.strip()
+    if not now or (new and new != now):
+        return []
+    beat = game.current_beat
+    if (beat is not None and beat.skips_time and game.beat_turn == game.turn) or (
+        action is not None and action.lets_time_pass
+    ):
+        why = "time passes in this beat"
+    elif clock_due(game):
+        why = f"the time has been '{now}' for {game.turn - game.time_set_turn} turns (THE CLOCK)"
+    else:
+        return []
+    return [
+        (
+            f"scene_update.time is unchanged, but {why}: give the time it is now (later than '{now}'), as the "
+            "player's own doings have taken it"
+        )
+    ]
 
 
 def fix_silent_lines(
@@ -197,6 +292,19 @@ def fix_silent_lines(
         if m.says or m.does or m.exact_words or m.key_phrase:
             kept.append(m)
     res.beat_sheet.moments = kept
+    # their words do not come in through the record either (the same report: an actor whose call failed had a line in
+    # the accepted events, and the line reached the prose)
+    events = []
+    for ev in res.accepted_events:
+        actors = [chars.get(cid) for cid in resolve(game, ev.actor_ids, allow_player=False)]
+        silent = bool(actors) and all(
+            c is not None and c.id not in proposals and not is_adhoc(c) for c in actors
+        )
+        if silent and _SPEECH.search(ev.description):
+            dropped.extend(c.name for c in actors if c is not None)
+            continue
+        events.append(ev)
+    res.accepted_events = events
     return (
         [f"dropped lines of NPCs who made no proposal: {', '.join(dict.fromkeys(dropped))}"]
         if dropped
@@ -407,6 +515,8 @@ def director_problems(
                 "already been put in this scene: choose a beat that changes something instead (consequence, "
                 "opposition or stakes)"
             )
+    problems += _player_time_problems(game, d, chosen, action)
+    problems += _reached_problems(game, d, action)
     if chosen and game.arc_state == ArcState.ACTIVE and behind_budget(game, chapter_turns):
         closes = any(
             u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
@@ -416,6 +526,98 @@ def director_problems(
             problems.append(
                 "the arc is behind its chapter budget (PACING): choose a beat that moves an open milestone and set "
                 "its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
+            )
+    return problems
+
+
+def _skip_is_players(game: GameState, action: PlayerAction | None) -> bool:
+    """The player chose to let time pass, or asked (out of character) to skip ahead, this turn or just before."""
+    return action is None or (
+        action.lets_time_pass
+        or action.ooc_request == OOCRequest.SKIP_TIME
+        or bool(game.pending_ooc)
+    )
+
+
+def _player_time_problems(
+    game: GameState, d: DirectorTurn, chosen: BeatCandidate | None, action: PlayerAction | None
+) -> list[str]:
+    """Only the player sends the player away or lets the hours pass (devel/docs/experiments/0.4.x-phase0-final-run.md:
+    Leo's director sent Evelyn home four times while she stayed, and cut to the next morning while she was in a cab
+    on her way across town)."""
+    problems = []
+    leaving = any(
+        resolve_one(game, raw, allow_player=True) == PLAYER_ID for raw in d.exit_character_ids
+    )
+    if leaving and not player_moves_on(action):
+        problems.append(
+            "exit_character_ids sends the player away, but the player is staying: only the player decides when "
+            "they leave. Choose a beat that plays on with the player here (someone may still ask them to go)"
+        )
+    text = _QUOTED.sub("…", chosen.description) if chosen else ""
+    waits = _skip_is_players(game, action)
+    if (
+        chosen
+        and chosen.skips_time
+        and game.arc_state != ArcState.FINALE  # the finale's own check (director_problems)
+        and not (
+            waits or time_is_players(action)
+        )  # leaving lets the beat move them, not cut the hours
+    ):
+        # strict (0.4.x-phase0-final-run.md, live games: Thistle was carried to the Boundary Stone mid-talk, Leo's
+        # Evelyn walked to Kettle Street on a pacing fix): the director offers the jump, the player takes it
+        problems.append(
+            "the chosen beat skips time or moves the player (skips_time), but the player has not left, chosen to "
+            "wait, rest or sleep, or asked to skip ahead: the scene goes on in the present, where the player is. "
+            "To move the story on, put the choice to them: someone proposes going, or sets a time to meet, and the "
+            "player decides"
+        )
+    elif (jump := _TIME_JUMP.search(text)) and not waits:
+        problems.append(
+            f'the chosen beat jumps ahead in time ("…{jump.group(0)}…"), but the player has not chosen to wait, '
+            "rest or sleep (lets_time_pass) or asked to skip ahead: the scene goes on in the present, with the "
+            "player, and follows them where they are going"
+        )
+    lines = [chosen.description] if chosen else []
+    lines += [a.note for a in d.actor_directions]
+    if example := next((m for t in lines if (m := _EXAMPLES.search(t))), None):
+        problems.append(
+            f'the beat or a direction gives examples ("{example.group(0)}"): the actor and the writer take '
+            "examples as facts. Decide the specifics (the price, the terms, the name) or leave them to the NPC"
+        )
+    return problems
+
+
+def _turn_record(game: GameState, turn: int, action: PlayerAction | None) -> str:
+    """What the story records for ``turn``: its summary, events and the player's input (this turn: the action)."""
+    if turn == game.turn and action is not None:
+        return " ".join([action.summary, action.speech, *action.physical_actions])
+    said = " ".join(
+        e.text for e in game.transcript if e.turn == turn and e.kind == EntryKind.PLAYER
+    )
+    events = " ".join(e.description for e in game.ledger if e.turn == turn)
+    return f"{game.turn_summaries.get(turn, '')} {events} {said}"
+
+
+def _reached_problems(game: GameState, d: DirectorTurn, action: PlayerAction | None) -> list[str]:
+    """A milestone the director marks reached cites the turn that showed it, and that turn's record bears it out
+    (the same report: The Quiet House's director marked a milestone reached on events that never happened, which
+    started the finale)."""
+    problems = []
+    first = game.chapter_start_turn + 1
+    for u in d.milestone_updates:
+        if u.status != MilestoneStatus.REACHED:
+            continue
+        cited = [int(n) for n in _CITED_TURN.findall(u.note) if first <= int(n) <= game.turn]
+        if not any(
+            len(_words(u.note) & _words(_turn_record(game, t, action))) >= _CITED_WORDS
+            for t in cited
+        ):
+            problems.append(
+                f"milestone_updates marks {u.milestone_id} reached: say in its note on which turn the story showed "
+                "its completion condition met and what happened then ('turn 31: she signs the docket'; this turn "
+                f"is turn {game.turn}). If that has not happened yet, leave it active and choose a beat that moves "
+                "toward it"
             )
     return problems
 

@@ -2004,6 +2004,16 @@ export interface components {
        */
       threads: components["schemas"]["Thread"][];
       /**
+       * Time Places
+       * @default []
+       */
+      time_places: string[];
+      /**
+       * Time Set Turn
+       * @default 0
+       */
+      time_set_turn: number;
+      /**
        * Title
        * @default
        */

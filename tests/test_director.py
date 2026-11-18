@@ -316,8 +316,10 @@ def test_a_finale_beat_stays_in_the_present(game):
         candidates=[BeatCandidate(description="the colonel comes out", finale_move="opposition")]
     )
     assert director_problems(game, here, 20, stay) == []
-    game.arc_state = "active"  # outside the finale a cut is the director's to make
-    assert director_problems(game, skip, 0, stay) == []
+    game.arc_state = "active"  # outside the finale too, the cut is the player's to make
+    assert any("skips_time" in p for p in director_problems(game, skip, 0, stay))
+    rests = PlayerAction(summary="sleeps", lets_time_pass=True)
+    assert not any("skips_time" in p for p in director_problems(game, skip, 0, rests))
 
 
 def test_every_beat_of_an_open_finale_changes_something(game):
