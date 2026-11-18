@@ -34,6 +34,7 @@ async def settle(game: GameState, ctx: TurnContext) -> None:
                 trace=st.calls,
                 temperature=0.2,
                 require=("outcome",),
+                session=game.game_id,
             )
             game.finale_ending = res.outcome.strip() or provisional
             st.summary = game.finale_ending

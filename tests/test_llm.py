@@ -402,9 +402,24 @@ def test_a_session_reaches_the_headers_and_the_stage_prompt_cache_key():
         )
     assert [request["extra_headers"] for request in sent] == [SESSION_HEADERS, SESSION_HEADERS]
     assert [request["extra_body"] for request in sent] == [
-        {"prompt_cache_key": f"{SESSION}:writer"},
-        {"prompt_cache_key": f"{SESSION}:adjudicator"},
+        {"prompt_cache_key": f"{SESSION}-writer"},
+        {"prompt_cache_key": f"{SESSION}-adjudicator"},
     ]
+
+
+def test_session_ids_are_sent_as_a_gateway_accepts_them():
+    """LiteLLM and opencode go take ``^[A-Za-z0-9_-]{8,}$`` and drop anything else."""
+    import re
+
+    from agentic_tavern.llm.client import session_headers, session_id
+
+    accepted = re.compile(r"^[A-Za-z0-9_-]{8,}$")
+    assert session_id(SESSION) == SESSION  # game and run ids pass unchanged
+    for raw in ("game:1/x y", "abc", "20261117-011337-5"):
+        assert all(accepted.match(v) for v in session_headers(raw).values())
+    llm, _ = client_recording()
+    key = llm.params("writer", 0.9, 700, session="g:1")["extra_body"]["prompt_cache_key"]
+    assert accepted.match(key)
 
 
 def test_without_a_session_no_session_headers_or_cache_key_are_sent():
@@ -418,3 +433,22 @@ def test_a_configured_prompt_cache_key_wins_over_the_generated_one():
     llm, _ = client_recording(extra={"prompt_cache_key": "one-shared-prefix"})
     params = llm.params("writer", 0.9, 700, session=SESSION)
     assert params["extra_body"] == {"prompt_cache_key": "one-shared-prefix"}
+
+
+def test_every_llm_call_in_the_engine_passes_a_session():
+    """Some gateways refuse a request without one (opencode go: MissingSessionID), so no call may leave it out."""
+    import ast
+    from pathlib import Path
+
+    import agentic_tavern
+
+    missing = [
+        f"{path.name}:{node.lineno}"
+        for path in Path(agentic_tavern.__file__).parent.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"structured", "prose"}
+        and not {k.arg for k in node.keywords} & {"session", None}
+    ]
+    assert missing == []

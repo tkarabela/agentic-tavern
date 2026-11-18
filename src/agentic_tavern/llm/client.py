@@ -52,13 +52,23 @@ LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
 # ``x-<vendor>-session-id`` (at least 8 characters of letters, digits, hyphens or underscores).
 SESSION_HEADER = "x-session-id"
 VENDOR_SESSION_HEADER = "x-tavern-session-id"
+# What a gateway accepts as a session id (LiteLLM, opencode go: ``^[A-Za-z0-9_-]{8,}$``). An id it rejects is
+# dropped, and a provider that requires one then refuses the request (opencode go: MissingSessionID).
+SESSION_ID_MIN = 8
+_NOT_SESSION_CHAR = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def session_id(session: str) -> str:
+    """``session`` as a gateway accepts it: other characters become ``-``, and a short id is padded with ``_``."""
+    return _NOT_SESSION_CHAR.sub("-", session).ljust(SESSION_ID_MIN, "_")
 
 
 def session_headers(session: str | None) -> dict[str, str]:
     """Headers that pin one conversation's calls to the server holding its prompt cache."""
     if not session:
         return {}
-    return {SESSION_HEADER: session, VENDOR_SESSION_HEADER: session}
+    sid = session_id(session)
+    return {SESSION_HEADER: sid, VENDOR_SESSION_HEADER: sid}
 
 
 def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
@@ -354,14 +364,15 @@ class LLMClient:
     ) -> dict[str, Any]:
         """Request parameters for ``stage``: caller defaults < model config < per-role overrides.
 
-        ``session`` adds a ``prompt_cache_key`` per stage, so each stage's traffic finds its own warm prefix
-        cache; a ``prompt_cache_key`` set in the config's ``extra`` wins over the generated one.
+        ``session`` adds a ``prompt_cache_key`` per stage (``<session>-<stage>``, in the session id's own
+        characters), so each stage's traffic finds its own warm prefix cache; a ``prompt_cache_key`` set in the
+        config's ``extra`` wins over the generated one.
         """
         cfg = self.config
         role = cfg.roles.get(stage) or {}
         extra = _deep_merge(cfg.extra, role.get("extra") or {})
         if session:
-            extra = {"prompt_cache_key": f"{session}:{stage}", **extra}
+            extra = {"prompt_cache_key": session_id(f"{session}-{stage}"), **extra}
         return {
             "temperature": role.get("temperature", temperature),
             "max_tokens": role.get("max_tokens") or cfg.max_tokens or max_tokens,

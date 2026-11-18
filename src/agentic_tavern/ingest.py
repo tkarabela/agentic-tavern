@@ -205,6 +205,7 @@ async def _player_independent_stages(
             output=CardAnalysis,
             trace=state.trace,
             require=("cast", "setting.name", "opening_situation"),
+            session=state.run_id,
         )
     state.analysis = analysis
 
@@ -221,6 +222,7 @@ async def _player_independent_stages(
                     output=CharacterExtraction,
                     trace=state.trace,
                     require=("summary", "traits", "backstory"),
+                    session=state.run_id,
                 )
                 for name, _ in targets
             ]
@@ -259,6 +261,7 @@ async def _opening_stages(
             trace=state.trace,
             temperature=0.6,
             require=("in_world_role", "npc_views", "hooks"),
+            session=state.run_id,
         )
         for view in integration.npc_views:
             record = _find_character(characters, view.character_id)
@@ -293,6 +296,7 @@ async def _opening_stages(
                 "arc.milestones",
                 "arc.surprises",
             ),
+            session=state.run_id,
         )
         plan = substitute_player(plan, player.name)
         state.threads, state.scene, state.arc, state.events = (
