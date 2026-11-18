@@ -8,6 +8,9 @@
 base_url = "https://your-litellm-or-openai-compatible-endpoint"   # "/v1" is appended if missing
 api_key_env = "LLM_API_KEY"   # read the key from this env var (or use api_key = "..." directly)
 model = "your-model-name"
+# response_format = "json_schema"   # constrain each answer to its JSON schema (default "json_object"). For a local
+                                    # planner on llama.cpp or vLLM: answers always parse and are complete, at no
+                                    # latency cost and no quality gain; keep the default for cloud models.
 
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
@@ -74,6 +77,17 @@ rep_pen = 1.05
 # chapter_turns: a chapter's turn budget. The director sees how far the chapter is into it and is called when the
 # arc falls behind; at twice the budget the chapter goes to its finale. 0 turns the budget off (a chapter then ends
 # only when its milestones are done or the player asks).
+#
+# planner_prompt_tokens / writer_prompt_tokens: prompt budgets in tokens (estimated at 4 characters per token). A
+# prompt over its budget leaves out its oldest parts, least important first: for actors, the older known events (never
+# backstory or secrets told to them), then recalled events, then the scene so far; for the director and adjudicator,
+# the private-event list, then the story before this scene, then the scene so far; for the writer, the story before
+# this scene. The instructions, the arc, profiles and this turn's input are never cut. 0 (the default) derives the
+# budget from the model's context: context - max_tokens (16000 for planner calls, the beat's length for the writer)
+# - 2000 for a retry, so it only binds when a long game would overflow; set a number for a lean profile (e.g. 8000
+# and 12000; at 40 turns the director's fixed part alone is 10-12k); -1 turns the budget off. Independently of these,
+# the sections that grow with the game (earlier chapters and scenes, finished threads, people introduced in play,
+# long-silent promoted people) keep only their newest part.
 [game]
 actor_recent_events = 80
 actor_event_chunk = 20
@@ -81,6 +95,8 @@ actor_own_events = 20
 continuity_check = true
 undo_turns = 10
 chapter_turns = 20
+planner_prompt_tokens = 0
+writer_prompt_tokens = 0
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

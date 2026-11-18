@@ -52,13 +52,18 @@ def test_moments_only_for_who_is_here_and_lines_only_for_who_acted(game):
         )
     )
     problems = PC.adjudication_problems(game, {}, res)
-    assert len(problems) == 3
+    assert len(problems) == 2
     assert "Kiwi (kiwi), who is not present" in problems[0]
-    assert "lines to Maine (maine), who made no proposal" in problems[1]
-    assert "scripts the player" in problems[2]
+    assert "scripts the player" in problems[1]
     # arriving in this beat makes Kiwi present
     res.scene_update = SceneUpdate(add_present_ids=["kiwi"])
     assert not any("Kiwi" in p for p in PC.adjudication_problems(game, {}, res))
+    # lines for an actor who made no proposal are dropped in code, not retried; the barman is no actor
+    assert PC.fix_silent_lines(game, {}, res) == [
+        "dropped lines of NPCs who made no proposal: Maine"
+    ]
+    assert [m.who for m in res.beat_sheet.moments] == ["kiwi", "player", "lucy", "the barman"]
+    assert res.beat_sheet.moments[-1].says == "last orders"
 
 
 def test_witnesses_include_the_actor(game):

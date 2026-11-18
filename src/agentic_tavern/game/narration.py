@@ -12,6 +12,7 @@ from agentic_tavern.models import PLAYER_ID
 from . import prompts as P
 from . import prose_checks as C
 from . import writer as W
+from .budget import role_budget
 from .enums import PROSE_KINDS, EntryKind, Purpose, ReviewMode, StepKind, Verdict
 from .llm_schemas import ContinuityCheck, NarrationPlan
 from .steps import ContinuityStep, WriterStep
@@ -166,8 +167,20 @@ async def _draft(
                 last_touch = now
                 touch(game, entry)
 
+        max_tokens = W.MAX_TOKENS.get(sheet.length, 600)
         messages = W.writer_messages(
-            game, player_text, sheet, correction=correction, purpose=purpose
+            game,
+            player_text,
+            sheet,
+            correction=correction,
+            purpose=purpose,
+            budget=role_budget(
+                ctx.writer,
+                "writer",
+                ctx.game.writer_prompt_tokens,
+                max_tokens=max_tokens,
+                reserve=0,  # a rewrite builds a new prompt rather than extending this one
+            ),
         )
         kwargs = {
             "stage": "writer",
@@ -175,7 +188,7 @@ async def _draft(
             "messages": messages,
             "trace": st.calls,
             "on_delta": on_delta,
-            "max_tokens": W.MAX_TOKENS.get(sheet.length, 600),
+            "max_tokens": max_tokens,
             "stop": W.writer_stops(game),
         }
         fallback = False
@@ -238,9 +251,11 @@ async def _review(
     # Mechanical problems (quotes, third person, pasted input) always count. Keyword hits on the player's actions
     # are only *suspects*: the regex cannot tell "you nod" from "she waits until you answer", so when the planner
     # editor runs it judges them; without the editor (disabled or failed) they count as problems, as before.
+    # Naming the player is a slip only in the second person (a card may ask for another voice: W.narration_voice).
+    second = W.narration_voice(game).second_person
     problems = (
         C.quote_issues(text, sheet)
-        + C.pov_issues(text, game.player.name)
+        + (C.pov_issues(text, game.player.name) if second else [])
         + C.exact_words_issues(game, text, sheet)
     )
     if purpose == Purpose.TURN:

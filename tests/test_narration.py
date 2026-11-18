@@ -301,3 +301,95 @@ def test_missing_exact_words_force_a_rewrite(game):
     )
     assert len(writer.prose_messages) == 2 and warnings == []
     assert "Maine must say exactly “Добрый вечер.”" in writer.prose_messages[1][-1]["content"]
+
+
+# --- the card's point of view and tense (0.4.0-default-cards recommendation 1) ---
+
+
+def test_the_cards_voice_overrides_the_second_person_default(game):
+    from agentic_tavern.models import CardAnalysis
+
+    assert W.narration_voice(game) == W.NarrationVoice("second", "present")
+    assert 'Second person, present tense: "you" is Kael.' in W.writer_system(game)
+    game.base.analysis = CardAnalysis(
+        style_directives=[
+            "Write Leo Marrin's replies as his first-person, past-tense narration.",
+            "Never speak, think or act for Kael.",
+        ]
+    )
+    voice = W.narration_voice(game)
+    assert voice == W.NarrationVoice("first", "past") and not voice.second_person
+    system = W.writer_system(game)
+    assert "First person, past tense" in system and "never call Kael by name" not in system
+    assert "you write in the first person, past tense)" in system
+    game.base.analysis = CardAnalysis(
+        style_directives=["Never write in the first person; keep it vivid."]
+    )
+    assert (
+        W.narration_voice(game).person == "second"
+    )  # a directive against a voice does not ask for it
+
+
+def test_naming_the_player_is_no_slip_in_a_third_person_card(game):
+    from agentic_tavern.game.enums import Purpose
+    from agentic_tavern.models import CardAnalysis
+
+    draft = 'Kael pushed the door open. "Late," Lucy said.'
+    ctx = models(FakeLLM({}), settings=NO_EDITOR)
+
+    def review() -> str:
+        notes, _ = asyncio.run(
+            narration._review(game, ctx, draft, sheet(), "I go in.", Purpose.TURN, [], "")
+        )
+        return notes
+
+    assert "second person" in review()
+    game.base.analysis = CardAnalysis(style_directives=["Use third-person past tense."])
+    assert "second person" not in review()
+
+
+# --- closing hooks: optional, and a counter for images they keep returning to (roadmap §4.3) ---
+
+
+def test_without_a_hook_the_writer_stops_at_the_players_turn(game):
+    note = W.writer_messages(game, "I wait.", sheet(closing_hook=""))[-1]["content"]
+    assert "Length: two or three paragraphs, then stop. Stop where it is Kael's turn" in note
+    note = W.writer_messages(game, "I wait.", sheet())[-1]["content"]
+    assert "then stop. Stop at this moment" in note and "She waits." in note
+
+
+def test_the_adjudicator_hears_of_closing_images_the_last_beats_kept_returning_to(game):
+    from agentic_tavern.game import prompts as P
+    from agentic_tavern.game.enums import EntryKind, StepStatus
+    from agentic_tavern.game.llm_schemas import PlayerAction
+    from agentic_tavern.game.state import Entry, StepInfo
+
+    def hook(turn: int, text: str) -> None:
+        step = StepInfo(
+            name="adjudicator",
+            status=StepStatus.DONE,
+            data={"beat_sheet": {"closing_hook": text}},
+        )
+        game.transcript.append(
+            Entry(id=1000 + turn, seq=1000 + turn, turn=turn, kind=EntryKind.STEP, step=step)
+        )
+
+    for t, text in enumerate(
+        [
+            "Lucy turns the pencil over and waits.",
+            "The pencil rolls to the edge of the table.",
+            "Maine laughs; Lucy's pencil taps once.",
+            "Rain on the window.",
+        ]
+    ):
+        hook(t, text)
+    assert P.hook_motifs(game) == ["pencil"]  # Lucy, a name, never counts
+    assert "RECENT CLOSING IMAGES kept returning to: pencil." in P.adjudicator_user(
+        game, PlayerAction(summary="x"), {}
+    )
+    for t, text in enumerate(
+        ["A gull cries.", "Kiwi shrugs.", "", "Dawn greys.", "The bell rings."], 4
+    ):
+        hook(t, text)
+    assert P.hook_motifs(game) == []
+    assert "RECENT CLOSING IMAGES" not in P.adjudicator_user(game, PlayerAction(summary="x"), {})

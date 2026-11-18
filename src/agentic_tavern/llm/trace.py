@@ -12,7 +12,7 @@ class LLMCall(BaseModel):
     attempt: int = 1
     model: str = ""
     role: str = ""  # planner | writer
-    mode: str = ""  # json | prose
+    mode: str = ""  # json | schema (json_schema output) | prose
     messages: list[dict] = []
     raw_response: str = ""
     first_token_s: float | None = None

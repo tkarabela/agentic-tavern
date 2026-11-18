@@ -2,7 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx2 as httpx  # the HTTP client the openai SDK is built on
 import openai
@@ -256,3 +256,56 @@ def test_a_failed_fix_falls_back_to_the_checked_answer():
     trace: list[LLMCall] = []
     assert ask_checked(llm, trace) == Reply(text="a", count=0)
     assert trace[0].ok and trace[0].error.startswith("check (kept)")
+
+
+# --- [planner] response_format = "json_schema" ---
+
+
+def _formats_sent(response_format: str, require: tuple[str, ...]) -> tuple[dict, LLMCall]:
+    """What a structured() call sends as ``response_format`` under the given setting, and its trace record."""
+    from dataclasses import replace
+
+    llm, _ = client_answering(('{"text": "hi"}', "stop"))
+    llm.config = replace(llm.config, response_format=response_format)
+    create: Any = llm._client.chat.completions.create
+    sent: list[dict] = []
+
+    async def spy(**kw: object) -> object:
+        sent.append(kw["response_format"])  # type: ignore[arg-type]
+        return await create(**kw)
+
+    llm._client.chat.completions.create = spy  # type: ignore[attr-defined]
+    trace: list[LLMCall] = []
+    assert ask(llm, trace, require=require).text == "hi"
+    return sent[0], trace[0]
+
+
+def test_json_schema_output_is_opt_in_and_keeps_optional_fields_optional():
+    from agentic_tavern.game.llm_schemas import Adjudication, DirectorTurn
+    from agentic_tavern.llm.client import json_schema
+
+    sent, call = _formats_sent("json_object", ())
+    assert sent == {"type": "json_object"} and call.mode == "json"
+    sent, call = _formats_sent("json_schema", ("text",))
+    assert sent["type"] == "json_schema" and call.mode == "schema"
+    schema = sent["json_schema"]["schema"]
+    assert schema["additionalProperties"] is False and schema["required"] == ["text"]
+    assert schema["properties"]["text"]["minLength"] == 1  # "count" has a default: optional
+
+    # the engine's real outputs: required paths reach into nested models
+    sheet = json_schema(Adjudication, ("beat_sheet.closing_hook",))["$defs"]["BeatSheet"]
+    assert (
+        "closing_hook" in sheet["required"]
+        and sheet["properties"]["closing_hook"]["minLength"] == 1
+    )
+    assert json_schema(DirectorTurn, ("candidates",))["properties"]["candidates"]["minItems"] == 1
+
+
+def test_an_unknown_response_format_is_a_settings_error():
+    import pytest
+
+    from agentic_tavern.settings import SettingsError, _llm
+
+    with pytest.raises(SettingsError, match="response_format"):
+        _llm({"base_url": "http://x", "model": "m", "response_format": "xml"}, "planner")
+    assert _llm({"base_url": "http://x", "model": "m"}, "planner").response_format == "json_object"  # type: ignore[union-attr]

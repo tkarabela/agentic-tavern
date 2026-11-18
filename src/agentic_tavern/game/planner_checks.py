@@ -170,12 +170,38 @@ def adjudication_problems(
                     f"beat_sheet.moments[{i}] is {c.name} ({cid}), who is not present: list them in "
                     "scene_update.add_present_ids if they arrive in this beat, else drop the moment"
                 )
-            elif m.says and cid not in proposals and not is_adhoc(c):
-                problems.append(
-                    f"beat_sheet.moments[{i}] gives lines to {c.name} ({cid}), who made no proposal this beat: "
-                    "drop the lines (they may still react silently)"
-                )
-    return problems
+    return (
+        problems  # lines for an actor who made no proposal: ``fix_silent_lines``, without a retry
+    )
+
+
+def fix_silent_lines(
+    game: GameState, proposals: dict[str, ActorProposal], res: Adjudication
+) -> list[str]:
+    """Drop the lines a beat sheet gives an actor NPC who made no proposal this beat (they may still act silently;
+    a moment left with nothing in it goes). This was the check's most common retry: about two thirds of its flags on
+    2026-11-17's games, on 12 % of turns, and the retry only ever asked for exactly this."""
+    chars = characters(game)
+    dropped, kept = [], []
+    for m in res.beat_sheet.moments:
+        cid = resolve_one(game, m.who, allow_player=False)
+        c = chars.get(cid or "")
+        if (
+            c
+            and cid not in proposals
+            and not is_adhoc(c)
+            and (m.says or m.exact_words or m.key_phrase)
+        ):
+            m.says = m.exact_words = m.key_phrase = ""
+            dropped.append(c.name)
+        if m.says or m.does or m.exact_words or m.key_phrase:
+            kept.append(m)
+    res.beat_sheet.moments = kept
+    return (
+        [f"dropped lines of NPCs who made no proposal: {', '.join(dict.fromkeys(dropped))}"]
+        if dropped
+        else []
+    )
 
 
 def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None = None) -> list[str]:

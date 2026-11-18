@@ -114,6 +114,9 @@ class LLMConfig:
     context: int | None = (
         None  # the server's context size in tokens; None = ask the server (llm/context.py)
     )
+    # structured answers: "json_object" (any OpenAI-compatible server) or "json_schema" (decoding constrained to the
+    # stage's schema; llama.cpp, vLLM: always parseable and complete, no quality gain - E1, for local planners)
+    response_format: str = "json_object"
     # Per-stage overrides, e.g. {"interpreter": {"extra": {"reasoning": {"effort": "low"}}, "temperature": 0.2}}.
     # Keys are LLM stage names (interpreter, director, actor, adjudicator, continuity, ...); "extra" is deep-merged.
     roles: dict = field(default_factory=dict)
@@ -130,8 +133,10 @@ _LLM_KEYS = {
     "extra",
     "timeout",
     "context",
+    "response_format",
     "roles",
 }
+RESPONSE_FORMATS = ("json_object", "json_schema")
 
 
 def _normalize_url(url: str) -> str:
@@ -163,6 +168,15 @@ def _context(section: dict, name: str) -> int | None:
     return value
 
 
+def _response_format(section: dict, name: str) -> str:
+    value = section.get("response_format", "json_object")
+    if value not in RESPONSE_FORMATS:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: response_format must be one of {', '.join(RESPONSE_FORMATS)}, got {value!r}"
+        )
+    return value
+
+
 def _llm(section: dict, role: str) -> LLMConfig | None:
     """The endpoint a ``[planner]`` / ``[writer]`` section names; None without ``base_url`` and ``model``."""
     unknown = sorted(set(section) - _LLM_KEYS)
@@ -187,6 +201,7 @@ def _llm(section: dict, role: str) -> LLMConfig | None:
         extra=dict(section.get("extra") or {}),
         timeout=_timeout(section, role),
         context=_context(section, role),
+        response_format=_response_format(section, role),
         roles=dict(section.get("roles") or {}),
     )
 
@@ -234,6 +249,11 @@ class GameSettings:
     # a chapter's turn budget (0: none): the director sees it and is called when the arc falls behind it, and at
     # twice the budget the chapter goes to its finale (devel/docs/experiments/0.4.x-chapter-pacing.md)
     chapter_turns: int = 20
+    # prompt budgets in tokens (game/budget.py): over it, the oldest parts of a prompt's trimmable sections give way.
+    # 0: the model's context less the answer's max_tokens (and a retry's reserve), or none if the context is unknown;
+    # < 0: no budget. Planner: the actor, director and adjudicator prompts; writer: its history of earlier turns.
+    planner_prompt_tokens: int = 0
+    writer_prompt_tokens: int = 0
 
     def __post_init__(self) -> None:
         if self.chapter_turns < 0:

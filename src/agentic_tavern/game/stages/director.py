@@ -4,6 +4,7 @@ revises the arc when the player has gone their own way."""
 from typing import TYPE_CHECKING
 
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import (
     ArcState,
     BeatStatus,
@@ -204,11 +205,18 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             st.summary = f"skipped — beat still in progress: {beat}"
             st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
         else:
+            system = P.system(game, P.DIRECTOR_SYSTEM)
             direction = await ctx.planner.structured(
                 stage="director",
                 label="director turn",
-                system=P.system(game, P.DIRECTOR_SYSTEM),
-                user=P.director_user(game, action, reason, budget),
+                system=system,
+                user=P.director_user(
+                    game,
+                    action,
+                    reason,
+                    budget,
+                    planner_budget(ctx, "director", system, DirectorTurn),
+                ),
                 output=DirectorTurn,
                 trace=st.calls,
                 temperature=0.8,

@@ -21,6 +21,7 @@ from agentic_tavern.models import PLAYER_ID, CharacterRecord
 from agentic_tavern.prompts import player_profile_text
 from agentic_tavern.settings import GameSettings, NlpSettings
 
+from . import budget as B
 from . import knowledge as K
 from .enums import (
     OPEN_MILESTONES,
@@ -33,7 +34,7 @@ from .enums import (
     Purpose,
     ThreadStatus,
 )
-from .ids import cast, is_adhoc
+from .ids import cast, is_adhoc, profiled
 from .world import (
     arc_progress,
     behind_budget,
@@ -56,6 +57,15 @@ TRANSCRIPT_VERBATIM = 3
 LEGACY_TRANSCRIPT_TURNS = 10  # older saves have no turn summaries
 SCENE_SOFT_TURNS = 8  # after this many turns a scene should look for its exit
 FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
+# ceilings on the sections that grow with the game (``budget``): the newest items within a number of tokens
+HISTORY_CHAPTER_TOKENS = 1500  # earlier chapters' summaries; chapters beyond it are listed by title
+HISTORY_TITLES = 20  # titles listed for those chapters (the newest)
+HISTORY_SCENE_TOKENS = 1500  # this chapter's closed scenes
+CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
+INTRODUCED_TOKENS = 600  # people introduced in play listed for planner roles (present ones always)
+NPC_STATE_NEWCOMERS = (
+    12  # voiced newcomers in the director's NPC STATE NOW (the latest; present ones always)
+)
 GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
 
 
@@ -74,12 +84,33 @@ def characters(game: GameState) -> dict[str, CharacterRecord]:
 
 
 def introduced_people(game: GameState) -> str:
-    """People the story introduced (not on the card), for the planner roles. Not in the shared context: it grows."""
-    return "\n".join(
+    """People the story introduced (not on the card), for the planner roles. Not in the shared context: it grows, so
+    beyond ``INTRODUCED_TOKENS`` only those present and the most recently active are listed (in the order they came
+    into the story)."""
+    lines = [
         f"- id={c.id} | {c.name}"
         + (f" — {c.summary}" if c.summary else "")
         + (" (voiced by the adjudicator)" if is_adhoc(c) else " (an actor)")
         for c in game.extras
+    ]
+    if B.drop_oldest(lines, INTRODUCED_TOKENS) == 0:
+        return "\n".join(lines)
+    present = set(game.scene.present_character_ids)
+
+    def recency(i: int) -> tuple[bool, int, int]:
+        rt = game.npc_state.get(game.extras[i].id)
+        return game.extras[i].id in present, rt.last_spoke_turn if rt else -1, i
+
+    keep, total = set(), 0
+    for i in sorted(range(len(lines)), key=recency, reverse=True):
+        size = B.tokens(lines[i]) + 1
+        if game.extras[i].id in present or total + size <= INTRODUCED_TOKENS:
+            keep.add(i)
+            total += size
+    left = len(lines) - len(keep)
+    return "\n".join(
+        [lines[i] for i in sorted(keep)]
+        + [f"(…{left} others introduced earlier are not listed: refer to them by their full name)"]
     )
 
 
@@ -189,6 +220,16 @@ def transcript(
     With a ``viewer`` only entries that character perceived are shown, and summaries are left out (they may
     mention things the viewer did not witness; the viewer's known events cover the older part instead).
     """
+    return "\n".join(transcript_lines(game, viewer, verbatim)) or NO_TRANSCRIPT
+
+
+NO_TRANSCRIPT = "(nothing yet in this scene)"
+
+
+def transcript_lines(
+    game: GameState, viewer: str | None = None, verbatim: int = TRANSCRIPT_VERBATIM
+) -> list[str]:
+    """``transcript``'s lines."""
     entries = [
         e
         for e in game.transcript
@@ -206,14 +247,33 @@ def transcript(
                 lines.append(f"[turn {e.turn}, summary] {game.turn_summaries[e.turn]}")
         elif viewer is None and e.turn > game.turn - LEGACY_TRANSCRIPT_TURNS:
             lines.append(_entry_line(game, e))
-    return "\n".join(lines) or "(nothing yet in this scene)"
+    return lines
+
+
+def history_items(game: GameState) -> list[str]:
+    """The story before this scene, one line each: the earlier chapters' summaries, then this chapter's closed
+    scenes, each part within its ceiling (the newest kept; older chapters by title, older scenes counted)."""
+    chapters = [f"Chapter {c.number} ({c.title or 'untitled'}): {c.summary}" for c in game.chapters]
+    cut = B.drop_oldest(chapters, HISTORY_CHAPTER_TOKENS, keep=1)
+    titles = [f"{c.number} ({c.title or 'untitled'})" for c in game.chapters[:cut]]
+    first = game.chapter_first_scene
+    scenes = [f"Scene {i + 1}: {s}" for i, s in enumerate(game.scene_summaries) if i >= first]
+    skip = B.drop_oldest(scenes, HISTORY_SCENE_TOKENS, keep=1)
+    older = (
+        "Earlier chapters, by title: "
+        + ("…; " if len(titles) > HISTORY_TITLES else "")
+        + "; ".join(titles[-HISTORY_TITLES:])
+    )
+    return (
+        ([older] if titles else [])
+        + chapters[cut:]
+        + ([f"(…{skip} earlier scenes of this chapter are not listed)"] if skip else [])
+        + scenes[skip:]
+    )
 
 
 def scene_history(game: GameState) -> str:
-    chapters = [f"Chapter {c.number} ({c.title or 'untitled'}): {c.summary}" for c in game.chapters]
-    first = game.chapter_first_scene
-    scenes = [f"Scene {i + 1}: {s}" for i, s in enumerate(game.scene_summaries) if i >= first]
-    return "\n".join(chapters + scenes) or "(this is the first scene)"
+    return "\n".join(history_items(game)) or "(this is the first scene)"
 
 
 def memory_query(game: GameState, cid: str, action: PlayerAction) -> str:
@@ -234,37 +294,110 @@ def known_events(
 ) -> str:
     """The ledger events a character knows, capped so the actor prompt stays bounded in long games
     (``K.listed_events``; the limits come from ``tavern.toml [game]``)."""
+    section = known_events_section(game, cid, settings, recalled, nlp=nlp)
+    section.head = section.tail = ""
+    return section.render()
+
+
+# --- trimmable sections of the actor, director and adjudicator prompts (``budget.fit``) ---------------------------
+# Over a role's budget, the lowest priority gives way first, oldest items first, down to its ``keep``.
+ACTOR_KEEP_EVENTS = (
+    20  # recent known events an actor keeps (its seed events and reveals always stay)
+)
+ACTOR_KEEP_RECALLED = 10  # [nlp] memory: recalled older events kept
+KEEP_TRANSCRIPT = 4  # lines of the scene so far
+KEEP_HISTORY = 2  # lines of the story before this scene
+KEEP_WHO_KNOWS = 5  # private events
+
+
+def known_events_section(
+    game: GameState,
+    cid: str,
+    settings: GameSettings = DEFAULT_GAME,
+    recalled: Sequence[EventRecord] | None = None,
+    *,
+    nlp: NlpSettings = DEFAULT_NLP,
+) -> B.Section:
+    """EVENTS YOU KNOW ABOUT (``known_events``): over budget the oldest events give way first, 10 at a time, but
+    for the character's seed events and the reveals made to it."""
     listed, omitted = K.listed_events(game, cid, settings, nlp, recalled)
-    lines = [f"- [{e.id}] {e.description}" for e in listed]
-    if omitted:
-        lines.insert(
-            0,
-            f"(…{omitted} older events you witnessed are not listed; you remember them only vaguely)",
-        )
-    return "\n".join(lines) or "(nothing recorded)"
+    _, always, _ = K.known(game, cid)
+    return B.Section(
+        "EVENTS YOU KNOW ABOUT:\n",
+        [f"- [{e.id}] {e.description}" for e in listed],
+        "\n\n",
+        priority=1,
+        keep=ACTOR_KEEP_EVENTS,
+        chunk=10,
+        pinned=[e.id in always for e in listed],
+        left_out=omitted,
+        omitted=lambda n: (
+            f"(…{n} older events you witnessed are not listed; you remember them only vaguely)"
+        ),
+        empty="(nothing recorded)",
+    )
+
+
+def transcript_section(game: GameState, head: str, viewer: str | None = None) -> B.Section:
+    return B.Section(
+        head,
+        transcript_lines(game, viewer),
+        "\n\n",
+        priority=3,
+        keep=KEEP_TRANSCRIPT,
+        chunk=2,
+        omitted=lambda n: f"(…{n} earlier lines of this scene are left out)",
+        empty=NO_TRANSCRIPT,
+    )
+
+
+def history_section(game: GameState, head: str = "EARLIER:\n") -> B.Section:
+    return B.Section(
+        head,
+        history_items(game),
+        "\n\n",
+        priority=2,
+        keep=KEEP_HISTORY,
+        omitted=lambda n: f"(…{n} earlier lines of the story are left out)",
+        empty="(this is the first scene)",
+    )
+
+
+def who_knows_items(game: GameState) -> list[str]:
+    return [
+        f"- [{e.id}] {e.description} — known only by: "
+        + ", ".join(name_of(game, c) for c in K.knowers(e))
+        for e in K.private_events(game)
+    ]
+
+
+def who_knows_section(game: GameState) -> B.Section:
+    return B.Section(
+        "WHO KNOWS WHAT (recent private events):\n",
+        who_knows_items(game),
+        "\n\n",
+        priority=1,
+        keep=KEEP_WHO_KNOWS,
+        empty="(nothing private yet)",
+    )
 
 
 def who_knows(game: GameState) -> str:
     """The most recent private events and who knows them (for the omniscient roles, so they respect it)."""
-    return (
-        "\n".join(
-            f"- [{e.id}] {e.description} — known only by: "
-            + ", ".join(name_of(game, c) for c in K.knowers(e))
-            for e in K.private_events(game)
-        )
-        or "(nothing private yet)"
-    )
+    return "\n".join(who_knows_items(game)) or "(nothing private yet)"
 
 
 def thread_list(game: GameState) -> list[dict]:
+    """The threads, but of the resolved and dropped ones only the ``CLOSED_THREADS`` latest in the list."""
+    status = {t.id: game.thread_status.get(t.id, ThreadStatus.OPEN) for t in game.threads}
+    closed = [
+        t.id for t in game.threads if status[t.id] in (ThreadStatus.RESOLVED, ThreadStatus.DROPPED)
+    ]
+    hidden = set(closed[: max(0, len(closed) - CLOSED_THREADS)])
     return [
-        {
-            "id": t.id,
-            "title": t.title,
-            "stakes": t.stakes,
-            "status": game.thread_status.get(t.id, ThreadStatus.OPEN),
-        }
+        {"id": t.id, "title": t.title, "stakes": t.stakes, "status": status[t.id]}
         for t in game.threads
+        if t.id not in hidden
     ]
 
 
@@ -578,9 +711,10 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
 
 
 def director_user(
-    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0
+    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0, budget: int = 0
 ) -> str:
-    """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block."""
+    """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block.
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
     arc = game.arc
     milestones = [
         {
@@ -600,18 +734,26 @@ def director_user(
         for s in arc.surprises
     ]
     endings = [e.model_dump() for e in arc.possible_endings]
-    profiles = [  # chapter-static, so the people introduced in play join only once promoted to actors
+    in_play = {c.id for c in profiled(game)}
+    profiles = [  # chapter-static: newcomers join once promoted, and leave once long silent (``ids.profiled``)
         c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
         for c in cast(game)
-        if not is_adhoc(c)
+        if c.id in in_play
     ]
+    # the newcomers the adjudicator voices: the NPC_STATE_NEWCOMERS latest (and any present)
+    present = set(game.scene.present_character_ids)
+    voiced = {c.id for c in game.extras if is_adhoc(c)}
+    shown = set(
+        [c for c in voiced if c in present]
+        + [c.id for c in game.extras if c.id in voiced][-NPC_STATE_NEWCOMERS:]
+    )
     npc_now = {
         c.id: {
             "mood": game.npc_state[c.id].mood,
             "current_intent": game.npc_state[c.id].current_intent,
         }
         for c in cast(game)
-        if c.id in game.npc_state
+        if c.id in game.npc_state and (c.id in in_play or c.id in shown)
     }
     beat = (
         f"[{game.current_beat.kind}/{game.current_beat.pressure}] {game.current_beat.description}"
@@ -622,20 +764,30 @@ def director_user(
     if game.pending_ooc:
         finale += "\n\n" + AFTER_OOC_NOTE.format(what=game.pending_ooc)
     finale = ooc_wishes(game) + finale  # a wish made this turn is already the last one in the list
-    return (
-        # chapter-static
-        f"{_chapter_arc(game)}\n\nPOSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
-        f"REPLAN TRIGGERS:\n"
-        + "\n".join(f"- {r}" for r in arc.replan_triggers)
-        + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n"
-        # slowly changing
-        f"MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(thread_list(game))}\n\nEARLIER:\n{scene_history(game)}\n\n"
-        f"WHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
-        # volatile
-        f"NPC STATE NOW (private):\n{_json(npc_now)}\n\nCURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
-        f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns)}\n\n"
-        f"THIS SCENE SO FAR:\n{transcript(game)}\n\n"
-        f"PLAYER'S ACTION THIS TURN:\n{action.model_dump_json(indent=1)}\n\nWHY YOU ARE CALLED: {reason}{finale}"
+    return B.fit(
+        [
+            # chapter-static
+            B.Section(
+                f"{_chapter_arc(game)}\n\nPOSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
+                f"REPLAN TRIGGERS:\n"
+                + "\n".join(f"- {r}" for r in arc.replan_triggers)
+                + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n"
+                # slowly changing
+                f"MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
+            ),
+            history_section(game),
+            who_knows_section(game),
+            # volatile
+            B.Section(
+                f"NPC STATE NOW (private):\n{_json(npc_now)}\n\nCURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
+                f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns)}\n\n"
+            ),
+            transcript_section(game, "THIS SCENE SO FAR:\n"),
+            B.Section(
+                f"PLAYER'S ACTION THIS TURN:\n{action.model_dump_json(indent=1)}\n\nWHY YOU ARE CALLED: {reason}{finale}"
+            ),
+        ],
+        budget,
     )
 
 
@@ -783,7 +935,9 @@ def actor_user(
     *,
     settings: GameSettings = DEFAULT_GAME,
     nlp: NlpSettings = DEFAULT_NLP,
+    budget: int = 0,
 ) -> str:
+    """``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
     perceived = K.perceived_by(action, cid) or "(nothing you could make out)"
@@ -795,22 +949,31 @@ def actor_user(
     pressure = game.current_beat.pressure if game.current_beat else Pressure.MEDIUM
     if action.ooc_request == OOCRequest.END_CHAPTER:
         pressure = Pressure.LOW
-    return (
-        f"EVENTS YOU KNOW ABOUT:\n{known_events(game, cid, settings, recalled, nlp=nlp)}\n\n"  # append-only: grows at the end
-        f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\nWHAT YOU HAVE WITNESSED RECENTLY:\n{transcript(game, viewer=cid)}\n\n"
-        f"YOUR CURRENT STATE:\n{state}\n\n"
-        + (  # after the stable prefix: this list changes every beat
-            "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n"
-            + "\n".join(f"- [{e.id}] {e.description}" for e in recalled)
-            + "\n\n"
-            if recalled
-            else ""
-        )
-        + f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
-        + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
-        + (f"{ACTOR_NO_REPEAT}\n\n" if _demand_stands(game) else "")
-        + f"THE MOMENT: {MOMENT[pressure]}\n\n"
-        + "What do you do in this beat?"
+    return B.fit(
+        [
+            known_events_section(
+                game, cid, settings, recalled, nlp=nlp
+            ),  # append-only: grows at the end
+            B.Section(f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\n"),
+            transcript_section(game, "WHAT YOU HAVE WITNESSED RECENTLY:\n", viewer=cid),
+            B.Section(f"YOUR CURRENT STATE:\n{state}\n\n"),
+            B.Section(  # after the stable prefix: this list changes every beat
+                "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n",
+                [f"- [{e.id}] {e.description}" for e in recalled or ()],
+                "\n\n",
+                priority=2,
+                keep=ACTOR_KEEP_RECALLED,
+                vanish=True,
+            ),
+            B.Section(
+                f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
+                + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
+                + (f"{ACTOR_NO_REPEAT}\n\n" if _demand_stands(game) else "")
+                + f"THE MOMENT: {MOMENT[pressure]}\n\n"
+                + "What do you do in this beat?"
+            ),
+        ],
+        budget,
     )
 
 
@@ -897,10 +1060,12 @@ gets 'who' = a short label ("the archivist"). Never give a newcomer's or a passe
 member.
 - may_state: facts the player now perceives or learns that the prose may reveal outright. The writer works them \
 into what is seen, said and done, so give facts, not a summary of the beat.
-- closing_hook: one short concrete image the beat comes to rest on (under 20 words). Match the beat's pressure: for \
-low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer however they \
-like — or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, no option \
-menus, no questions to the player.
+- closing_hook: optional. One short concrete image the beat comes to rest on (under 20 words), only when the beat \
+has one worth holding; leave it empty when the beat simply ends where it is the player's turn. Match the beat's \
+pressure: for low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer \
+however they like — or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, \
+no option menus, no questions to the player, and never an image RECENT CLOSING IMAGES says the last beats kept \
+returning to.
 - Do not repeat a moment from earlier turns (e.g. the same background figure doing the same thing) unless it changes.
 - length: short for quick exchanges, medium normally, long only for big moments.
 - Use ids exactly as listed.
@@ -938,8 +1103,10 @@ def adjudicator_user(
     *,
     settings: GameSettings = DEFAULT_GAME,
     nlp: NlpSettings = DEFAULT_NLP,
+    budget: int = 0,
 ) -> str:
-    """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices."""
+    """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices.
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
     props = {
         cid: p.model_dump(
             include={
@@ -1031,23 +1198,136 @@ def adjudicator_user(
     threads = [{k: t[k] for k in ("id", "title", "status")} for t in thread_list(game)]
     memory = npc_memory(game, proposals)
     introduced = introduced_memory(game, recalled, settings=settings, nlp=nlp)
-    return (
-        f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
-        f"EARLIER:\n{scene_history(game)}\n\nWHO KNOWS WHAT (recent private events):\n{who_knows(game)}\n\n"
-        f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
-        f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\nTHIS SCENE SO FAR:\n{transcript(game)}\n\n"
-        f"PLAYER ({PLAYER_ID}) THIS TURN:\n{action.model_dump_json(indent=1, exclude={'materiality'})}\n\n"
-        f"NPC PROPOSALS:\n{_json(props) if props else '(no NPC acts this beat)'}"
-        + (
-            f"\n\nNPC MEMORY (what the proposing NPCs know that bears on their proposals):\n{memory}"
-            if memory
-            else ""
-        )
-        + (
-            f"\n\nWHAT INTRODUCED PEOPLE KNOW (the present people you voice; nothing else):\n{introduced}"
-            if introduced
-            else ""
-        )
+    return B.fit(
+        [
+            B.Section(
+                f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
+            ),
+            history_section(game),
+            who_knows_section(game),
+            B.Section(
+                f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
+                f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\n"
+                + (
+                    f"RECENT CLOSING IMAGES kept returning to: {', '.join(motifs)}. End this beat on something "
+                    "else, or on nothing.\n\n"
+                    if (motifs := hook_motifs(game))
+                    else ""
+                )
+            ),
+            transcript_section(game, "THIS SCENE SO FAR:\n"),
+            B.Section(
+                f"PLAYER ({PLAYER_ID}) THIS TURN:\n{action.model_dump_json(indent=1, exclude={'materiality'})}\n\n"
+                f"NPC PROPOSALS:\n{_json(props) if props else '(no NPC acts this beat)'}"
+                + (
+                    f"\n\nNPC MEMORY (what the proposing NPCs know that bears on their proposals):\n{memory}"
+                    if memory
+                    else ""
+                )
+                + (
+                    f"\n\nWHAT INTRODUCED PEOPLE KNOW (the present people you voice; nothing else):\n{introduced}"
+                    if introduced
+                    else ""
+                )
+            ),
+        ],
+        budget,
+    )
+
+
+# the motif counter (roadmap §4.3): a word in HOOK_REPEATS of the last HOOK_WINDOW closing hooks is a returning image
+HOOK_WINDOW = 5
+HOOK_REPEATS = 3
+_HOOK_WORD = re.compile(r"[a-z]{4,}")
+_HOOK_STOP = frozenset(
+    [
+        "that",
+        "this",
+        "these",
+        "those",
+        "your",
+        "yours",
+        "their",
+        "them",
+        "they",
+        "there",
+        "here",
+        "what",
+        "which",
+        "when",
+        "where",
+        "while",
+        "still",
+        "just",
+        "only",
+        "even",
+        "also",
+        "again",
+        "back",
+        "down",
+        "from",
+        "into",
+        "onto",
+        "over",
+        "under",
+        "than",
+        "then",
+        "with",
+        "without",
+        "about",
+        "across",
+        "through",
+        "toward",
+        "towards",
+        "against",
+        "between",
+        "around",
+        "behind",
+        "beside",
+        "until",
+        "like",
+        "once",
+        "more",
+        "most",
+        "much",
+        "very",
+        "same",
+        "other",
+        "another",
+        "before",
+        "after",
+        "each",
+        "every",
+        "some",
+        "have",
+        "been",
+        "being",
+        "does",
+        "done",
+    ]
+)
+
+
+def hook_motifs(game: GameState) -> list[str]:
+    """The words the last ``HOOK_WINDOW`` beat sheets' closing hooks kept returning to (names aside), most first.
+    On 2026-11-17's 40-turn games: a pencil in 12 turns' windows, endings on someone who "waits" in most games."""
+    hooks = [
+        e.step.data.get("beat_sheet", {}).get("closing_hook", "")
+        for e in game.transcript
+        if e.kind == EntryKind.STEP
+        and e.step is not None
+        and e.step.name == "adjudicator"
+        and e.step.status == "done"
+    ][-HOOK_WINDOW:]
+    names = {p.lower() for c in [*cast(game)] for p in re.findall(r"[A-Za-z]+", c.name)} | {
+        p.lower() for p in re.findall(r"[A-Za-z]+", game.player.name)
+    }
+    counts: dict[str, int] = {}
+    for hook in hooks:
+        for w in set(_HOOK_WORD.findall((hook or "").lower())) - _HOOK_STOP - names:
+            counts[w] = counts.get(w, 0) + 1
+    return sorted(
+        (w for w, n in counts.items() if n >= HOOK_REPEATS), key=lambda w: (-counts[w], w)
     )
 
 
@@ -1134,9 +1414,11 @@ def continuity_user(
     suspects: Sequence[str] = (),
     missing: Sequence[str] = (),
 ) -> str:
-    secrets = {
-        c.name: c.secrets for c in cast(game) if c.secrets
-    }  # all of them: static (newcomers have none until promoted), cache-friendly
+    secrets = {  # the card's, and the promoted newcomers' in play: static per chapter, cache-friendly
+        c.name: c.secrets
+        for c in {x.id: x for x in [*game.base.characters, *profiled(game)]}.values()
+        if c.secrets
+    }
     flagged = ""
     if suspects:
         flagged = (

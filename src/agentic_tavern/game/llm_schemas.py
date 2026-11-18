@@ -372,7 +372,7 @@ class BeatSheet(BaseModel):
         [],
     )
     closing_hook: str = _f(
-        "The final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'). Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap."
+        "Optional: the final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'), or empty when the beat simply ends where it is the player's turn. Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap."
     )
     length: ProseLength = _f("short = 1 paragraph, medium = 2-3, long = 4-5", ProseLength.MEDIUM)
 

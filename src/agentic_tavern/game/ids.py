@@ -32,6 +32,31 @@ def is_adhoc(c: CharacterRecord) -> bool:
     return c.role == CastRole.MENTIONED
 
 
+# a promoted newcomer who has not acted since this many turns before the chapter began leaves the profiles
+PROFILE_ACTIVE_TURNS = 20
+
+
+def profiled(game: GameState) -> list[CharacterRecord]:
+    """The characters whose full profiles the director and the writer are shown: the card's (but name-only ones),
+    and the people promoted to actors who are present or acted since ``PROFILE_ACTIVE_TURNS`` before the chapter
+    began. The set is fixed for a chapter but for someone who acts or enters again, so the prompts stay cacheable
+    while a long game's list of promoted people stops growing."""
+    since = game.chapter_start_turn - PROFILE_ACTIVE_TURNS
+    present = set(game.scene.present_character_ids)
+    return [
+        *(c for c in game.base.characters if not is_adhoc(c)),
+        *(
+            c
+            for c in game.extras
+            if not is_adhoc(c)
+            and (
+                c.id in present
+                or ((rt := game.npc_state.get(c.id)) is not None and rt.last_spoke_turn >= since)
+            )
+        ),
+    ]
+
+
 def _player(game: GameState, key: str) -> bool:
     return key in (PLAYER_ID, game.player.name.lower(), "user", "{{user}}")
 

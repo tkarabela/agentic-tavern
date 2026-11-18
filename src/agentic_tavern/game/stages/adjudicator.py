@@ -4,9 +4,15 @@ writer narrates."""
 from typing import TYPE_CHECKING
 
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import StepKind
 from agentic_tavern.game.llm_schemas import Adjudication
-from agentic_tavern.game.planner_checks import adjudication_problems, fix_finale, fix_witnesses
+from agentic_tavern.game.planner_checks import (
+    adjudication_problems,
+    fix_finale,
+    fix_silent_lines,
+    fix_witnesses,
+)
 from agentic_tavern.game.transcript import step
 
 from .actors import recall
@@ -25,10 +31,11 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         (await recall(game, ctx, voiced, turn.action))[0] if ctx.nlp.memory and voiced else None
     )
     async with step(game, StepKind.ADJUDICATOR) as st:
+        system = P.system(game, P.ADJUDICATOR_SYSTEM)
         res = await ctx.planner.structured(
             stage="adjudicator",
             label="adjudicate beat",
-            system=P.system(game, P.ADJUDICATOR_SYSTEM),
+            system=system,
             user=P.adjudicator_user(
                 game,
                 turn.action,
@@ -37,14 +44,18 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 recalled,
                 settings=ctx.game,
                 nlp=ctx.nlp,
+                budget=planner_budget(ctx, "adjudicator", system, Adjudication),
             ),
             output=Adjudication,
             trace=st.calls,
             temperature=0.6,
-            require=("beat_sheet.closing_hook",),
             check=lambda r: adjudication_problems(game, turn.proposals, r, turn.action),
         )
-        fixed = fix_witnesses(game, res) + fix_finale(game, res, turn.action)
+        fixed = (
+            fix_silent_lines(game, turn.proposals, res)
+            + fix_witnesses(game, res)
+            + fix_finale(game, res, turn.action)
+        )
         st.summary = (
             f"beat {res.beat_status} · {len(res.accepted_events)} events, {len(res.rejected)} rejected"
             + (" · scene closed" if res.scene_closed else "")

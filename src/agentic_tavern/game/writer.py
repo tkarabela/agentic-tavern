@@ -10,14 +10,16 @@ sound, the public scene, the story so far and the beat sheet. It cannot leak wha
 """
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agentic_tavern.cards import render_macros
 from agentic_tavern.models import PLAYER_ID
 
+from . import budget as B
 from . import prompts as P
 from .enums import STORY_KINDS, EntryKind, ProseLength, Purpose
-from .ids import cast, is_adhoc, resolve_one
+from .ids import is_adhoc, profiled, resolve_one
 
 if TYPE_CHECKING:
     from .llm_schemas import BeatSheet
@@ -84,14 +86,13 @@ def _label(game: GameState, raw: str) -> str:
 
 
 def writer_system(game: GameState) -> str:
-    """Static for the whole game, so it is always a cache hit."""
+    """Static for a chapter (so almost always a cache hit): the people introduced in play join once promoted to
+    actors, and leave at a chapter's start once long silent (``ids.profiled``); each change misses the cache once."""
     player = game.player
     a = game.base.analysis
     style = "\n".join(f"- {s}" for s in (a.style_directives if a else []))
-    # people introduced in play join once promoted to actors (rarely: the cache misses once each time)
     sheets = (
-        "\n\n".join(_character_sheet(game, c.id) for c in cast(game) if not is_adhoc(c))
-        or "(no other characters)"
+        "\n\n".join(_character_sheet(game, c.id) for c in profiled(game)) or "(no other characters)"
     )
     world = ""
     if a:
@@ -101,11 +102,12 @@ def writer_system(game: GameState) -> str:
     if len(sample) > FIRST_MES_SAMPLE_CHARS:
         sample = sample[:FIRST_MES_SAMPLE_CHARS].rsplit(" ", 1)[0] + " …"
     looks = f", {player.appearance}" if player.appearance else ""
+    voice = narration_voice(game)
     return f"""You are the narrator of an interactive story written together with {player.name}, the player. \
 You write what {player.name} sees and hears, and what the other characters do and say.
 
 How to write:
-- Second person, present tense: "you" is {player.name}. Outside dialogue, never call {player.name} by name.
+- {voice.rule(player.name)}
 - Put every spoken word in "double quotes". Use *italics* for thoughts, emphasis and sounds.
 - Concrete, sensory, in-the-moment. Let the characters' own voices carry the scene.
 - Never write {player.name}'s words, actions, decisions, thoughts or feelings beyond what they wrote themselves. \
@@ -123,8 +125,65 @@ Stop when it is {player.name}'s turn.
 {sheets}
 
 # Flavour sample (the story's original opening — match its feel, not its content; whatever person and tense it \
-uses, you write in the second person, present tense)
+uses, you write in {voice.label})
 {sample}""".replace("\n\n\n", "\n\n")
+
+
+_PERSON = re.compile(r"\b(first|second|third)[- ]person\b", re.IGNORECASE)
+_TENSE = re.compile(r"\b(past|present)[- ]tense\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class NarrationVoice:
+    """The prose's point of view and tense: second person, present tense unless the card's style directives ask for
+    another (0.4.0-default-cards recommendation 1: Leo Marrin's first-person, past-tense narration was ignored)."""
+
+    person: str = "second"
+    tense: str = "present"
+
+    @property
+    def label(self) -> str:
+        return f"the {self.person} person, {self.tense} tense"
+
+    @property
+    def second_person(self) -> bool:
+        return self.person == "second"
+
+    def rule(self, player: str) -> str:
+        if self.second_person:
+            return f'Second person, {self.tense} tense: "you" is {player}. Outside dialogue, never call {player} by name.'
+        who = (
+            "the narrating character the style directives name (never "
+            f"{player}); a scene the narrator is not in is told in the third person"
+            if self.person == "first"
+            else "an outside narrator"
+        )
+        return (
+            f"{self.person.capitalize()} person, {self.tense} tense, as the card's style directives below ask: the "
+            f"narrator is {who}. {player} appears by name or pronoun, as the narrator sees them; the narrator note calls "
+            f'{player} "you".'
+        )
+
+
+_NEGATED = re.compile(r"\b(?:never|not|no|avoid|don't|without)\b[^.;]*$", re.IGNORECASE)
+
+
+def _asked(pattern: re.Pattern[str], directives: list[str]) -> str | None:
+    """The first value ``pattern`` finds in a directive that asks for it ("never in the first person" does not)."""
+    for d in directives:
+        for m in pattern.finditer(d):
+            if not _NEGATED.search(d[: m.start()]):
+                return m.group(1).lower()
+    return None
+
+
+def narration_voice(game: GameState) -> NarrationVoice:
+    """The card's point of view and tense, from the first style directive that asks for one (each on its own)."""
+    a = game.base.analysis
+    directives = list(a.style_directives) if a else []
+    return NarrationVoice(
+        _asked(_PERSON, directives) or "second", _asked(_TENSE, directives) or "present"
+    )
 
 
 OOC_PATTERN = re.compile(
@@ -142,8 +201,9 @@ def window_start(before_turn: int) -> int:
     return max(0, (before_turn - WRITER_HISTORY_MIN) // WRITER_HISTORY_CHUNK * WRITER_HISTORY_CHUNK)
 
 
-def _story_so_far(game: GameState, start: int) -> str:
-    """Summaries up to the window's start: only changes when the window moves or a scene closes."""
+def _story_so_far(game: GameState, start: int, cut: int = 0) -> str:
+    """Summaries up to the window's start: only changes when the window moves or a scene closes. ``cut``: the
+    oldest lines of the story before this scene left out to meet a budget."""
     if start <= 0 and not game.scene_summaries and not game.chapters:
         return ""
     turns = [
@@ -151,7 +211,9 @@ def _story_so_far(game: GameState, start: int) -> str:
         for t, s in sorted(game.turn_summaries.items())
         if start - STORY_SO_FAR_TURNS <= t < start
     ]
-    parts = ["# The story so far", P.scene_history(game)]
+    history = P.history_section(game, head="")
+    history.priority, history.keep, history.dropped = 1, 0, cut
+    parts = ["# The story so far", history.render().removesuffix("\n\n")]
     if turns:
         parts.append("Most recently:\n" + "\n".join(turns))
     return "\n".join(parts)
@@ -215,11 +277,13 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
             "Facts this beat may reveal — through what is seen, said and done, never as a summary: "
             + "; ".join(sheet.may_state)
         )
-    if sheet.closing_hook:
-        lines.append(
-            f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"
-        )
-    lines.append(f"Length: {LENGTH_HINT[sheet.length]}.")
+    # the length and where to stop in one instruction (roadmap §4.3); a beat sheet may leave the hook out
+    stop = (
+        f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"
+        if sheet.closing_hook
+        else f"Stop where it is {game.player.name}'s turn: add no closing image of your own."
+    )
+    lines.append(f"Length: {LENGTH_HINT[sheet.length]}, then stop. {stop}")
     if correction:
         lines.append(f"Important: {correction}")
     return "[Narrator note — follow it, never mention it]\n" + "\n".join(lines)
@@ -272,10 +336,35 @@ def writer_messages(
     sheet: BeatSheet,
     correction: str = "",
     purpose: Purpose = Purpose.TURN,
+    budget: int = 0,
+) -> list[dict]:
+    """``budget``: the prompt's token budget (``[game] writer_prompt_tokens``; 0: none). Over it, the story before
+    this scene gives way, oldest lines first, down to ``P.KEEP_HISTORY`` lines; the verbatim turns always stay."""
+    messages = _messages(game, player_text, sheet, correction, purpose)
+    if budget > 0:
+        lines = len(P.history_items(game))
+        cut = 0
+        while _tokens(messages) > budget and cut < lines - P.KEEP_HISTORY:
+            cut += 1
+            messages = _messages(game, player_text, sheet, correction, purpose, cut)
+    return messages
+
+
+def _tokens(messages: list[dict]) -> int:
+    return sum(B.tokens(m["content"]) for m in messages)
+
+
+def _messages(
+    game: GameState,
+    player_text: str,
+    sheet: BeatSheet,
+    correction: str,
+    purpose: Purpose,
+    cut: int = 0,
 ) -> list[dict]:
     before = game.turn if purpose == Purpose.TURN else game.turn + 1
     start = window_start(before)
-    story = _story_so_far(game, start)
+    story = _story_so_far(game, start, cut)
     system = writer_system(game) + (f"\n\n{story}" if story else "")
     messages = _history(game, start, before)
     if messages and messages[0]["role"] == "assistant":  # strict chat templates want user first

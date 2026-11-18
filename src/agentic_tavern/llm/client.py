@@ -85,6 +85,46 @@ def _type_hint(annotation: object, indent: int) -> str:
     return scalars.get(annotation, '"string"')
 
 
+def json_schema(model: type[BaseModel], require: tuple[str, ...] = ()) -> dict:
+    """``model`` as a JSON schema for ``response_format: json_schema`` (``[planner] response_format``): no extra
+    properties, and the ``require`` paths non-empty (``minItems`` / ``minLength`` 1, and required in their object).
+    Other fields with a default stay optional: E1 found a schema forcing every field filled made the director's
+    answers slightly worse (devel/docs/experiments/0.4.x-e1-schema-checks-budget.md)."""
+    schema = model.model_json_schema()
+    defs = schema.get("$defs", {})
+
+    def resolve(node: dict) -> dict:
+        while "$ref" in node:
+            node = defs[node["$ref"].split("/")[-1]]
+        return node
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            node.pop("title", None)
+            if node.get("type") == "object" and "properties" in node:
+                node["additionalProperties"] = False
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(schema)
+    for path in require:
+        node = schema
+        parts = path.split(".")
+        for part in parts[:-1]:
+            node = resolve(node["properties"][part])
+        node["required"] = list(dict.fromkeys([*node.get("required", []), parts[-1]]))
+        leaf = node["properties"][parts[-1]]
+        target = resolve(leaf) if "$ref" in leaf else leaf
+        if target.get("type") == "array":
+            target["minItems"] = 1
+        elif target.get("type") == "string":
+            target["minLength"] = 1
+    return schema
+
+
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 
 
@@ -397,6 +437,15 @@ class LLMClient:
             {"role": "user", "content": JSON_NUDGE},
         ]
         params = self.params(stage, temperature, MAX_TOKENS)
+        schema = self.config.response_format == "json_schema"
+        response_format = (
+            {
+                "type": "json_schema",
+                "json_schema": {"name": stage, "schema": json_schema(output, require)},
+            }
+            if schema
+            else {"type": "json_object"}
+        )
         last_error = ""
         fallback: tuple[T, LLMCall] | None = (
             None  # a valid answer that failed ``check``, in case the fix fails
@@ -408,7 +457,7 @@ class LLMClient:
                 attempt=attempt,
                 model=self.config.model,
                 role=self.config.role,
-                mode="json",
+                mode="schema" if schema else "json",
                 messages=list(messages),
                 params=params,
             )
@@ -419,7 +468,7 @@ class LLMClient:
                     call,
                     model=self.config.model,
                     messages=messages,
-                    response_format={"type": "json_object"},
+                    response_format=response_format,
                     **params,
                 )
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong

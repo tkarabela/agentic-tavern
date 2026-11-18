@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern import nlp
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.knowledge import recall_candidates
 from agentic_tavern.game.llm_schemas import ActorProposal
 from agentic_tavern.game.planner_checks import actor_problems
@@ -56,11 +57,20 @@ async def _act(
     memory: dict | None,
 ) -> None:
     async with step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
+        system = P.actor_system(game, cid)
         proposal = await ctx.planner.structured(
             stage="actor",
             label=f"actor: {P.name_of(game, cid)}",
-            system=P.actor_system(game, cid),
-            user=P.actor_user(game, cid, turn.action, recalled, settings=ctx.game, nlp=ctx.nlp),
+            system=system,
+            user=P.actor_user(
+                game,
+                cid,
+                turn.action,
+                recalled,
+                settings=ctx.game,
+                nlp=ctx.nlp,
+                budget=planner_budget(ctx, "actor", system, ActorProposal),
+            ),
             output=ActorProposal,
             trace=st.calls,
             temperature=0.8,
