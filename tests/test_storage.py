@@ -163,9 +163,14 @@ def test_old_snapshots_are_pruned_except_scene_starts(game, tmp_path):
         _step(game, "commit", f"turn {turn}")
         store.save(game)
         store.snapshot(game, undo_turns=2)
-    names = sorted(p.name for p in d.glob("turn-*.json"))
+    names = sorted(p.name for p in d.glob("turn-*.json*"))
     # turn 1: the game's start (scene_start_turn 0); turn 4: the new scene; 7 and 8: the latest two
-    assert names == ["turn-1.keep.json", "turn-4.keep.json", "turn-7.json", "turn-8.json"]
+    assert names == [
+        "turn-1.keep.json.gz",
+        "turn-4.keep.json.gz",
+        "turn-7.json.gz",
+        "turn-8.json.gz",
+    ]
     assert len(list((d / "traces").glob("*.jsonl"))) == 8  # every turn's calls stay
 
     game.turn = 8
@@ -181,7 +186,7 @@ def test_old_snapshots_are_pruned_except_scene_starts(game, tmp_path):
     forked = store.fork(game, 3)  # the state before turn 4 is kept
     assert forked.turn == 3
     fd = tmp_path / forked.game_id
-    assert sorted(p.name for p in fd.glob("turn-*.json")) == ["turn-1.keep.json"]
+    assert sorted(p.name for p in fd.glob("turn-*.json*")) == ["turn-1.keep.json.gz"]
     entry = next(e for e in forked.transcript if e.step and e.turn == 2)
     assert _contents(store, forked.game_id, entry) == ["turn 2"]  # the traces came along
 
@@ -205,3 +210,23 @@ def test_saves_with_calls_inside_their_steps_still_load_and_move_them_out(game, 
     again = store.load(game.game_id)
     assert again.transcript[step.id].step.calls == []  # pyrefly: ignore[missing-attribute] - a step entry
     assert _contents(store, game.game_id, again.transcript[step.id]) == ["old"]
+
+
+def test_snapshots_are_compressed_and_old_plain_ones_still_load(game, tmp_path):
+    store = GameStore(tmp_path)
+    d = tmp_path / game.game_id
+    game.turn, game.scene_start_turn = 2, 0
+    store.save(game)
+    store.snapshot(game)  # the state before turn 3
+    gz = d / "turn-3.json.gz"
+    assert gz.exists() and gz.read_bytes()[:2] == b"\x1f\x8b"
+    assert (snap := store.load_snapshot(game, 3)) is not None and snap.turn == 2
+    # a save from before 0.4.2: a plain snapshot is read, and a new one of the same turn replaces it
+    gz.unlink()
+    (d / "turn-3.json").write_text(game.model_dump_json(), encoding="utf-8")
+    assert (snap := store.load_snapshot(game, 3)) is not None and snap.turn == 2
+    store.snapshot(game)
+    assert sorted(p.name for p in d.glob("turn-3*")) == ["turn-3.json.gz"]
+    game.turn = 3
+    popped = store.pop_snapshot(game)
+    assert popped is not None and popped.turn == 2 and not list(d.glob("turn-3*"))
