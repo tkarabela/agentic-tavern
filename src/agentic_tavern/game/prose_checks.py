@@ -188,7 +188,7 @@ def voice_issues(
     if (
         copied
         and len(copied.split()) >= HOOK_SHARE * len(_words(hook))
-        and not _PAST.search(copied)
+        and not _PAST.search(_sentence_of(text, copied))
     ):
         problems.append(
             f"{HOOK_COPIED}: the passage ends on the narrator note's closing line as it stands, out of the past "
@@ -210,6 +210,21 @@ def voice_issues(
                 )
                 break
     return problems
+
+
+_SENTENCE_END = re.compile(r"[.!?…\n]")
+
+
+def _sentence_of(text: str, run: str) -> str:
+    """The sentence of ``text`` that holds ``run`` (lower-case words, as ``repeated_phrases`` gives them), else the
+    run itself. The verb that puts a copied hook in the past tense often comes before the copied words: "I took a
+    slow sip of the coffee, waiting…" (0.4.x-phase0-final-run.md, Leo g31c: four needless rewrites)."""
+    found = re.search(r"[^a-z']+".join(map(re.escape, run.split())), text.lower())
+    if not found:
+        return run
+    ends = [m.end() for m in _SENTENCE_END.finditer(text, 0, found.start())]
+    after = _SENTENCE_END.search(text, found.end())
+    return text[ends[-1] if ends else 0 : after.end() if after else len(text)]
 
 
 def echoes_player(text: str, player_text: str) -> list[str]:

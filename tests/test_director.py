@@ -254,8 +254,19 @@ def test_director_checks_milestone_ids_when_behind(game):
     off_arc = DirectorTurn(candidates=[BeatCandidate(description="a stroll")])
     assert director_problems(game, off_arc) == []  # no budget
     assert any("behind its chapter budget" in p for p in director_problems(game, off_arc, 20))
-    on_arc = DirectorTurn(candidates=[BeatCandidate(description="the deal", milestone_id="m1")])
+    on_arc = DirectorTurn(
+        candidates=[BeatCandidate(description="the deal: step one", milestone_id="m1")]
+    )
     assert director_problems(game, on_arc, 20) == []
+    # a tag the beat does nothing for (0.4.x-phase0-final-run.md, Leo g31c t12)
+    tagged = DirectorTurn(
+        candidates=[BeatCandidate(description="she goes home", milestone_id="m1")]
+    )
+    assert any("nothing in it moves" in p for p in director_problems(game, tagged, 20))
+    slow = PlayerAction(
+        summary="x", ooc_note="slow down, let the scene breathe", ooc_request="steer"
+    )
+    assert director_problems(game, off_arc, 20, slow) == []  # the player asked to slow down
     dropping = DirectorTurn(
         candidates=[BeatCandidate(description="a stroll")],
         milestone_updates=[MilestoneUpdate(milestone_id="m3", status="abandoned")],
@@ -606,8 +617,8 @@ def test_a_restaged_climax_is_a_decision_between_acts(game):
     walking = PlayerAction(summary="Tobias walks into suite 512", physical_actions=["goes in"])
     stage.finale_climax = "Will Tobias go into suite 512 or turn back to the boat?"
     stage.finale_answers = ["go into suite 512", "turn back to the boat"]
-    assert "already doing" in director_problems(game, stage, action=walking)[0]
-    assert director_problems(game, stage, action=PlayerAction(summary="knocks twice")) == []
+    # the word check for an answer already being given was dropped (it never fired in the fifth finale run)
+    assert director_problems(game, stage, action=walking) == []
     stage.finale_climax = ""  # left as it stands: nothing to check
     assert director_problems(game, stage, action=walking) == []
 

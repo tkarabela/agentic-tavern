@@ -176,9 +176,14 @@ def test_the_adjudicator_moves_the_clock_when_it_is_due(game):
     waits = PlayerAction(summary="Kael waits for dawn", lets_time_pass=True)
     assert any(clock in p for p in PC.adjudication_problems(game, {}, same, waits))
     game.current_beat, game.beat_turn = BeatCandidate(description="x", skips_time=True), game.turn
-    assert any(clock in p for p in PC.adjudication_problems(game, {}, same, stay))
+    skip = PlayerAction(summary="x", ooc_note="skip to morning", ooc_request="skip_time")
+    assert any(clock in p for p in PC.adjudication_problems(game, {}, same, skip))
+    leaves = PlayerAction(summary="Kael takes a cab home", leaves_scene=True)
+    assert not any(clock in p for p in PC.adjudication_problems(game, {}, same, leaves))  # (a)
     game.current_beat = None
-    game.turn = P.CLOCK_TURNS  # the time has stood long enough
+    game.turn = P.CLOCK_TURNS  # the time has stood this many turns, but in one scene: (b)
+    assert not any("THE CLOCK" in p for p in PC.adjudication_problems(game, {}, same, stay))
+    game.scene_start_turn = 2  # a new scene under the same time
     assert any("THE CLOCK" in p for p in PC.adjudication_problems(game, {}, same, stay))
     later = Adjudication(scene_update=SceneUpdate(time="Near midnight"))
     assert not any(clock in p for p in PC.adjudication_problems(game, {}, later, stay))
@@ -279,3 +284,64 @@ def test_voice_slips_in_a_first_person_past_tense_story():
     ]
     # a present-tense card may end on its hook as it stands
     assert C.voice_issues("Bessie sets the tray down.", "Bessie sets the tray down.") == []
+
+
+# --- the retest's follow-ups (a)-(e) (0.4.x-phase0-final-run.md, "Proposed next") -----------------------------------
+
+
+def test_a_leave_moves_the_time_but_not_the_day_or_its_part(game):  # (a)
+    game.scene.time = "Monday night, later"
+    cab = PlayerAction(summary="Evelyn takes a cab home", leaves_scene=True)
+
+    def flagged(new: str, action: PlayerAction = cab) -> bool:
+        res = Adjudication(scene_update=SceneUpdate(time=new))
+        return any(
+            "the player only left" in p for p in PC.adjudication_problems(game, {}, res, action)
+        )
+
+    assert flagged("Tuesday morning, as you wake")  # Leo g31c t13
+    assert flagged("The next morning")
+    assert not flagged("Monday night, near midnight")
+    assert not flagged(
+        "Tuesday morning", PlayerAction(summary="x", leaves_scene=True, lets_time_pass=True)
+    )
+    game.scene.time = "9:40 p.m."
+    assert not flagged("10:15 p.m.") and flagged("8:00 a.m.")
+    stay = PlayerAction(summary="Evelyn talks")
+    assert not flagged("Tuesday morning", stay)  # the clock's own business, not a leave
+
+
+def test_the_clock_waits_in_the_finale_climax(game):  # (b)
+    game.scene.time = "Dawn"
+    game.turn, game.scene_start_turn = P.CLOCK_TURNS + 2, 2
+    assert P.clock_due(game)
+    game.arc.milestones = [
+        Milestone(id="m1", title="The debt"),
+        Milestone(id="m2", title="The judgment"),
+    ]
+    game.arc_state = "finale"
+    assert not P.clock_due(game)
+
+
+def test_the_editor_and_writer_tell_a_scene_without_the_narrator_in_the_third_person(game):  # (d)
+    from agentic_tavern.game.narration import _voice_rule
+
+    game.base.analysis = CardAnalysis(style_directives=[FIRST_PERSON])
+    game.scene.present_character_ids = ["lucy"]
+    assert "told by Lucy" in _voice_rule(game)
+    game.scene.present_character_ids = []
+    rule = _voice_rule(game)
+    assert rule.startswith("tell this scene in the third person") and "not Lucy" in rule
+    sheet = BeatSheet(outcome="x", closing_hook="y")
+    note = P.continuity_user(game, "prose", sheet, "", [], "", voice=rule)
+    assert "that is the story's voice, not a slip" in note
+
+
+def test_a_closing_line_retold_in_the_past_tense_is_not_flagged():  # (e)
+    hook = "a slow sip of the coffee, waiting for the name to sink in"
+    told = "He sat back. I took a slow sip of the coffee, waiting for the name to sink in."
+    pasted = "He sat back. A slow sip of the coffee, waiting for the name to sink in."
+    assert C.voice_issues(told, hook, past_tense=True) == []  # Leo g31c t16
+    assert [p.split(":")[0] for p in C.voice_issues(pasted, hook, past_tense=True)] == [
+        C.HOOK_COPIED
+    ]

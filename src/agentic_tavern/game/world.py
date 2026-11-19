@@ -173,8 +173,18 @@ def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
 def reset_finale(game: GameState) -> None:
     """The finale's clocks, for a finale that begins and for an arc that leaves it."""
     game.finale_ending, game.finale_staged = "", False
-    game.climax_restaged_turn = game.climax_resolved_turn = 0
+    game.climax_restaged_turn = game.climax_resolved_turn = game.climax_put_turn = 0
     game.climax_answers, game.climax_location = [], ""
+    game.finale_reads = {}
+    top = climax(game)
+    if (
+        game.arc_state == ArcState.FINALE
+        and top
+        and game.milestone_status.get(top.id) in DONE_MILESTONES
+    ):
+        # marked before the finale (planner_checks.fix_early_climax keeps that from happening since; older saves):
+        # the finale stages it (0.4.x chapter-pacing-live, regression check: 2 of 6 finales began settled)
+        game.milestone_status[top.id] = MilestoneStatus.ACTIVE
 
 
 def time_is_players(action: PlayerAction | None) -> bool:
@@ -182,6 +192,26 @@ def time_is_players(action: PlayerAction | None) -> bool:
     this is how a deadline set in the fiction arrives (devel/docs/experiments/0.4.x-chapter-pacing-live.md: a dawn
     hours away never came in 15 turns, though the player twice chose to wait for it)."""
     return player_moves_on(action) or (action is not None and action.lets_time_pass)
+
+
+# an out-of-character wish to slow the story down (there is no OOCRequest for it: the interpreter files it as a steer)
+_SLOW_DOWN = re.compile(
+    r"\bslow(?:ly|er)?\b|\btake (?:it|our|my|their|your|her|his) time\b|\bno rush\b|\bdon'?t rush\b"
+    r"|\bnot so fast\b|\blet (?:it|this|the scene|the moment) breathe\b|\blinger\b|\bstay (?:here|a while|in th)"
+    r"|\bdon'?t (?:end|wrap|move on|push|hurry)\b|\bnot (?:yet|leaving|ready to (?:leave|go|move on))\b",
+    re.IGNORECASE,
+)
+
+
+def slows_down(action: PlayerAction | None) -> bool:
+    """The player asked out of character to slow down or stay in the moment this turn: the chapter's turn budget
+    does not push the beat (0.4.x-phase0-final-run.md, Leo g31b/c t23: a pacing retry turned "slow down" into
+    leaving)."""
+    return (
+        action is not None
+        and action.ooc_request not in CLOSING_REQUESTS
+        and bool(_SLOW_DOWN.search(action.ooc_note))
+    )
 
 
 def chapter_end_offered(game: GameState) -> bool:

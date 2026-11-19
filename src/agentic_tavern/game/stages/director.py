@@ -129,6 +129,10 @@ def apply_director(
         game.scene.scene_goal = d.scene_goal
     if game.arc_state == ArcState.FINALE:
         offered = may_restage(game, action)
+        if not game.finale_staged or restages_climax(game, d, action):
+            game.climax_put_turn = (
+                game.turn
+            )  # the question reaches the player in this beat: no answer yet
         if restages_climax(game, d, action):
             # a climax planned for another time or place comes to the player instead: its condition is restaged
             game.arc.milestones[-1].completion_condition = d.finale_climax.strip()

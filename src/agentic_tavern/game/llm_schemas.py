@@ -428,6 +428,24 @@ class Adjudication(BaseModel):
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
 
 
+class FinaleRead(BaseModel):
+    """What the player did with the finale's open question on one turn, read in a call of its own (0.4.x finale
+    play-through, fifth run: one line in the adjudicator's prompt labelled a plain refusal none in 5 of 11 games)."""
+
+    answer: FinaleAnswer = _f(
+        "decided / refused = they answered the question this turn; deferred = they put it off; none = not yet",
+        FinaleAnswer.NONE,
+    )
+    matches: str = _f(
+        "With decided or refused: which of the answers put it is, as worded there, or 'their own' for an answer of "
+        "the player's own (a refusal that was not among them included). Else empty"
+    )
+    words: str = _f(
+        "With decided, refused or deferred: the player's words or act that give it, quoted short from THE PLAYER'S "
+        "INPUT. Else empty"
+    )
+
+
 class ChapterOutcome(BaseModel):
     """How a chapter ended, written from its record when the chapter ends."""
 
