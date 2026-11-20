@@ -13,6 +13,7 @@ from agentic_tavern.models import PLAYER_ID
 
 from .enums import (
     OPEN_MILESTONES,
+    STORY_KINDS,
     ArcState,
     BeatKind,
     EntryKind,
@@ -58,6 +59,23 @@ _NO_ACT = (
 )
 _NO_ACT_BRANCH = re.compile(rf"\bor (?:to )?(?:{_NO_ACT})", re.IGNORECASE)
 _NO_ACT_ANSWER = re.compile(rf"^\s*(?:to )?(?:{_NO_ACT})", re.IGNORECASE)
+# a staged answer that is a step towards the decision, not the decision (EXP-028: Katya ch. 2's "walk into suite 512
+# with the colonel" was read as an answer when Tobias agreed to go in and listen)
+_STEP_ANSWER = re.compile(
+    r"^\s*(?:to\s+)?(?:(?:go|goes|walk|walks|step|steps|come|comes|head|heads)\s+(?:back\s+)?(?:in|inside|into)\b"
+    r"|enters?\b|sits?\s+down\b|takes?\s+(?:a|the)\s+(?:seat|chair)\b|listens?\b|hears?\s+(?:\S+\s+){0,3}?out\b"
+    r"|agrees?\s+to\s+(?:meet|listen|talk|hear|go)\b|meets?\s+(?:with\s+)?\b|follows?\b)",
+    re.IGNORECASE,
+)
+# an answer that hands the decision to someone else (EXP-028: "let the colonel settle it", the Orison's purge that is
+# the captain's to order)
+_OTHERS_DECIDE = re.compile(
+    r"\blet(?:s|ting)?\s+(?:\S+\s+){1,3}?(?:decide|settle|choose|judge|rule|sort)\b|\bleaves?\s+it\s+(?:to|with)\b",
+    re.IGNORECASE,
+)
+_GROUPS = "crew|captain|court|house|council|they|he|she|others"
+_NAME_TOKEN = re.compile(r"\b(?:\d[\d,.:]*\d|\d|[A-Z][A-Za-z'-]{2,})\b")
+_SENTENCE_START = re.compile(r"(?:^|[.!?:;\"“(]\s*|\(answers?:\s*)$")
 _PLAIN_WORDS = re.compile(r"[a-z0-9']+")
 _LITTLE_WORDS = frozenset(
     _PLAIN_WORDS.findall(
@@ -548,7 +566,128 @@ def _restaging_problems(game: GameState, d: DirectorTurn, action: PlayerAction |
             f"finale_answers has an answer that is no act ({'; '.join(passive)}): each answer is something the "
             "player character does"
         )
+    steps = [a for a in answers if _STEP_ANSWER.search(a)]
+    if steps:
+        problems.append(
+            f"finale_answers has an answer that is a step towards the decision, not the decision ({'; '.join(steps)}): "
+            "going in, sitting down, meeting or hearing someone out settles nothing. Each answer is the decision "
+            "itself, taken one way"
+        )
+    problems += _others_problems(game, condition, answers)
+    problems += _unseen_problems(game, condition, answers)
     return problems
+
+
+def _npc_names(game: GameState) -> list[str]:
+    """The words that name the other characters: each name's parts long enough to count, and the ids."""
+    names = set()
+    for cid, c in characters(game).items():
+        names.add(cid)
+        names.update(p for p in re.split(r"[\s,.]+", c.name) if len(p) >= MIN_NAME_PART)
+    return sorted(names, key=len, reverse=True)
+
+
+def _others_problems(game: GameState, condition: str, answers: list[str]) -> list[str]:
+    """TASK-002.3: every answer is the player character's own act, never what another character decides or does
+    (EXP-028: "let the colonel settle it"; "refuse it and the crew purges the core", the captain's call)."""
+    names = "|".join(re.escape(n) for n in _npc_names(game))
+    who = rf"(?:the\s+)?(?:{names + '|' if names else ''}{_GROUPS})"
+    acting = re.compile(
+        rf"\b(?:and|so|while|then)\s+(?:that\s+)?{who}\s+(?:will\s+\w+|\w+s)\b|^\s*{who}\s+(?:will\s+\w+|\w+s)\b"
+    )
+    others = [a for a in answers if _OTHERS_DECIDE.search(a) or acting.search(a)]
+    if not answers and _OTHERS_DECIDE.search(condition):
+        others.append(condition)
+    if not others:
+        return []
+    return [
+        (
+            f"finale_answers has an answer that is another character's decision or act ({'; '.join(others)}): each "
+            "answer is what the player character does with their own means. Name the act that is theirs (refuse "
+            "aloud, give the order if it is theirs to give, hand it over) and leave what the others do to the beats "
+            "after it"
+        )
+    ]
+
+
+def _seen_text(game: GameState) -> str:
+    """Everything the player has read or written in the story, the names of the people in it and the scene's place
+    and time (shown with the story), lowercased."""
+    text = [e.text for e in game.transcript if e.kind in STORY_KINDS and e.text]
+    text += [c.name for c in characters(game).values()] + [
+        game.player.name,
+        game.scene.location,
+        game.scene.time,
+    ]
+    places = [
+        (e.step.data or {}).get("scene_update") or {} for e in game.transcript if e.step is not None
+    ]
+    text += [p.get("location") or "" for p in places if isinstance(p, dict)]
+    if game.base.scene is not None:
+        text.append(game.base.scene.location)
+    return " ".join(text).lower()
+
+
+def _unseen_problems(game: GameState, condition: str, answers: list[str]) -> list[str]:
+    """TASK-002.3: the question rests only on what the player has been shown (EXP-028: The Orison ch. 2's "212
+    sleepers", a figure only the planner knew). A name or figure in the question that never appeared in the story the
+    player has read is shown back once; a capitalised word at the start of a sentence is not taken for a name."""
+    seen = _seen_text(game)
+    seen_words = {re.sub(r"'s$", "", w).strip("'") for w in _PLAIN_WORDS.findall(seen)}
+    unseen = []
+    for text in [condition, *answers]:
+        for m in _NAME_TOKEN.finditer(text):
+            token = m.group(0)
+            if token[0].isupper() and _SENTENCE_START.search(text[: m.start()]):
+                continue
+            plain = re.sub(rf"['{_TYPOGRAPHIC_APOSTROPHE}]s$", "", token.lower().strip(".,:"))
+            known = (
+                plain in seen
+                if plain[0].isdigit() or "-" in plain
+                else plain.strip("'") in seen_words
+            )
+            if not known and token not in unseen:
+                unseen.append(token)
+    if not unseen:
+        return []
+    return [
+        (
+            f"finale_climax or finale_answers name what the player has never been shown in the story "
+            f"({', '.join(unseen)}): the question rests only on what the player character has seen or been told. "
+            "Leave it out, or have someone present say it in this beat"
+        )
+    ]
+
+
+def _asker_problems(game: GameState, d: DirectorTurn, chosen: BeatCandidate | None) -> list[str]:
+    """TASK-002.1: the beat that puts the question has someone present say it with its answers (EXP-028: Leo ch. 2's
+    and Thistle ch. 2's answers were never voiced, and Thistle's finale ran 14 turns)."""
+    if (
+        chosen is None
+        or chosen.finale_move != FinaleMove.QUESTION
+        or game.arc_state != ArcState.FINALE
+    ):
+        return []
+    present = [c for c in game.scene.present_character_ids if c != PLAYER_ID]
+    entering = [
+        c for c in resolve(game, d.enter_character_ids, allow_player=False) if c not in present
+    ]
+    if not present and not entering:
+        return []
+    asker = (
+        resolve_one(game, d.finale_asker_id, allow_player=False)
+        if d.finale_asker_id.strip()
+        else None
+    )
+    if asker in present or asker in entering:
+        return []
+    choices = ", ".join(f"{name_of(game, c)} ({c})" for c in [*present, *entering])
+    return [
+        (
+            "the chosen beat puts the chapter's question to the player (finale_move question), but finale_asker_id does "
+            f"not name who present puts it: name one of {choices}, who asks it in their own words and names every answer"
+        )
+    ]
 
 
 def _open_milestones(game: GameState) -> set[str]:
@@ -635,6 +774,7 @@ def director_problems(
                 "already been put in this scene: choose a beat that changes something instead (consequence, "
                 "opposition or stakes)"
             )
+    problems += _asker_problems(game, d, chosen)
     problems += _player_time_problems(game, d, chosen, action)
     problems += _reached_problems(game, d, action)
     if (

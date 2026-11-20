@@ -254,8 +254,15 @@ class DirectorTurn(BaseModel):
     )
     finale_answers: list[str] = _f(
         "With finale_climax only: the answers it is put with, 2-3, each an act the player character can do here "
-        "(give it up, tell her, sign, tear it, walk out with it), none of them doing nothing",
+        "(give it up, tell her, sign, tear it, walk out with it), none of them doing nothing, a step towards the "
+        "decision (going in, sitting down, hearing someone out) or what another character decides or does",
         [],
+    )
+    finale_asker_id: str = _f(
+        "Only in the finale, with the beat that puts the question (finale_move question): the id of the character "
+        "present who puts the choice to the player in this beat, in their own words, naming every answer. Empty "
+        "when nobody but the player is present",
+        "",
     )
 
 

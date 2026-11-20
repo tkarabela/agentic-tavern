@@ -1675,6 +1675,11 @@
             "title": "Finale Answers",
             "type": "array"
           },
+          "finale_asker_id": {
+            "default": "",
+            "title": "Finale Asker Id",
+            "type": "string"
+          },
           "finale_climax": {
             "default": "",
             "title": "Finale Climax",
@@ -1756,6 +1761,7 @@
           "new_threads",
           "finale_climax",
           "finale_answers",
+          "finale_asker_id",
           "finale_ending"
         ],
         "title": "DirectorStep",

@@ -668,8 +668,13 @@ gesture), no task another character must finish, no reaction of the world to the
 one of the answers, and never a choice the player has already made.
 - EVERY ANSWER IS AN ACT. Each answer the question is put with is something the player character does (gives it \
 up, tells her, signs, tears it, walks out with it); none is doing nothing ("or not", "or leave it open", "or hold \
-back"), so that a plain refusal is itself one of the answers. The question presumes nothing the story has not \
-established: no fact or intent is slipped into it ("tells her the truth, that…").
+back"), so that a plain refusal is itself one of the answers. None is a step towards the decision (going in, \
+sitting down, hearing someone out, agreeing to meet), and none is what another character decides or does (letting \
+someone settle it, an order that is not the player's to give): each is the player character's own act, with their \
+own means. The question presumes nothing the story has not established and rests only on what the player \
+character has seen or been told: no fact, figure or intent is slipped into it ("tells her the truth, that…").
+- THE QUESTION IS SPOKEN. In the beat that puts it (finale_move question), someone present puts the choice to the \
+player in their own words and names every answer (finale_asker_id), so that the player hears each way it can go.
 - PRESSURE COMES THROUGH THE PEOPLE. Give every NPC with a stake a private direction (what they want settled now, \
 and what they will do if it is not) and make them urgent, so that they act without waiting for the player. What \
 they will do if the player does not is done on a later beat, once the player has had their turn to answer: never in \
@@ -723,6 +728,22 @@ make, and nothing played out ahead of the player — a conversation they have ye
 they are still dealing with leaves before they have answered."""
 
 
+FINALE_SETTLED_NOTE = """ALREADY SETTLED IN THIS CHAPTER (reached): the climax is never one of these again, nor a \
+part of one or the act that met it. What they settled stands, and the question is what is still open after them:"""
+
+
+def reached_milestones(game: GameState) -> str:
+    """TASK-002.4: the chapter's milestones already reached, one line each, so the director does not restage one as
+    the climax (EXP-028: The Quiet House ch. 1 staged "make yourself known to Bessie" three runs running)."""
+    top = climax(game)
+    return "\n".join(
+        f"- {m.id} '{m.title}': {m.completion_condition}"
+        for m in game.arc.milestones
+        if (top is None or m.id != top.id)
+        and game.milestone_status.get(m.id, MilestoneStatus.PENDING) == MilestoneStatus.REACHED
+    )
+
+
 def _condition(game: GameState) -> str:
     """The open climax's completion condition, with the answers it was put with."""
     top = climax(game)
@@ -750,6 +771,8 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     if top is None or climax_resolved(game):
         return f"\n\n{FINALE_RESOLVED_NOTE}"
     note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
+    if settled := reached_milestones(game):
+        note += f"\n{FINALE_SETTLED_NOTE}\n{settled}"
     if not game.finale_staged:
         return f"\n\n{note}"
     note += "\n" + FINALE_OPEN_NOTE.format(condition=_condition(game))

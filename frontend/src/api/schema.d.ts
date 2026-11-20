@@ -1485,6 +1485,11 @@ export interface components {
        */
       finale_answers: string[];
       /**
+       * Finale Asker Id
+       * @default
+       */
+      finale_asker_id: string;
+      /**
        * Finale Climax
        * @default
        */
