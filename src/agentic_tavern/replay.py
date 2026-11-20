@@ -218,7 +218,8 @@ GAME_MASK = frozenset(
 )
 ENTRY_MASK = frozenset({"seq", "streaming"})
 STEP_MASK = frozenset({"trace", "call_count", "seconds"})
-CALL_MASK: frozenset[str] = frozenset()  # a replay serves the recorded latencies too
+# a replay serves the recorded latencies too; ``replayed`` is the one field that says a call came from a replay
+CALL_MASK: frozenset[str] = frozenset({"replayed"})
 
 
 def normalized(game: GameState, calls: Callable[[Entry], list[LLMCall]] | None = None) -> dict:

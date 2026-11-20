@@ -217,6 +217,7 @@ def test_calls_record_what_answered_and_a_replay_keeps_it(game, tmp_path):
     assert [(c.served_model, c.fingerprint, c.host) for c in again] == [
         (c.served_model, c.fingerprint, c.host) for c in live
     ]
+    assert all(c.replayed for c in again) and not any(c.replayed for c in live)
 
 
 def test_a_changed_request_is_a_divergence(game, tmp_path):

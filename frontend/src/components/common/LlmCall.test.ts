@@ -13,6 +13,7 @@ const call: Call = {
   served_model: "m-0731",
   fingerprint: "",
   host: "llm.test",
+  replayed: false,
   role: "planner",
   mode: "json",
   messages: [

@@ -3201,6 +3201,11 @@
             ],
             "title": "Reasoning Tokens"
           },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
           "role": {
             "default": "",
             "title": "Role",
@@ -3224,6 +3229,7 @@
           "served_model",
           "fingerprint",
           "host",
+          "replayed",
           "role",
           "mode",
           "messages",

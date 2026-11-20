@@ -2359,6 +2359,11 @@ export interface components {
       /** Reasoning Tokens */
       reasoning_tokens: number | null;
       /**
+       * Replayed
+       * @default false
+       */
+      replayed: boolean;
+      /**
        * Role
        * @default
        */

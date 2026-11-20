@@ -221,6 +221,7 @@ class ReplayClient(LLMClient):
         super().__init__(config)
         self.cassette = cassette
         self.info = info
+        self.host = ""  # no endpoint is called: a call's host is the recorded one
         self._served: dict[
             int, LLMCall
         ] = {}  # id of a call being made -> the recorded call answering it
@@ -253,6 +254,7 @@ class ReplayClient(LLMClient):
         # a replayed call was not served by this process's endpoints: it keeps the recorded ones (nothing, for a
         # recording from before these were kept)
         call.served_model, call.fingerprint, call.host = rec.served_model, rec.fingerprint, rec.host
+        call.replayed = True
         error = _raised(rec)
         if request.get("stream"):
             return _stream(rec, request["model"], error)
