@@ -254,6 +254,10 @@ class GameSettings:
     # < 0: no budget. Planner: the actor, director and adjudicator prompts; writer: its history of earlier turns.
     planner_prompt_tokens: int = 0
     writer_prompt_tokens: int = 0
+    # the finale's answer is read in a small planner call of its own before the adjudicator (0.4.x finale run 6);
+    # false: the adjudicator labels it alone. Off for a local 30B planner, on which the read and the director's
+    # staging are not yet in step (devel EXP-032: 3 of 6 Gemma 4 31B finales ended on the player's answer)
+    finale_answer_read: bool = True
 
     def __post_init__(self) -> None:
         if self.chapter_turns < 0:

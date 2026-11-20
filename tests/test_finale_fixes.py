@@ -198,3 +198,31 @@ def test_a_climax_settled_before_the_finale_is_reopened_when_it_begins(game):
     updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
     commit(game, {}, Adjudication(milestone_updates=updates))
     assert game.arc_state == "finale" and game.milestone_status["m4"] == "active"
+
+
+def test_the_answer_read_can_be_switched_off_for_a_local_profile(game):
+    """[game] finale_answer_read = false: no separate read; the adjudicator labels the answer alone (devel EXP-032)."""
+    import dataclasses
+
+    from tests.fakes import SETTINGS
+
+    _put(game)
+    text = "I won't sell it, to you or to anyone on this landing."
+    turn = Turn(
+        text=text, first=len(game.transcript), player_entry=add(game, EntryKind.PLAYER, text=text)
+    )
+    turn.action = PlayerAction(summary="Tobias refuses to sell the ledger", speech=text)
+    reached = [MilestoneUpdate(milestone_id="m4", status="reached")]
+    planner = FakeLLM(
+        {
+            "adjudicator": [
+                Adjudication(milestone_updates=reached, beat_sheet=sheet(), finale_answer="refused")
+            ]
+        }
+    )
+    off = dataclasses.replace(
+        SETTINGS, game=dataclasses.replace(SETTINGS.game, finale_answer_read=False)
+    )
+    asyncio.run(adjudicator.run(game, models(planner, settings=off), turn))
+    assert planner.calls == ["adjudicate beat"]
+    assert turn.res.finale_answer == "refused" and not game.finale_reads

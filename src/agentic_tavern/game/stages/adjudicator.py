@@ -47,7 +47,7 @@ async def read_answer(
     """What the player did with the finale's open question this turn, read in a small call of its own (0.4.x finale
     play-through, fifth run: as one line of the adjudicator's prompt a plain refusal was labelled none in 5 of 11
     games). None when there is no open question, or the call fails (the adjudicator's own label stands)."""
-    if not reads_answer(game):
+    if not ctx.game.finale_answer_read or not reads_answer(game):
         return None
     try:
         read = await ctx.planner.structured(

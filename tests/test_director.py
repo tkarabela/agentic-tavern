@@ -706,3 +706,36 @@ def test_the_answer_and_outcome_are_given_once(game):
     assert again.finale_answer == "none" and not again.finale_outcome
     commit(game, {}, Adjudication(finale_outcome="She signs it twice."))
     assert game.finale_ending == "She signs."
+
+
+def test_a_step_answer_left_after_the_retry_is_dropped(game):
+    """EXP-032: on Gemma a step answer got through and the answer read matched the player's words to it."""
+    _in_finale(game)
+    d = DirectorTurn(
+        candidates=[BeatCandidate(description="the colonel waits", finale_move="question")],
+        finale_climax="Will Kael hand over the secrets now?",
+        finale_answers=[
+            "Hand over the secrets",
+            "Refuse the deal",
+            "Try to negotiate a different price",
+        ],
+    )
+    assert fix_director(game, d) == [
+        "dropped staged answers that are steps: Try to negotiate a different price"
+    ]
+    assert d.finale_answers == ["Hand over the secrets", "Refuse the deal"]
+    d.finale_answers = ["Guide them to the hidden space", "Push them away from the wall"]
+    assert fix_director(game, d) == []  # one act would be left: the check, not the repair
+    assert d.finale_answers == ["Guide them to the hidden space", "Push them away from the wall"]
+
+
+def test_an_outcome_does_not_leave_a_settled_question_open(game):
+    from agentic_tavern.game.llm_schemas import ChapterOutcome
+    from agentic_tavern.game.planner_checks import outcome_problems
+
+    _in_finale(game)
+    left = ChapterOutcome(outcome="The question was left open.")
+    assert outcome_problems(game, left) == []  # not settled: it may well be open
+    game.climax_resolved_turn = game.turn
+    assert "settled on turn" in outcome_problems(game, left)[0]
+    assert outcome_problems(game, ChapterOutcome(outcome="Kael refused the colonel's deal.")) == []

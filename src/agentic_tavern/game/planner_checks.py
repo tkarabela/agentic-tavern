@@ -41,6 +41,7 @@ if TYPE_CHECKING:
         ActorProposal,
         Adjudication,
         BeatCandidate,
+        ChapterOutcome,
         DirectorTurn,
         FinaleRead,
         MilestoneUpdate,
@@ -64,7 +65,11 @@ _NO_ACT_ANSWER = re.compile(rf"^\s*(?:to )?(?:{_NO_ACT})", re.IGNORECASE)
 _STEP_ANSWER = re.compile(
     r"^\s*(?:to\s+)?(?:(?:go|goes|walk|walks|step|steps|come|comes|head|heads)\s+(?:back\s+)?(?:in|inside|into)\b"
     r"|enters?\b|sits?\s+down\b|takes?\s+(?:a|the)\s+(?:seat|chair)\b|listens?\b|hears?\s+(?:\S+\s+){0,3}?out\b"
-    r"|agrees?\s+to\s+(?:meet|listen|talk|hear|go)\b|meets?\s+(?:with\s+)?\b|follows?\b)",
+    r"|agrees?\s+to\s+(?:meet|listen|talk|hear|go)\b|meets?\s+(?:with\s+)?\b|follows?\b"
+    # EXP-032 on Gemma: "try to negotiate a different price", "guide them to the hidden space"
+    r"|(?:tr(?:y|ies)\s+to\s+)?(?:negotiates?|bargains?|haggles?)\b|(?:makes?|offers?)\s+a\s+counter"
+    r"|asks?\s+for\s+(?:more\s+)?(?:time|terms)\b"
+    r"|(?:guides?|leads?|shows?)\s+(?:them|her|him|the\s+way)\s+(?:to|towards?|into|where)\b)",
     re.IGNORECASE,
 )
 # an answer that hands the decision to someone else (EXP-028: "let the colonel settle it", the Orison's purge that is
@@ -73,9 +78,16 @@ _OTHERS_DECIDE = re.compile(
     r"\blet(?:s|ting)?\s+(?:\S+\s+){1,3}?(?:decide|settle|choose|judge|rule|sort)\b|\bleaves?\s+it\s+(?:to|with)\b",
     re.IGNORECASE,
 )
-_GROUPS = "crew|captain|court|house|council|they|he|she|others"
+_NAMED_GROUPS = "crew|captain|court|council"
+_GROUPS = f"{_NAMED_GROUPS}|house|they|he|she|others"
 _NAME_TOKEN = re.compile(r"\b(?:\d[\d,.:]*\d|\d|[A-Z][A-Za-z'-]{2,})\b")
 _SENTENCE_START = re.compile(r"(?:^|[.!?:;\"“(]\s*|\(answers?:\s*)$")
+# an outcome that says the question was not answered
+_LEFT_OPEN = re.compile(
+    r"\b(?:left|remains?|stays?|stayed|was|is|still)\s+(?:open|unanswered|unresolved|undecided|unsettled)\b"
+    r"|\bnot\s+(?:yet\s+)?(?:answered|settled|decided|resolved)\b",
+    re.IGNORECASE,
+)
 _PLAIN_WORDS = re.compile(r"[a-z0-9']+")
 _LITTLE_WORDS = frozenset(
     _PLAIN_WORDS.findall(
@@ -592,11 +604,15 @@ def _others_problems(game: GameState, condition: str, answers: list[str]) -> lis
     (EXP-028: "let the colonel settle it"; "refuse it and the crew purges the core", the captain's call)."""
     names = "|".join(re.escape(n) for n in _npc_names(game))
     who = rf"(?:the\s+)?(?:{names + '|' if names else ''}{_GROUPS})"
+    # a named character or a group (not a pronoun, which may be the player) that "will" act, anywhere: "tells her the
+    # crew will be at her core" (EXP-031's reproducer, The Orison ch. 2)
+    named = rf"(?:the\s+)?(?:{names + '|' if names else ''}{_NAMED_GROUPS})"
     acting = re.compile(
         rf"\b(?:and|so|while|then)\s+(?:that\s+)?{who}\s+(?:will\s+\w+|\w+s)\b|^\s*{who}\s+(?:will\s+\w+|\w+s)\b"
+        rf"|\b{named}\s+(?:will|would|is to|are to|must)\s+\w+"
     )
     others = [a for a in answers if _OTHERS_DECIDE.search(a) or acting.search(a)]
-    if not answers and _OTHERS_DECIDE.search(condition):
+    if _OTHERS_DECIDE.search(condition) or acting.search(condition):
         others.append(condition)
     if not others:
         return []
@@ -907,10 +923,39 @@ def _reached_problems(game: GameState, d: DirectorTurn, action: PlayerAction | N
     return problems
 
 
+def _drop_step_answers(d: DirectorTurn) -> list[str]:
+    """A staged answer that is still a step after the director's retry is dropped, when two answers that are acts
+    remain (EXP-032: on Gemma 2 of 3 finales kept a step answer, and the answer read matched the player's words to it,
+    once closing the chapter on a non-answer)."""
+    answers = [a for a in d.finale_answers if a.strip()]
+    steps = [a for a in answers if _STEP_ANSWER.search(a)]
+    if not steps or len(answers) - len(steps) < _ANSWERS:
+        return []
+    d.finale_answers = [a for a in answers if a not in steps]
+    return [f"dropped staged answers that are steps: {'; '.join(steps)}"]
+
+
+def outcome_problems(game: GameState, res: ChapterOutcome) -> list[str]:
+    """The outcome of a chapter whose question was settled does not say it was left open (EXP-032: Gemma wrote "The
+    question was left open." though its prompt marked the settled turn and gave the player's refusal)."""
+    if not game.climax_resolved_turn or not _LEFT_OPEN.search(res.outcome):
+        return []
+    read = game.finale_reads.get(game.climax_resolved_turn)
+    said = (
+        f" (the player: “{read.words.strip()}”)" if read is not None and read.words.strip() else ""
+    )
+    return [
+        (
+            f"the outcome says the question was left open, but it was settled on turn {game.climax_resolved_turn}"
+            f"{said}: say how the player answered it"
+        )
+    ]
+
+
 def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
     """Drop directions and urgency for characters who are neither present nor entering, and milestone ids that are
     not open milestones."""
-    fixed = fix_early_climax(game, d.milestone_updates)
+    fixed = fix_early_climax(game, d.milestone_updates) + _drop_step_answers(d)
     open_ids = _open_milestones(game)
     bad = [
         c.milestone_id for c in d.candidates if c.milestone_id and c.milestone_id not in open_ids
