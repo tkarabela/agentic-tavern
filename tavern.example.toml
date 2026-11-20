@@ -16,11 +16,23 @@ model = "your-model-name"
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
 # arc_planner, and the ingestion stages analyze, characters, player, director.
 # Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]).
-# Reasoning models spend most of their time thinking, so this is the main latency lever:
-[planner.roles.interpreter]
-extra = { reasoning = { enabled = false } }   # OpenRouter syntax; llama.cpp: chat_template_kwargs = { enable_thinking = false }
-[planner.roles.adjudicator]
-extra = { reasoning = { effort = "low" } }
+# Reasoning models spend most of their time thinking, so this is the main latency lever. The tuned cloud profile:
+# no thinking for the interpreter, low effort for the actor, adjudicator and continuity stages, and the provider's
+# default for the rest (director, arc_planner, opening, chapter_opening, epilogue, answer) and for the writer.
+# Each backend names the setting differently, and some ignore a form they do not know without an error, so check
+# the reasoning tokens in a trace after changing it. The lines below are for opencode go through LiteLLM, which
+# refuses `thinking` and `reasoning_effort` unless they are listed in `allowed_openai_params`.
+#   OpenRouter:  interpreter  extra = { reasoning = { enabled = false } }
+#                others       extra = { reasoning = { effort = "low" } }
+#   llama.cpp:   interpreter  extra = { chat_template_kwargs = { enable_thinking = false } }
+[planner.roles.interpreter]      # parsing the player's input: no deliberation needed
+extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
+[planner.roles.actor]            # one short in-character decision
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+[planner.roles.adjudicator]      # the latency bottleneck
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+[planner.roles.continuity]       # a checklist review
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 
 # The artistic model: writes the story prose as plain text (streamed).
 # Any OpenAI-compatible local server works: KoboldCpp (:5001), llama.cpp server (:8080),
