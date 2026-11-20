@@ -199,6 +199,11 @@ def commit(
             scene_changes.append(f"{field} → {value}")
             moved = moved or field == "location"
             elapsed = elapsed or field == "time"
+    # the clock (prompts.clock_note): a new time restarts it, a new place under the same time adds to it
+    if elapsed:
+        game.time_set_turn, game.time_places = game.turn, [game.scene.location]
+    elif moved and game.scene.location not in game.time_places:
+        game.time_places.append(game.scene.location)
     for cid in resolve(game, su.add_present_ids):
         if cid not in game.scene.present_character_ids:
             game.scene.present_character_ids.append(cid)

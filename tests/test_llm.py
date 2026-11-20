@@ -244,11 +244,60 @@ def test_a_rule_break_is_shown_back_once_to_fix():
     assert "breaks these rules:\n- count must be positive" in sent[1][3]["content"]
 
 
-def test_an_unfixed_rule_break_is_kept_after_one_try():
-    llm, sent = client_answering(('{"count": 0}', "stop"), ('{"count": -1, "text": "b"}', "stop"))
+def test_an_unfixed_rule_break_keeps_the_first_answer_after_one_try():
+    llm, sent = client_answering(
+        ('{"count": 0, "text": "a"}', "stop"), ('{"count": -1, "text": "b"}', "stop")
+    )
     trace: list[LLMCall] = []
-    assert ask_checked(llm, trace) == Reply(text="b", count=-1)
-    assert len(sent) == 2 and trace[1].ok and trace[1].error.startswith("check (kept)")
+    assert ask_checked(llm, trace) == Reply(text="a", count=0)  # the fix did no better
+    assert len(sent) == 2 and trace[0].ok and not trace[1].ok
+    assert trace[0].error.startswith("check (kept)")
+
+
+def _two_rules(r: Reply) -> list[str]:
+    return [
+        p
+        for p, broken in (
+            ("count must be positive", r.count <= 0),
+            ("text must be set", not r.text),
+        )
+        if broken
+    ]
+
+
+def test_a_fix_that_breaks_another_rule_is_checked_and_fixed_again():
+    llm, sent = client_answering(
+        ('{"count": 0, "text": "a"}', "stop"),
+        ('{"count": 1}', "stop"),  # fixes the count, drops the text
+        ('{"count": 1, "text": "c"}', "stop"),
+    )
+    trace: list[LLMCall] = []
+    res = asyncio.run(
+        llm.structured(
+            stage="s", label="l", system="S", user="U", output=Reply, trace=trace, check=_two_rules
+        )
+    )
+    assert res == Reply(text="c", count=1) and len(sent) == 3
+    third = sent[2][3]["content"]
+    assert (
+        "- text must be set" in third
+        and "must not break either:\n- count must be positive" in third
+    )
+
+
+def test_a_fix_that_trades_one_break_for_another_keeps_the_first_answer():
+    llm, sent = client_answering(
+        ('{"count": 0, "text": "a"}', "stop"),
+        ('{"count": 1}', "stop"),
+        ('{"count": 1}', "stop"),
+    )
+    trace: list[LLMCall] = []
+    res = asyncio.run(
+        llm.structured(
+            stage="s", label="l", system="S", user="U", output=Reply, trace=trace, check=_two_rules
+        )
+    )
+    assert res == Reply(text="a", count=0) and len(sent) == 3 and trace[0].ok
 
 
 def test_a_failed_fix_falls_back_to_the_checked_answer():
@@ -309,3 +358,97 @@ def test_an_unknown_response_format_is_a_settings_error():
     with pytest.raises(SettingsError, match="response_format"):
         _llm({"base_url": "http://x", "model": "m", "response_format": "xml"}, "planner")
     assert _llm({"base_url": "http://x", "model": "m"}, "planner").response_format == "json_object"  # type: ignore[union-attr]
+
+
+# --- session affinity: a game's id reaches the gateway, its stage keys the prompt cache ---
+
+SESSION = "20260101-120000"
+SESSION_HEADERS = {"x-session-id": SESSION, "x-tavern-session-id": SESSION}
+
+
+def client_recording(**config: Any) -> tuple[LLMClient, list[dict]]:
+    """An LLMClient whose requests fail after being recorded: each attempt's kwargs end up in the list."""
+    llm = LLMClient(LLMConfig(base_url="http://llm.test/v1", api_key="k", model="m", **config))
+    sent: list[dict] = []
+
+    async def create(**kw: object) -> None:
+        sent.append(kw)
+        raise RuntimeError("recorded")
+
+    llm._client = SimpleNamespace(  # type: ignore[assignment]  # a stub in place of AsyncOpenAI
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return llm, sent
+
+
+def test_a_session_reaches_the_headers_and_the_stage_prompt_cache_key():
+    llm, sent = client_recording()
+    with pytest.raises(LLMError):
+        asyncio.run(
+            llm.prose(stage="writer", label="l", messages=[], trace=[], retries=0, session=SESSION)
+        )
+    with pytest.raises(LLMError):
+        asyncio.run(
+            llm.structured(
+                stage="adjudicator",
+                label="l",
+                system="",
+                user="",
+                output=Answer,
+                trace=[],
+                retries=0,
+                session=SESSION,
+            )
+        )
+    assert [request["extra_headers"] for request in sent] == [SESSION_HEADERS, SESSION_HEADERS]
+    assert [request["extra_body"] for request in sent] == [
+        {"prompt_cache_key": f"{SESSION}-writer"},
+        {"prompt_cache_key": f"{SESSION}-adjudicator"},
+    ]
+
+
+def test_session_ids_are_sent_as_a_gateway_accepts_them():
+    """LiteLLM and opencode go take ``^[A-Za-z0-9_-]{8,}$`` and drop anything else."""
+    import re
+
+    from agentic_tavern.llm.client import session_headers, session_id
+
+    accepted = re.compile(r"^[A-Za-z0-9_-]{8,}$")
+    assert session_id(SESSION) == SESSION  # game and run ids pass unchanged
+    for raw in ("game:1/x y", "abc", "20261117-011337-5"):
+        assert all(accepted.match(v) for v in session_headers(raw).values())
+    llm, _ = client_recording()
+    key = llm.params("writer", 0.9, 700, session="g:1")["extra_body"]["prompt_cache_key"]
+    assert accepted.match(key)
+
+
+def test_without_a_session_no_session_headers_or_cache_key_are_sent():
+    llm, sent = client_recording()
+    with pytest.raises(LLMError):
+        asyncio.run(llm.prose(stage="writer", label="l", messages=[], trace=[], retries=0))
+    assert sent[0]["extra_headers"] == {} and "extra_body" not in sent[0]
+
+
+def test_a_configured_prompt_cache_key_wins_over_the_generated_one():
+    llm, _ = client_recording(extra={"prompt_cache_key": "one-shared-prefix"})
+    params = llm.params("writer", 0.9, 700, session=SESSION)
+    assert params["extra_body"] == {"prompt_cache_key": "one-shared-prefix"}
+
+
+def test_every_llm_call_in_the_engine_passes_a_session():
+    """Some gateways refuse a request without one (opencode go: MissingSessionID), so no call may leave it out."""
+    import ast
+    from pathlib import Path
+
+    import agentic_tavern
+
+    missing = [
+        f"{path.name}:{node.lineno}"
+        for path in Path(agentic_tavern.__file__).parent.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"structured", "prose"}
+        and not {k.arg for k in node.keywords} & {"session", None}
+    ]
+    assert missing == []

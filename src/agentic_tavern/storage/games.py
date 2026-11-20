@@ -2,14 +2,18 @@
 
 games/<game_id>/
     state.json              the current (canonical) state
-    turn-N.json             snapshot of the state *before* turn N (undo, swipes, forks); only the latest turns
-                            keep theirs (``[game] undo_turns``) ...
-    turn-N.keep.json        ... except the snapshots taken at the start of a scene or a chapter, kept for good
+    turn-N.json.gz          snapshot of the state *before* turn N (undo, swipes, forks), gzip-compressed; only the
+                            latest turns keep theirs (``[game] undo_turns``) ...
+    turn-N.keep.json.gz     ... except the snapshots taken at the start of a scene or a chapter, kept for good
+                            (saves from before 0.4.2 have them as plain ``turn-N.json`` / ``turn-N.keep.json``, still
+                            read; a 100-turn game's snapshots took 74 MB plain, devel/docs/experiments/
+                            0.4.x-phase0-final-run.md)
     swipes/turn-N/vK.json   swipe variants: alternative states *after* turn N (only for the latest turn)
     traces/turn-N.jsonl     the LLM calls of the steps of turn N (``traces``); the state files leave them out
     portrait.png            the player's portrait (or .jpg / .webp) as it was when the game started, if any
 """
 
+import gzip
 import json
 import re
 import shutil
@@ -19,7 +23,7 @@ from agentic_tavern.game.migrations import load_game
 from agentic_tavern.util import local_time
 
 from . import portraits, traces
-from .files import checked_id, timestamp_id, write_model
+from .files import checked_id, timestamp_id, write_atomic_bytes, write_model
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -32,11 +36,26 @@ def _read(path: Path) -> GameState | None:
     """The game saved at ``path``, whatever version saved it; None if there is none (ValueError if it does not parse)."""
     if not path.exists():
         return None
-    return load_game(json.loads(path.read_text(encoding="utf-8")))
+    data = path.read_bytes()
+    if path.suffix == GZ:
+        data = gzip.decompress(data)
+    return load_game(json.loads(data.decode("utf-8")))
 
 
 PORTRAIT = "portrait"
-_SNAPSHOT = re.compile(r"turn-(\d+)(\.keep)?\.json")
+GZ = ".gz"
+GZ_LEVEL = 6  # a 4.7 MB state compresses to 0.86 MB (5.5x) in about 0.1 s
+_SNAPSHOT = re.compile(r"turn-(\d+)(\.keep)?\.json(\.gz)?")
+
+
+def _snapshot_names(turn: int) -> list[str]:
+    """The names a snapshot from before ``turn`` may have, the one this version writes first in each pair."""
+    return [
+        f"turn-{turn}.keep.json{GZ}",
+        f"turn-{turn}.keep.json",
+        f"turn-{turn}.json{GZ}",
+        f"turn-{turn}.json",
+    ]
 
 
 class GameListing(TypedDict):
@@ -61,9 +80,15 @@ class GameStore:
         return self.root / checked_id(game_id)
 
     def _write(self, path: Path, game: GameState) -> None:
-        """Write a state file of ``game`` (state, snapshot, variant): its new LLM calls go to the trace files."""
+        """Write a state file of ``game`` (state, snapshot, variant): its new LLM calls go to the trace files. A path
+        ending in ``.gz`` is written gzip-compressed."""
         traces.flush(self._dir(game.game_id), game)
-        write_model(path, game)
+        if path.suffix == GZ:
+            write_atomic_bytes(
+                path, gzip.compress(game.model_dump_json().encode("utf-8"), GZ_LEVEL)
+            )
+        else:
+            write_model(path, game)
 
     def save(self, game: GameState) -> None:
         self._write(self._dir(game.game_id) / "state.json", game)
@@ -90,10 +115,11 @@ class GameStore:
     # --- undo ---------------------------------------------------------------------------------------------------
 
     def _snapshot(self, game_id: str, turn: int) -> Path:
-        """The snapshot from before ``turn``: the kept one if there is one, else the plain name (may not exist)."""
+        """The snapshot from before ``turn``: the kept one if there is one, compressed or not, else the rolling one
+        (the path may not exist)."""
         d = self._dir(game_id)
-        kept = d / f"turn-{turn}.keep.json"
-        return kept if kept.exists() else d / f"turn-{turn}.json"
+        found = next((d / n for n in _snapshot_names(turn) if (d / n).exists()), None)
+        return found or d / f"turn-{turn}.json{GZ}"
 
     def _snapshots(self, game_id: str) -> list[tuple[int, bool, Path]]:
         """Every snapshot of the game: (the turn it precedes, kept for good, path)."""
@@ -115,9 +141,14 @@ class GameStore:
         keep = (
             game.turn == game.scene_start_turn
         )  # a scene or chapter began with the turn just played
-        plain, kept = d / f"turn-{turn}.json", d / f"turn-{turn}.keep.json"
-        self._write(kept if keep else plain, game)
-        (plain if keep else kept).unlink(missing_ok=True)
+        kept, _, plain, _ = (d / n for n in _snapshot_names(turn))
+        target = kept if keep else plain
+        self._write(target, game)
+        for n in _snapshot_names(
+            turn
+        ):  # an earlier snapshot of this turn (undone, or from an older version)
+            if d / n != target:
+                (d / n).unlink(missing_ok=True)
         if undo_turns:
             for n, for_good, path in self._snapshots(game.game_id):
                 if not for_good and n <= turn - undo_turns:
@@ -193,7 +224,7 @@ class GameStore:
             snap = _read(path) if 1 <= n <= turn else None
             if snap is not None:
                 target = self._dir(new_id) / (
-                    f"turn-{n}.keep.json" if for_good else f"turn-{n}.json"
+                    f"turn-{n}.keep.json{GZ}" if for_good else f"turn-{n}.json{GZ}"
                 )
                 self._write(target, adopt(snap))
         return forked

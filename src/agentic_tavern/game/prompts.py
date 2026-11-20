@@ -25,9 +25,11 @@ from . import budget as B
 from . import knowledge as K
 from .enums import (
     OPEN_MILESTONES,
+    PROSE_KINDS,
     STORY_KINDS,
     ArcState,
     EntryKind,
+    FinaleAnswer,
     MilestoneStatus,
     OOCRequest,
     Pressure,
@@ -43,13 +45,14 @@ from .world import (
     climax_resolved,
     item_label,
     may_restage,
+    slows_down,
     stale_milestones,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, PlayerAction
+    from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, FinaleRead, PlayerAction
     from .state import Entry, EventRecord, GameState
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
@@ -72,6 +75,19 @@ GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
 # the [game] and [nlp] defaults, for callers without settings (tests, tools)
 DEFAULT_GAME = GameSettings()
 DEFAULT_NLP = NlpSettings()
+
+
+# an actor direction that says what to do if the player does not: the chance comes first (0.4.x finale play-through,
+# fifth run: Leo ch. 2, "if she does not say it, he will", and he said it in the same reply)
+_CONDITIONAL = re.compile(
+    r"\b(?:if (?:s?he|they|you|\w+) (?:does|do|will|won't|doesn't|don't|refuses?|hesitates?|"
+    r"stalls?|delays?)|unless|otherwise|or else)\b",
+    re.IGNORECASE,
+)
+ACTOR_WAITS = (
+    "If your instinct says what you will do if the player does not do something, this beat gives them the chance: "
+    "you wait for their answer, and do it on a later beat only if they have not."
+)
 
 
 def _json(data: object) -> str:
@@ -415,8 +431,9 @@ def recent_beats(game: GameState, n: int = 4) -> str:
     )
 
 
-def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
-    """The chapter's lines of the PACING block: its turn budget, the arc's progress, and what to act on."""
+def chapter_pacing(game: GameState, chapter_turns: int, *, slow: bool = False) -> list[str]:
+    """The chapter's lines of the PACING block: its turn budget, the arc's progress, and what to act on. ``slow``:
+    the player asked this turn to slow down, so the budget presses nothing."""
     if not game.arc.milestones or game.arc_state != ArcState.ACTIVE:
         return []
     done, total = arc_progress(game)
@@ -427,6 +444,12 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
         f"Milestones done before the climax: {done} of {total}"
         + (f" (the climax, {top.id} '{top.title}', is staged by the finale)" if top else ""),
     ]
+    if slow:
+        lines.append(
+            "THE PLAYER ASKED TO SLOW DOWN: stay with this moment and what they are doing in it; the budget does "
+            "not press this beat."
+        )
+        return lines
     if behind_budget(game, chapter_turns):
         lines.append(
             "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open milestone (set its milestone_id), "
@@ -440,7 +463,7 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
     return lines
 
 
-def pacing(game: GameState, chapter_turns: int = 0) -> str:
+def pacing(game: GameState, chapter_turns: int = 0, *, slow: bool = False) -> str:
     stalled = game.turn - game.last_advance_turn
     drift = game.turn - game.last_arc_turn
     finale = game.arc_state == ArcState.FINALE
@@ -451,7 +474,7 @@ def pacing(game: GameState, chapter_turns: int = 0) -> str:
         f"Turns since the planned arc (milestones/threads) last moved: {drift}",
         f"Recent beats, kind/pressure (oldest first): {recent_beats(game)}",
         f"Previous beat status: {game.beat_status}",
-        *chapter_pacing(game, chapter_turns),
+        *chapter_pacing(game, chapter_turns, slow=slow),
     ]
     chapter = game.pressure_history[game.chapter_first_beat :]
     if chapter:
@@ -595,6 +618,20 @@ established. A claim listed in the action's bluffs is a lie: NPCs may see throug
 out.
 - skips_time: mark every candidate that jumps ahead in time, or moves the player to another place without the \
 player going there.
+- THE PLAYER'S TIME IS THEIRS. Never cut ahead in time (to the next morning, hours later) unless the player chose to \
+wait, rest or sleep (lets_time_pass) or asked to skip ahead: a player on their way somewhere is followed there, in \
+the present. Only the player decides when they leave: an NPC may tell them to go, but if they stay, the scene plays \
+on with them. Never choose a skips_time beat unless the player left, chose to wait or asked to skip: to move the \
+story on, put the jump to the player as a choice (someone proposes going, or sets a time to meet).
+- ONE STEP AT A TIME. A beat is what happens next, not a sequence: when the player sets out somewhere, the beat ends \
+on the way or on arrival, and what happens there waits for the player. Never play out a journey, an arrival and what \
+is done there in one beat.
+- Decide specifics or leave them to the NPC: never give examples ("e.g. three secrets"), which the others take as \
+fact. Terms already stated in the story (a price, a debt, a deal) stand as stated unless someone changes them in \
+the story.
+- milestone_updates: mark a milestone reached only when the story has already shown its completion condition met, \
+and say in the note on which turn and what happened ("turn 31: she signs the docket"); never on what is planned, \
+expected or only in view.
 - exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
 - The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
 of it only through what they can perceive later (consequences, traces, news).
@@ -631,10 +668,17 @@ gesture), no task another character must finish, no reaction of the world to the
 one of the answers, and never a choice the player has already made.
 - EVERY ANSWER IS AN ACT. Each answer the question is put with is something the player character does (gives it \
 up, tells her, signs, tears it, walks out with it); none is doing nothing ("or not", "or leave it open", "or hold \
-back"), so that a plain refusal is itself one of the answers. The question presumes nothing the story has not \
-established: no fact or intent is slipped into it ("tells her the truth, that…").
+back"), so that a plain refusal is itself one of the answers. None is a step towards the decision (going in, \
+sitting down, hearing someone out, agreeing to meet), and none is what another character decides or does (letting \
+someone settle it, an order that is not the player's to give): each is the player character's own act, with their \
+own means. The question presumes nothing the story has not established and rests only on what the player \
+character has seen or been told: no fact, figure or intent is slipped into it ("tells her the truth, that…").
+- THE QUESTION IS SPOKEN. In the beat that puts it (finale_move question), someone present puts the choice to the \
+player in their own words and names every answer (finale_asker_id), so that the player hears each way it can go.
 - PRESSURE COMES THROUGH THE PEOPLE. Give every NPC with a stake a private direction (what they want settled now, \
-and what they will do if it is not) and make them urgent, so that they act without waiting for the player. The \
+and what they will do if it is not) and make them urgent, so that they act without waiting for the player. What \
+they will do if the player does not is done on a later beat, once the player has had their turn to answer: never in \
+the beat that gives them the chance. The \
 limits on pressure are lifted: beats may stay high, and each one may raise the stakes.
 - EVERY BEAT CHANGES SOMETHING (finale_move). The staging beat puts the question (question). After it, a beat never \
 restates a demand and never adds a discovery, a new place or a new thing to examine: it raises the price of the \
@@ -668,8 +712,9 @@ beat is that answer taking effect: it may cost them, it is never void, and the q
 
 FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION ELSEWHERE (a new scene or a new place). If the \
 climax's condition is tied to what they left behind (a place, a thing, a person no longer here, a moment that has \
-passed), re-frame it (finale_climax, finale_answers): the same decision, as it faces them where they are now. You \
-may put the question again (finale_move question)."""
+passed), re-frame it (finale_climax, finale_answers): the same decision, as large as before, as it faces them where they \
+are now, with the same answers moved there. Never a narrower question or a step towards it, and never a choice the \
+player has already made (THE PLAYER'S ANSWERS SO FAR). You may put the question again (finale_move question)."""
 
 FINALE_WAIT_NOTE = """THE PLAYER HAS CHOSEN TO WAIT (lets_time_pass): time passes. Jump to the moment the nearest \
 thing that was due comes due (skips_time, finale_move consequence): the deadline falls, the one who was coming \
@@ -683,6 +728,22 @@ make, and nothing played out ahead of the player — a conversation they have ye
 they are still dealing with leaves before they have answered."""
 
 
+FINALE_SETTLED_NOTE = """ALREADY SETTLED IN THIS CHAPTER (reached): the climax is never one of these again, nor a \
+part of one or the act that met it. What they settled stands, and the question is what is still open after them:"""
+
+
+def reached_milestones(game: GameState) -> str:
+    """TASK-002.4: the chapter's milestones already reached, one line each, so the director does not restage one as
+    the climax (EXP-028: The Quiet House ch. 1 staged "make yourself known to Bessie" three runs running)."""
+    top = climax(game)
+    return "\n".join(
+        f"- {m.id} '{m.title}': {m.completion_condition}"
+        for m in game.arc.milestones
+        if (top is None or m.id != top.id)
+        and game.milestone_status.get(m.id, MilestoneStatus.PENDING) == MilestoneStatus.REACHED
+    )
+
+
 def _condition(game: GameState) -> str:
     """The open climax's completion condition, with the answers it was put with."""
     top = climax(game)
@@ -690,6 +751,16 @@ def _condition(game: GameState) -> str:
         return ""
     answers = "; ".join(game.climax_answers)
     return top.completion_condition + (f" (the answers put: {answers})" if answers else "")
+
+
+def finale_answers_so_far(game: GameState, before: int | None = None) -> str:
+    """The player's answers to the open question read on earlier finale turns, one line each ("" for none)."""
+    last = game.turn if before is None else before
+    return "\n".join(
+        f"- turn {t}: {r.answer}" + (f" — “{r.words.strip()}”" if r.words.strip() else "")
+        for t, r in sorted(game.finale_reads.items())
+        if t < last
+    )
 
 
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
@@ -700,9 +771,13 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     if top is None or climax_resolved(game):
         return f"\n\n{FINALE_RESOLVED_NOTE}"
     note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
+    if settled := reached_milestones(game):
+        note += f"\n{FINALE_SETTLED_NOTE}\n{settled}"
     if not game.finale_staged:
         return f"\n\n{note}"
     note += "\n" + FINALE_OPEN_NOTE.format(condition=_condition(game))
+    if answers := finale_answers_so_far(game):
+        note += f"\nTHE PLAYER'S ANSWERS SO FAR IN THIS FINALE:\n{answers}"
     if may_restage(game, action):
         note += f"\n{FINALE_REFRAME_NOTE}"
     if action is not None and action.lets_time_pass:
@@ -780,7 +855,7 @@ def director_user(
             # volatile
             B.Section(
                 f"NPC STATE NOW (private):\n{_json(npc_now)}\n\nCURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
-                f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns)}\n\n"
+                f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns, slow=slows_down(action))}\n\n"
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
@@ -968,6 +1043,7 @@ def actor_user(
             B.Section(
                 f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
                 + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
+                + (f"{ACTOR_WAITS}\n\n" if _CONDITIONAL.search(direction) else "")
                 + (f"{ACTOR_NO_REPEAT}\n\n" if _demand_stands(game) else "")
                 + f"THE MOMENT: {MOMENT[pressure]}\n\n"
                 + "What do you do in this beat?"
@@ -1007,6 +1083,9 @@ they did not witness (WHO KNOWS WHAT) or the player's private_speech without bei
 something they give, a promise or deal they make. Each is an accepted event with actor_ids ['{PLAYER_ID}'] that \
 keeps their names, titles and key terms verbatim (e.g. "the player says her mentor is Ottoline Vask of \
 Harrowmere"). Only the player establishes facts about the player's past: never commit ones they did not state.
+- Record terms when they are stated: a price, a debt, a deadline, the conditions of a deal, said by anyone, go into \
+an accepted event word for word ("Thistle states the debt: three secrets and safe passage through the Black-Briar"). \
+From then on they stand as stated unless someone changes them in the story.
 - An NPC recalling what the player established earlier is remembering, not inventing: NPC MEMORY lists the earlier \
 ledger events each proposing NPC witnessed or was told that bear on its proposal. Accept recall that matches them \
 (a paraphrase is fine); modify or reject only recall that they contradict or that the NPC could not know. When an \
@@ -1094,6 +1173,30 @@ OOC_ADJUDICATOR = {
 }
 
 
+def _read_line(read: FinaleRead) -> str:
+    """The adjudicator's line for the answer read on its own this turn: it sets finale_answer, and an answer settles
+    the climax."""
+    said = (
+        f" (“{read.words.strip()}”"
+        + (f"; {read.matches.strip()}" if read.matches.strip() else "")
+        + ")"
+    )
+    if read.answer in (FinaleAnswer.DECIDED, FinaleAnswer.REFUSED):
+        return (
+            f"THE PLAYER'S ANSWER THIS TURN, read against the question: {read.answer}{said}. It settles the "
+            "chapter's question on this turn: mark the climax reached and give finale_outcome from it.\n"
+        )
+    if read.answer == FinaleAnswer.DEFERRED:
+        return (
+            f"THE PLAYER'S ANSWER THIS TURN, read against the question: deferred{said}: they have put it off; "
+            "the question stays open.\n"
+        )
+    return (
+        "THE PLAYER'S ANSWER THIS TURN, read against the question: none yet; the question stays open unless "
+        "someone settles it without them.\n"
+    )
+
+
 def adjudicator_user(
     game: GameState,
     action: PlayerAction,
@@ -1104,9 +1207,11 @@ def adjudicator_user(
     settings: GameSettings = DEFAULT_GAME,
     nlp: NlpSettings = DEFAULT_NLP,
     budget: int = 0,
+    read: FinaleRead | None = None,
 ) -> str:
     """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices.
-    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``read``: the player's answer to the finale's
+    open question this turn, read on its own (``answer_read_user``)."""
     props = {
         cid: p.model_dump(
             include={
@@ -1144,8 +1249,9 @@ def adjudicator_user(
             "resolved, the scene stays in the present: no jump in time or place that the player did not make or ask "
             "for, and do not close the scene unless the player leaves it. NPCs under pressure act on their own, and "
             "what they do has consequences. On the turn the chapter's question is settled, mark the climax in "
-            "milestone_updates — reached when its completion condition is observably met, abandoned when it is "
-            "settled another way (the player refuses or walks away, or someone settles it without them) — and "
+            "milestone_updates — reached when the player gives their answer: one of the answers put, or one of "
+            "their own that disposes of the question, a refusal included; abandoned only when they walk away from "
+            "the question or someone settles it without them — and "
             "give finale_outcome, which states only what has happened. The outcome is whatever the player's choices "
             "made it: do not steer it. Do not close the scene on that turn: the player acts on the outcome first.\n"
             "Set finale_answer to what the player did with the question this turn. Their answer is theirs alone: "
@@ -1161,9 +1267,11 @@ def adjudicator_user(
             "the player's own words, in another form than the one asked for, or an option of their own that "
             "disposes of the question is an answer (decided, or refused when they turn the question down), and it "
             "counts on the turn it is given, whether or not anyone has reacted to it yet. Mark the climax reached "
-            "when it meets the completion condition, abandoned when it settles the question another way. NPCs may "
+            "on it, a refusal included. NPCs may "
             "answer it with a consequence; it is never void. A demand already made is not restated in this beat: "
-            "an NPC who has put it waits, answers what was said to them, or does what they said they would.\n"
+            "an NPC who has put it waits, answers what was said to them, or does what they said they would. What "
+            "an NPC will do if the player does not answer happens on a later turn, after the player has had theirs: "
+            "never in the beat that gives them the chance.\n"
             "A plain refusal to do what the question asks is an answer (refused): 'I will not', 'I close nothing', "
             "'no', also when it sits inside another act (they write it down, sign it, say it on the way out), and "
             "also when the condition did not list refusing. Read what the player says against the decision, not "
@@ -1176,6 +1284,7 @@ def adjudicator_user(
                 if game.climax_answers
                 else ""
             )
+            + (_read_line(read) if read is not None else "")
         )
     elif game.arc_state == ArcState.FINALE:
         finale = (
@@ -1208,6 +1317,7 @@ def adjudicator_user(
             B.Section(
                 f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
                 f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\n"
+                + (f"{clock}\n\n" if (clock := clock_note(game)) else "")
                 + (
                     f"RECENT CLOSING IMAGES kept returning to: {', '.join(motifs)}. End this beat on something "
                     "else, or on nothing.\n\n"
@@ -1232,6 +1342,39 @@ def adjudicator_user(
             ),
         ],
         budget,
+    )
+
+
+# the clock: shown once the scene's time has stood this many turns, or across this many places
+CLOCK_TURNS = 6
+CLOCK_PLACES = 3
+
+
+def clock_due(game: GameState) -> bool:
+    """The scene's time has stood long enough that the time of day should have moved on: across ``CLOCK_PLACES``
+    places, or ``CLOCK_TURNS`` turns once a new scene has begun under the same time. Within one scene the turns alone
+    don't move it (a long exchange is minutes, however many turns it takes), and the finale's open climax keeps its
+    moment (0.4.x-phase0-final-run.md, Thistle g31c t29: the turn count turned a standoff of moments into hours).
+    The player's own waiting moves it on its own (``planner_checks._clock_problems``)."""
+    if not game.scene.time or (game.arc_state == ArcState.FINALE and not climax_resolved(game)):
+        return False
+    turns, places = game.turn - game.time_set_turn, len(game.time_places)
+    new_scene = game.scene_start_turn > game.time_set_turn
+    return places >= CLOCK_PLACES or (new_scene and turns >= CLOCK_TURNS)
+
+
+def clock_note(game: GameState) -> str:
+    """How long the scene's time has stood (devel/docs/experiments/0.4.x-phase0-final-run.md: "Tuesday morning" for 20
+    turns across six places, "Late night" for a whole game; nothing moved the clock unless a beat skipped time). The
+    adjudicator check (``planner_checks._clock_problems``) holds it to the note."""
+    if not clock_due(game):
+        return ""
+    turns, places = game.turn - game.time_set_turn, len(game.time_places)
+    where = f", across {places} places" if places > 1 else ""
+    return (
+        f"THE CLOCK: the time has been '{game.scene.time}' for {turns} turns{where}. Time passes in play: when what "
+        "happens would have moved the clock on (a journey, a long talk, a meal, a search), give the time it is now "
+        "in scene_update.time — never a jump the player did not make, just the time their own doings have taken."
     )
 
 
@@ -1413,7 +1556,10 @@ def continuity_user(
     previous: str,
     suspects: Sequence[str] = (),
     missing: Sequence[str] = (),
+    *,
+    voice: str = "",
 ) -> str:
+    """``voice``: for a card not told in the second person, its voice as a rule (``narration._voice_rule``)."""
     secrets = {  # the card's, and the promoted newcomers' in play: static per chapter, cache-friendly
         c.name: c.secrets
         for c in {x.id: x for x in [*game.base.characters, *profiled(game)]}.values()
@@ -1432,6 +1578,15 @@ def continuity_user(
             "\n\nA MODEL CHECK SUGGESTS THESE PLANNED MOMENTS MAY BE MISSING FROM THE PROSE — verify each against "
             "the prose: flag missing_moment only if it is really absent (a paraphrase or an implied action counts as "
             "present):\n" + "\n".join(f"- {m}" for m in missing)
+        )
+    if voice:
+        flagged += (
+            f"\n\nTHIS STORY HAS A VOICE OF ITS OWN — the prose must {voice}. The beat sheet is written to the "
+            "player in the second person and present tense; the prose is not. A passage that slips out of the "
+            "story's person or tense, names its first-person narrator in the third person while they are in the "
+            'scene, or follows the player as "you" with the narrator gone is a slip (kind other, verdict rewrite). '
+            "A scene the first-person narrator is not in is told in the third person: that is the story's voice, "
+            "not a slip, and never ask for the narrator to imagine or guess it."
         )
     return (
         f"CHARACTER SECRETS (must not leak unless the beat sheet's may_state allows it):\n{_json(secrets)}\n\n"
@@ -1471,7 +1626,10 @@ PURPOSES = {
     Purpose.CHAPTER: (
         (
             "Plan the opening beat of a new chapter: bridge the time skip, establish the new scene and make the "
-            "new tension felt."
+            "new tension felt. It starts from how the last chapter ended (HOW THE LAST CHAPTER ENDED, THE "
+            "PLAYER'S LAST TURNS) and never contradicts it: what the player kept they still have, what they gave "
+            "away or paid is gone, what they settled stays settled, and where they said they would go next is "
+            "where the chapter picks up."
         ),
         ", inviting the player to act. No option menus, no questions to the player.",
     ),
@@ -1513,9 +1671,31 @@ def opening_user(game: GameState) -> str:
     )
 
 
+LAST_TURNS = 3  # the player's last inputs of a chapter, shown to the next chapter's planning
+LAST_TURN_CHARS = 600
+
+
+def last_player_turns(game: GameState, n: int = LAST_TURNS) -> str:
+    """The player's last ``n`` inputs, verbatim (shortened), with their turns: what they said and did as the chapter
+    ended (devel/docs/experiments/0.4.x-phase0-final-run.md: chapter openings that undid a payment, dropped an item the
+    player kept, or overrode where the player said they would go next)."""
+    said = [e for e in game.transcript if e.kind == EntryKind.PLAYER and e.text.strip()][-n:]
+    return (
+        "\n".join(f"[turn {e.turn}] {e.text.strip()[:LAST_TURN_CHARS]}" for e in said) or "(none)"
+    )
+
+
+def last_ending(game: GameState) -> str:
+    """How the chapter that just ended ended (after ``apply_chapter`` it is in ``chapters``)."""
+    ending = game.chapters[-1].ending if game.chapters else game.finale_ending
+    return ending or "(see the story so far)"
+
+
 def chapter_opening_user(game: GameState, time_skip: str) -> str:
     return (
-        f"STORY SO FAR:\n{scene_history(game)}\n\n{_chapter_arc(game)} (the central question is private)\n"
+        f"STORY SO FAR:\n{scene_history(game)}\n\nHOW THE LAST CHAPTER ENDED: {last_ending(game)}\n\n"
+        f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
+        f"{_chapter_arc(game)} (the central question is private)\n"
         f"TIME SKIP: {time_skip or 'none'}\n\nOPENING SCENE:\n{public_scene(game)}\nSCENE GOAL (private): {game.scene.scene_goal}"
     )
 
@@ -1533,6 +1713,55 @@ def epilogue_user(game: GameState) -> str:
     )
 
 
+# --- the finale's answer, read on its own ---
+
+ANSWER_READ_SYSTEM = """You read one input of the player in an interactive story's chapter finale. A question has \
+been put to the player character, with the answers it was put with. Say what the player did with it in THE \
+PLAYER'S INPUT, and only there: what others said or did does not count.
+
+- decided: they answered it, in plain words of their own or by an act they finished: one of the answers put, or \
+one of their own that disposes of the question (another form than the one asked for counts).
+- refused: they turned down what the question asks of them: a plain refusal to do it ("I will not", "no", "I close \
+nothing"), also inside another act (written down, said on the way out), and also when refusing was not among the \
+answers put. An answer that denies what the question takes for granted is an answer too.
+- deferred: they put it off: asked for time, a provisional or conditional yes, changed the subject, or kept it for \
+a later meeting they name. Turning down something else (a word someone used for them, a side demand, a place or a \
+time) while the decision itself stays open is deferred or none, not refused.
+- none: they have not answered yet: they ask, bargain, read, look for another way, begin an act they have not \
+finished, make an offer on a condition, or promise to do here something they could do now. Also none when the \
+question has not reached them, and when they say they do not know or cannot answer, or answer with a question: \
+that is not a refusal. A step towards the decision (going in, sitting down to listen, hearing someone out) is none \
+too, even when one of the answers put names that step: the question is answered when they decide what it is about.
+
+A decision about something the story has set for later counts when it is given in plain words. Quote the words or \
+the act that give the answer, short."""
+
+ANSWER_READ_PROSE_CHARS = 1500  # the end of the last passage the player read
+ANSWER_READ_INPUT_CHARS = 1500
+
+
+def answer_read_user(game: GameState, action: PlayerAction, text: str) -> str:
+    """The open question, its answers, the passage the player answered, and their input this turn."""
+    top = climax(game)
+    question = top.completion_condition if top else ""
+    answers = (
+        "\n".join(f"- {a}" for a in game.climax_answers)
+        or "(not listed: any answer that settles it)"
+    )
+    last = next(
+        (e.text for e in reversed(game.transcript) if e.kind in PROSE_KINDS and e.turn < game.turn),
+        "",
+    )
+    earlier = finale_answers_so_far(game)
+    return (
+        f"THE QUESTION PUT TO THE PLAYER (settled when): {question}\nTHE ANSWERS IT WAS PUT WITH:\n{answers}\n\n"
+        + (f"WHAT THE PLAYER ANSWERED ON EARLIER TURNS:\n{earlier}\n\n" if earlier else "")
+        + f"THE PASSAGE THE PLAYER HAS JUST READ (its end):\n{last[-ANSWER_READ_PROSE_CHARS:] or '(none)'}\n\n"
+        f"THE PLAYER'S INPUT ({game.player.name}):\n{text[:ANSWER_READ_INPUT_CHARS]}\n\n"
+        f"AS INTERPRETED: {action.summary}"
+    )
+
+
 # --- the chapter's outcome ---------------------------------------------------------------------
 
 OUTCOME_SYSTEM = """You keep the record of an interactive story. A chapter has just ended. State how its central \
@@ -1543,6 +1772,8 @@ never credit them with words, promises or decisions that are not there.
 - Nothing planned, offered, implied or expected counts as done. Do not carry over the wording of the question or of \
 the climax's condition: say what happened instead.
 - If the player gave their own answer, say what it was. If the question was left open, say so in a few words; do not repeat the question.
+- When the record names the turn the question was settled, that turn's input is the answer: say what the player \
+answered there and what came of it, not what the last turn happened to be about.
 - Keep to the answer and what came of it: leave out how the scene got there.
 - The chapter ends at THE SCENE NOW, its last turn: nothing after it has happened. What is due later (a sailing, a \
 meeting, a deadline) has not come yet: never say that it came, passed or was missed."""
@@ -1565,8 +1796,11 @@ def outcome_user(game: GameState) -> str:
         events = [e.description for e in game.ledger if e.turn == t]
         if t not in said and t not in game.turn_summaries and not events:
             continue
+        settled = (
+            " (THE QUESTION WAS SETTLED ON THIS TURN)" if t == game.climax_resolved_turn else ""
+        )
         record.append(
-            f"TURN {t}\nTHE PLAYER'S INPUT: {said.get(t, '(none)')[:OUTCOME_INPUT_CHARS]}\n"
+            f"TURN {t}{settled}\nTHE PLAYER'S INPUT: {said.get(t, '(none)')[:OUTCOME_INPUT_CHARS]}\n"
             f"WHAT HAPPENED: {game.turn_summaries.get(t, '(no summary)')}"
             + "".join(f"\n- {d}" for d in events)
         )
@@ -1576,6 +1810,10 @@ def outcome_user(game: GameState) -> str:
         if top
         else "(none)"
     )
+    if top and game.climax_resolved_turn:
+        status += f", on turn {game.climax_resolved_turn}"
+        if (r := game.finale_reads.get(game.climax_resolved_turn)) and r.words.strip():
+            status += f": the player {r.answer} — “{r.words.strip()}”"
     return (
         f"{_chapter_arc(game)}\nTHE CLIMAX: {status}\n\n"
         f"THE RECORD OF THE CHAPTER'S LAST TURNS:\n\n"
@@ -1592,6 +1830,13 @@ Design the next chapter so the story can continue: it must grow out of what actu
 - previous_summary: what the ended chapter amounted to.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
+- The new chapter starts from how the last one ended: HOW IT ENDED, THE PLAYER'S LAST TURNS and what the player \
+carries (CURRENT SCENE) are facts. Never undo them: an answer given, a debt paid, a thing kept or given away stays \
+so. When the player said what they would do or where they would go next, the chapter opens on that.
+- scene.notable_objects: things only, each with its state. A creature or person is not an object, and no object \
+waits for a trigger ("turns whenever someone says…"): what will happen belongs in the milestones and surprises.
+- Fill every title: the chapter's, each milestone's and each ending's; and give the arc its premise and central \
+question.
 - First re-evaluate the ended chapter as a whole. It may have ended before its milestones were reached: carry over \
 at most 2 unfinished milestones that still matter, with their completion conditions unchanged; the rest of what is \
 unfinished goes on as threads or is dropped. Build on what actually happened and what the player showed interest \
@@ -1631,6 +1876,7 @@ def chapter_user(game: GameState) -> str:
     ]
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
+        f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"

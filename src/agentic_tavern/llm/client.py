@@ -9,6 +9,7 @@ import types
 import typing
 from enum import Enum
 from typing import Any, Literal, cast, get_args, get_origin
+from urllib.parse import urlsplit
 
 from openai import (
     APIConnectionError,
@@ -46,6 +47,29 @@ MAX_TOKENS = 16000
 TIMEOUT_S = 240
 STATUS_TIMEOUT_S = 5.0  # the online check (GET /models)
 LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
+
+# Session headers a gateway can read to keep one conversation on the replica that holds its prompt cache:
+# ``x-session-id`` is what OpenRouter and Vercel AI Gateway use, and LiteLLM's fallback pattern matches any
+# ``x-<vendor>-session-id`` (at least 8 characters of letters, digits, hyphens or underscores).
+SESSION_HEADER = "x-session-id"
+VENDOR_SESSION_HEADER = "x-tavern-session-id"
+# What a gateway accepts as a session id (LiteLLM, opencode go: ``^[A-Za-z0-9_-]{8,}$``). An id it rejects is
+# dropped, and a provider that requires one then refuses the request (opencode go: MissingSessionID).
+SESSION_ID_MIN = 8
+_NOT_SESSION_CHAR = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def session_id(session: str) -> str:
+    """``session`` as a gateway accepts it: other characters become ``-``, and a short id is padded with ``_``."""
+    return _NOT_SESSION_CHAR.sub("-", session).ljust(SESSION_ID_MIN, "_")
+
+
+def session_headers(session: str | None) -> dict[str, str]:
+    """Headers that pin one conversation's calls to the server holding its prompt cache."""
+    if not session:
+        return {}
+    sid = session_id(session)
+    return {SESSION_HEADER: sid, VENDOR_SESSION_HEADER: sid}
 
 
 def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
@@ -98,13 +122,17 @@ def json_schema(model: type[BaseModel], require: tuple[str, ...] = ()) -> dict:
             node = defs[node["$ref"].split("/")[-1]]
         return node
 
-    def walk(node: object) -> None:
+    def walk(node: object, *, fields: bool = False) -> None:
+        """``fields``: ``node`` is a ``properties`` map, whose keys are field names: a field called "title" is kept
+        (until 2026-11-18 it was dropped with the annotations, so a schema-bound model could give no title at all:
+        devel/docs/experiments/0.4.x-phase0-final-run.md, Gemma's empty chapter, milestone and ending titles)."""
         if isinstance(node, dict):
-            node.pop("title", None)
+            if not fields:
+                node.pop("title", None)
             if node.get("type") == "object" and "properties" in node:
                 node["additionalProperties"] = False
-            for v in node.values():
-                walk(v)
+            for k, v in node.items():
+                walk(v, fields=k == "properties" and not fields)
         elif isinstance(node, list):
             for v in node:
                 walk(v)
@@ -114,7 +142,10 @@ def json_schema(model: type[BaseModel], require: tuple[str, ...] = ()) -> dict:
         node = schema
         parts = path.split(".")
         for part in parts[:-1]:
-            node = resolve(node["properties"][part])
+            if part.endswith("[]"):  # "arc.milestones[].title": the field of every item
+                node = resolve(resolve(node["properties"][part[:-2]])["items"])
+            else:
+                node = resolve(node["properties"][part])
         node["required"] = list(dict.fromkeys([*node.get("required", []), parts[-1]]))
         leaf = node["properties"][parts[-1]]
         target = resolve(leaf) if "$ref" in leaf else leaf
@@ -137,11 +168,42 @@ def _extract_json(text: str) -> str:
     return text
 
 
+CHECK_FIXES = (
+    2  # check fixes at most: the second only when the first broke a rule its answer had kept
+)
+RULE_KEY_CHARS = (
+    40  # a check's message opens with its rule; what follows names the case (quotes, ids)
+)
+
+
+def _rule(problem: str) -> str:
+    """Which rule a check message is about, so a fix that breaks another rule shows as new."""
+    return problem[:RULE_KEY_CHARS]
+
+
+def _best[T](checked: list[tuple[T, LLMCall, list[str]]]) -> T:
+    """The checked answer with the fewest rule breaks (the earliest on a tie: a fix that only trades one break for
+    another is not kept), marked as the call that counts."""
+    result, call, problems = min(checked, key=lambda c: len(c[2]))
+    call.ok = True
+    call.error = "check (kept): " + "; ".join(problems)
+    return result
+
+
 def _lookup(model: BaseModel, path: str) -> object:
-    value: object = model
-    for part in path.split("."):
-        value = getattr(value, part, None)
-    return value
+    """The value at a dotted ``path``. A ``name[]`` part stands for every item of that list: the path is filled when
+    it is filled in each item (an empty list counts as filled; require the list itself to forbid that)."""
+
+    def get(value: object, parts: list[str]) -> object:
+        if not parts:
+            return value
+        part, rest = parts[0], parts[1:]
+        if part.endswith("[]"):
+            items = getattr(value, part[:-2], None) or []
+            return all(get(item, rest) for item in items)
+        return get(getattr(value, part, None), rest)
+
+    return get(model, path.split("."))
 
 
 class LLMError(RuntimeError):
@@ -214,6 +276,9 @@ class LLMClient:
             timeout=config.timeout or TIMEOUT_S,
             default_headers={"User-Agent": USER_AGENT},  # replaces the SDK's "AsyncOpenAI/Python …"
         )
+        self.host = urlsplit(config.base_url).netloc.rpartition("@")[
+            2
+        ]  # for the call records; no credentials
         self.context: ContextInfo | None = (
             ContextInfo(config.context, "tavern.toml") if config.context else None
         )
@@ -298,11 +363,20 @@ class LLMClient:
     def label(self) -> str:
         return f"{self.config.role}: {self.config.model}"
 
-    def params(self, stage: str, temperature: float, max_tokens: int) -> dict[str, Any]:
-        """Request parameters for ``stage``: caller defaults < model config < per-role overrides."""
+    def params(
+        self, stage: str, temperature: float, max_tokens: int, *, session: str | None = None
+    ) -> dict[str, Any]:
+        """Request parameters for ``stage``: caller defaults < model config < per-role overrides.
+
+        ``session`` adds a ``prompt_cache_key`` per stage (``<session>-<stage>``, in the session id's own
+        characters), so each stage's traffic finds its own warm prefix cache; a ``prompt_cache_key`` set in the
+        config's ``extra`` wins over the generated one.
+        """
         cfg = self.config
         role = cfg.roles.get(stage) or {}
         extra = _deep_merge(cfg.extra, role.get("extra") or {})
+        if session:
+            extra = {"prompt_cache_key": session_id(f"{session}-{stage}"), **extra}
         return {
             "temperature": role.get("temperature", temperature),
             "max_tokens": role.get("max_tokens") or cfg.max_tokens or max_tokens,
@@ -319,6 +393,12 @@ class LLMClient:
         del call, first_token
         return round(time.perf_counter() - started, 2)
 
+    def _note_served(self, call: LLMCall, response: object) -> None:
+        """Record on ``call`` which model answered, from a completion or a stream chunk (a later chunk that
+        names none keeps what an earlier one gave). ``llm.replay.ReplayClient`` keeps the recorded values."""
+        call.served_model = getattr(response, "model", None) or call.served_model
+        call.fingerprint = getattr(response, "system_fingerprint", None) or call.fingerprint
+
     async def prose(
         self,
         *,
@@ -331,12 +411,16 @@ class LLMClient:
         max_tokens: int = 700,
         stop: tuple[str, ...] = (),
         retries: int = 1,
+        session: str | None = None,
     ) -> str:
         """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive."""
         cfg = self.config
         stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
         params = self.params(
-            stage, cfg.temperature if cfg.temperature is not None else temperature, max_tokens
+            stage,
+            cfg.temperature if cfg.temperature is not None else temperature,
+            max_tokens,
+            session=session,
         )
         last_error = ""
         for attempt in range(1, retries + 2):
@@ -345,6 +429,7 @@ class LLMClient:
                 label=label,
                 attempt=attempt,
                 model=cfg.model,
+                host=self.host,
                 role=cfg.role,
                 mode="prose",
                 messages=list(messages),
@@ -362,9 +447,11 @@ class LLMClient:
                     stop=stops or None,
                     stream=True,
                     stream_options={"include_usage": True},
+                    extra_headers=session_headers(session),
                     **params,
                 )
                 async for chunk in stream:
+                    self._note_served(call, chunk)
                     if chunk.usage:
                         _record_usage(call, chunk.usage)
                     if not chunk.choices:
@@ -414,12 +501,14 @@ class LLMClient:
         retries: int = 2,
         require: tuple[str, ...] = (),
         check: Callable[[T], Sequence[str]] | None = None,
+        session: str | None = None,
     ) -> T:
         """Call the model and parse its JSON into ``output``.
 
         ``require`` lists dotted field paths that must be non-empty for the answer to count.
-        ``check`` lists rule breaks in a valid answer (soft): the answer is shown back once with them to fix, and the
-        best answer so far is returned if the fix does not come back clean.
+        ``check`` lists rule breaks in a valid answer (soft): the answer is shown back once with them to fix (twice
+        when the fix breaks a rule the answer before it kept), and the answer with the fewest breaks is returned if
+        no fix comes back clean (the earliest on a tie).
         """
         system = (
             f"{system}\n\nRespond with a single JSON object only, matching this structure "
@@ -436,7 +525,7 @@ class LLMClient:
             *base,
             {"role": "user", "content": JSON_NUDGE},
         ]
-        params = self.params(stage, temperature, MAX_TOKENS)
+        params = self.params(stage, temperature, MAX_TOKENS, session=session)
         schema = self.config.response_format == "json_schema"
         response_format = (
             {
@@ -447,15 +536,14 @@ class LLMClient:
             else {"type": "json_object"}
         )
         last_error = ""
-        fallback: tuple[T, LLMCall] | None = (
-            None  # a valid answer that failed ``check``, in case the fix fails
-        )
+        checked: list[tuple[T, LLMCall, list[str]]] = []  # valid answers and the rules each broke
         for attempt in range(1, retries + 2):
             call = LLMCall(
                 stage=stage,
                 label=label,
                 attempt=attempt,
                 model=self.config.model,
+                host=self.host,
                 role=self.config.role,
                 mode="schema" if schema else "json",
                 messages=list(messages),
@@ -469,6 +557,7 @@ class LLMClient:
                     model=self.config.model,
                     messages=messages,
                     response_format=response_format,
+                    extra_headers=session_headers(session),
                     **params,
                 )
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
@@ -479,6 +568,7 @@ class LLMClient:
                     raise self.config_error(exc) from exc
                 continue
             call.latency_s = self._elapsed(call, started)
+            self._note_served(call, response)
             choice = response.choices[0]
             content = choice.message.content or ""
             call.raw_response = content
@@ -527,30 +617,35 @@ class LLMClient:
                 ]
                 continue
             problems = list(check(result)) if check else []
-            if problems and fallback is None and attempt <= retries:
+            checked.append((result, call, problems))
+            if not problems:
+                call.ok = True
+                return result
+            # One fix; a second only when the fix broke a rule the answer before it kept, with both sets of rules
+            # named (devel/docs/experiments/0.4.x-phase0-final-run.md: a finale pacing fix moved the player
+            # across the map, a rule the first answer had kept, and the fix was kept unchecked).
+            earlier = {_rule(p) for _, _, ps in checked[:-1] for p in ps}
+            new_break = any(_rule(p) not in earlier for p in problems)
+            second = len(checked) == CHECK_FIXES
+            if attempt <= retries and (len(checked) == 1 or (second and new_break)):
                 call.error = "check: " + "; ".join(problems)
                 last_error = call.error
-                fallback = (result, call)
+                text = "That answer breaks these rules:\n" + "\n".join(f"- {p}" for p in problems)
+                if second:
+                    text += (
+                        "\nThe answer before it broke these, which the corrected answer must not break either:\n"
+                        + "\n".join(f"- {p}" for p in checked[0][2])
+                    )
                 messages = [
                     *base,
                     {"role": "assistant", "content": content},
                     {
                         "role": "user",
-                        "content": "That answer breaks these rules:\n"
-                        + "\n".join(f"- {p}" for p in problems)
-                        + "\nReturn the corrected, complete JSON object only.",
+                        "content": text + "\nReturn the corrected, complete JSON object only.",
                     },
                 ]
                 continue
-            call.ok = True
-            if problems:  # still not clean after one fix: keep it, the stage's own fixes and Validate take over
-                call.error = "check (kept): " + "; ".join(problems)
-            return result
-        if (
-            fallback is not None
-        ):  # the fix attempts failed outright: the checked answer is still usable
-            result, call = fallback
-            call.ok = True
-            call.error = call.error.replace("check: ", "check (kept): ", 1)
-            return result
+            return _best(checked)
+        if checked:  # the fix attempts failed outright: the checked answers are still usable
+            return _best(checked)
         raise LLMError(f"{label}: failed after {retries + 1} attempts: {last_error}")

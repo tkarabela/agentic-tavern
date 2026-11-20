@@ -46,6 +46,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             trace=st.calls,
             temperature=0.3,
             require=("summary",),
+            session=game.game_id,
         )
         introduced = register_all(game, action.new_people)
         action.addressed_character_ids = resolve(

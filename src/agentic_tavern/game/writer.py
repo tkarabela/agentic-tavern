@@ -186,6 +186,43 @@ def narration_voice(game: GameState) -> NarrationVoice:
     )
 
 
+_NARRATOR_PART = 4  # a shorter part of a name ("Leo") matches too much in a directive's text
+
+
+def narrator(game: GameState) -> str:
+    """The id of the card character who narrates in the first person: the one a first-person style directive names
+    ("Write Leo Marrin's replies as his first-person, past-tense narration"), else ""."""
+    a = game.base.analysis
+    if a is None or narration_voice(game).person != "first":
+        return ""
+    for d in a.style_directives:
+        if not (m := _PERSON.search(d)) or m.group(1).lower() != "first":
+            continue
+        low = d.lower()
+        for c in game.base.characters:
+            parts = [c.name, *(p for p in c.name.split() if len(p) >= _NARRATOR_PART)]
+            if any(re.search(rf"(?<!\w){re.escape(p.lower())}(?!\w)", low) for p in parts):
+                return c.id
+    return ""
+
+
+def voice_reminder(game: GameState) -> str:
+    """For a card told in another voice than the second person: the beat sheet says "you", the prose must not
+    (devel/docs/experiments/0.4.x-phase0-final-run.md: Leo's closing lines pasted the beat sheet's second-person,
+    present-tense hook on 27 of 41 turns, and two passages followed Evelyn as "you")."""
+    voice = narration_voice(game)
+    if voice.second_person:
+        return ""
+    by = P.name_of(game, cid) if (cid := narrator(game)) else ""
+    return (
+        f'(This note is written to {game.player.name} as "you", in the present tense. The prose is told in '
+        f"{voice.label}"
+        + (f", by {by}" if by else "")
+        + ": retell every line of this note in that voice, the "
+        "closing moment too, and never paste a line of it.)"
+    )
+
+
 OOC_PATTERN = re.compile(
     r"\(\([^)]*(?:\)(?!\))[^)]*)*\)\)|\[\s*OOC\b[^\]]*\]|\bOOC:[^\n]*", re.IGNORECASE
 )
@@ -221,6 +258,8 @@ def _story_so_far(game: GameState, start: int, cut: int = 0) -> str:
 
 def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
     lines = [f"Where we are: {P.public_scene(game, viewer=PLAYER_ID).replace(chr(10), '; ')}"]
+    if reminder := voice_reminder(game):
+        lines.insert(0, reminder)
     moods = []
     for cid in [
         c for c in game.scene.present_character_ids if c in P.characters(game)
@@ -278,11 +317,18 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
             + "; ".join(sheet.may_state)
         )
     # the length and where to stop in one instruction (roadmap §4.3); a beat sheet may leave the hook out
-    stop = (
-        f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"
-        if sheet.closing_hook
-        else f"Stop where it is {game.player.name}'s turn: add no closing image of your own."
-    )
+    voice = narration_voice(game)
+    if not sheet.closing_hook:
+        stop = f"Stop where it is {game.player.name}'s turn: add no closing image of your own."
+    elif voice.second_person:
+        stop = (
+            f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"
+        )
+    else:
+        stop = (
+            f"Stop at this moment — retell it in {voice.label}, in your own words, never copying this line: "
+            f"{sheet.closing_hook}"
+        )
     lines.append(f"Length: {LENGTH_HINT[sheet.length]}, then stop. {stop}")
     if correction:
         lines.append(f"Important: {correction}")

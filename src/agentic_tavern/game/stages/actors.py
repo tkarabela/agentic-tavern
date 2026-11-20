@@ -76,6 +76,7 @@ async def _act(
             temperature=0.8,
             require=("intent",),
             check=lambda p: actor_problems(game, cid, p),
+            session=game.game_id,
         )
         turn.proposals[cid] = proposal
         said = f"says: {proposal.speech_intent}" if proposal.speech_intent else ""

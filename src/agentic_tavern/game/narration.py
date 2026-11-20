@@ -15,6 +15,7 @@ from . import writer as W
 from .budget import role_budget
 from .enums import PROSE_KINDS, EntryKind, Purpose, ReviewMode, StepKind, Verdict
 from .llm_schemas import ContinuityCheck, NarrationPlan
+from .planner_checks import strip_triggers
 from .steps import ContinuityStep, WriterStep
 from .transcript import add, step, touch
 from .transcript import audience as everyone_present  # write_prose has an `audience` argument
@@ -49,14 +50,14 @@ async def plan_narration(
             trace=st.calls,
             temperature=0.8,
             require=("beat_sheet.moments",),
+            session=game.game_id,
         )
         apply_npc_updates(game, plan.npc_updates)
         if purpose in (Purpose.OPENING, Purpose.CHAPTER):
             # sort the opening scene's objects into "here" and "carried"
-            if plan.scene_objects:
-                game.scene.notable_objects = list(
-                    dict.fromkeys(o.strip() for o in plan.scene_objects if o.strip())
-                )
+            objects, _ = strip_triggers([o.strip() for o in plan.scene_objects if o.strip()])
+            if objects:
+                game.scene.notable_objects = list(dict.fromkeys(objects))
             for item in plan.player_carries:
                 carry(game, item, assumed=item.assumed)
         st.summary = (
@@ -190,6 +191,7 @@ async def _draft(
             "on_delta": on_delta,
             "max_tokens": max_tokens,
             "stop": W.writer_stops(game),
+            "session": game.game_id,
         }
         fallback = False
         try:
@@ -252,10 +254,23 @@ async def _review(
     # are only *suspects*: the regex cannot tell "you nod" from "she waits until you answer", so when the planner
     # editor runs it judges them; without the editor (disabled or failed) they count as problems, as before.
     # Naming the player is a slip only in the second person (a card may ask for another voice: W.narration_voice).
-    second = W.narration_voice(game).second_person
+    # In another voice the closing line is retold, not pasted, and a first-person narrator stays "I".
+    voice = W.narration_voice(game)
+    second = voice.second_person
+    voice_problems: list[str] = []
+    if not second:
+        teller = W.narrator(game)
+        voice_problems = C.voice_issues(
+            text,
+            sheet.closing_hook,
+            P.name_of(game, teller) if teller else "",
+            first_person=voice.person == "first",
+            past_tense=voice.tense == "past",
+            narrator_present=teller in game.scene.present_character_ids,
+        )
     problems = (
         C.quote_issues(text, sheet)
-        + (C.pov_issues(text, game.player.name) if second else [])
+        + (C.pov_issues(text, game.player.name) if second else voice_problems)
         + C.exact_words_issues(game, text, sheet)
     )
     if purpose == Purpose.TURN:
@@ -279,11 +294,20 @@ async def _review(
                     label="continuity check" + ("" if first else " (re-check)"),
                     system=P.continuity_system(game),
                     user=P.continuity_user(
-                        game, text, sheet, player_text, facts, previous, suspects, missing
+                        game,
+                        text,
+                        sheet,
+                        player_text,
+                        facts,
+                        previous,
+                        suspects,
+                        missing,
+                        voice="" if second else _voice_rule(game),
                     ),
                     output=ContinuityCheck,
                     trace=st.calls,
                     temperature=0.2,
+                    session=game.game_id,
                 )
                 issues, judged = check.issues, True
             except Exception as exc:  # noqa: BLE001 - the editor is advisory: never fail the turn over it
@@ -380,6 +404,26 @@ def _agency_suspects(game: GameState, text: str, player_text: str) -> list[str]:
     return C.agency_violations(text, game.player.name, player_text, strong_only=True)
 
 
+def _voice_rule(game: GameState) -> str:
+    """The card's voice as a rule for the writer and the editor (a card not told in the second person)."""
+    voice = W.narration_voice(game)
+    teller = W.narrator(game)
+    told = f", told by {P.name_of(game, teller)} as “I” (never by name)" if teller else ""
+    if teller and teller not in game.scene.present_character_ids:
+        # the writer's own rule (W.NarrationVoice.rule); the editor rejected it as "not first person" and its
+        # rewrites turned the scene into "I imagine her…" (0.4.x-phase0-final-run.md, Leo g31c t13-15)
+        who = P.name_of(game, teller)
+        return (
+            f"tell this scene in the third person, {voice.tense} tense, since {who}, the narrator, is not in it: "
+            f"what happens, not {who} imagining or guessing it (no “I”), the closing moment too; retell it in "
+            "your own words, never paste a line of the narrator note"
+        )
+    return (
+        f"write the whole passage in {voice.label}{told}, the closing moment too: retell it in your own words, "
+        "never paste a line of the narrator note"
+    )
+
+
 def _correction(
     game: GameState, problems: list[str], issues: Iterable[ContinuityIssue] = ()
 ) -> str:
@@ -396,6 +440,8 @@ def _correction(
                 f'write in the second person: outside dialogue {game.player.name} is always "you", '
                 f'never "{game.player.name}"'
             )
+        elif p.startswith((C.HOOK_COPIED, C.NARRATOR_NAMED, C.NO_NARRATOR)):
+            notes.append(_voice_rule(game))
         elif p.startswith(C.EXACT_WORDS):
             notes.append(p.removeprefix(f"{C.EXACT_WORDS}: "))
         elif p.startswith(C.ECHO):
