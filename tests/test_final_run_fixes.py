@@ -190,7 +190,7 @@ def test_the_adjudicator_moves_the_clock_when_it_is_due(game):
 
 
 def test_an_older_save_gets_its_clock_from_the_commits(game):
-    data = game.model_dump(mode="json")
+    data = game.model_dump(mode="json") | {"version": "0.4.1"}  # before the clock
     del data["time_set_turn"], data["time_places"]
     data["transcript"] = [
         {

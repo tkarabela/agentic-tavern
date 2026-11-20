@@ -36,7 +36,7 @@ from .enums import (
 from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 
 
 class EventRecord(BaseModel):
