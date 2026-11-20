@@ -50,6 +50,12 @@ temperature = 0.9          # overrides the engine default for prose
                            # context and [writer.roles] still apply to it.
 # stop = ["\nUser:"]       # extra stop strings (the player's name is always a stop)
 
+# A writer that thinks (a cloud reasoning model, or the planner writing the prose): its reasoning counts against the
+# per-beat budget and can cut the end of a beat (EXP-037: 3 of 36 beats cut at 600 tokens). Raise the cap per stage,
+# which also applies when the planner writes the prose (a plain max_tokens above does not then):
+# [writer.roles.writer]
+# max_tokens = 4096        # a cap only: the beat's length is asked for in paragraphs, so beats do not get longer
+
 # Backend-specific samplers, sent as extra_body. Names differ per server:
 # KoboldCpp: min_p, rep_pen, rep_pen_range, dry_multiplier; llama.cpp: min_p, repeat_penalty; ...
 [writer.extra]
