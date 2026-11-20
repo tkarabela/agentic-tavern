@@ -5,6 +5,7 @@ import shutil
 
 import pytest
 
+from agentic_tavern import provenance
 from agentic_tavern.game import transcript
 from agentic_tavern.game.enums import EntryKind
 from agentic_tavern.game.state import StepInfo
@@ -127,7 +128,30 @@ def test_llm_calls_live_in_trace_files_not_in_the_states(game, tmp_path):
 
     store.save(game)  # nothing new: nothing appended
     lines = (tmp_path / game.game_id / "traces" / "turn-0.jsonl").read_text(encoding="utf-8")
-    assert len(lines.splitlines()) == 1
+    assert len(lines.splitlines()) == 2  # the engine line, then the step's
+
+
+def test_a_trace_file_names_the_engine_that_wrote_it(game, tmp_path, monkeypatch):
+    store = GameStore(tmp_path)
+    path = tmp_path / game.game_id / "traces" / "turn-0.jsonl"
+    first = {"version": "0.4.1", "commit": "a" * 40, "dirty": False}
+    monkeypatch.setattr(provenance, "engine", lambda: first)
+    seed = _step(game, "seed", "a")
+    store.save(game)
+    _step(game, "ingest", "b")
+    store.save(game)  # the same engine again: not named twice
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [r["key"] == "engine" for r in rows] == [True, False, False]
+    assert rows[0]["engine"] == first
+
+    second = first | {"commit": "b" * 40, "dirty": True}
+    monkeypatch.setattr(provenance, "engine", lambda: second)
+    _step(game, "opening", "c")
+    store.save(game)  # another engine continues the turn: the boundary is in the file
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [r.get("engine", {}).get("commit", "")[:1] for r in rows] == ["a", "", "", "b", ""]
+    # the engine lines are not a step's calls
+    assert _contents(store, game.game_id, store.load(game.game_id).transcript[seed.id]) == ["a"]
 
 
 def test_swipe_variants_of_a_turn_keep_their_own_calls(game, tmp_path):

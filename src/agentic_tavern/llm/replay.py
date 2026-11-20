@@ -244,9 +244,15 @@ class ReplayClient(LLMClient):
             return super()._elapsed(call, started, first_token=first_token)
         return (rec.first_token_s or 0.0) if first_token else rec.latency_s
 
+    def _note_served(self, call: LLMCall, response: object) -> None:
+        """Nothing: ``_create`` has already given ``call`` what the recording says answered it."""
+
     async def _create(self, call: LLMCall, **request: Any) -> Any:  # noqa: ANN401 - as the SDK's
         rec = self.cassette.take(call)
         self._served[id(call)] = rec
+        # a replayed call was not served by this process's endpoints: it keeps the recorded ones (nothing, for a
+        # recording from before these were kept)
+        call.served_model, call.fingerprint, call.host = rec.served_model, rec.fingerprint, rec.host
         error = _raised(rec)
         if request.get("stream"):
             return _stream(rec, request["model"], error)

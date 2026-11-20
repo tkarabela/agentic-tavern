@@ -3113,6 +3113,11 @@
             "title": "Error",
             "type": "string"
           },
+          "fingerprint": {
+            "default": "",
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "first_token_s": {
             "anyOf": [
               {
@@ -3123,6 +3128,11 @@
               }
             ],
             "title": "First Token S"
+          },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
           },
           "label": {
             "default": "",
@@ -3196,6 +3206,11 @@
             "title": "Role",
             "type": "string"
           },
+          "served_model": {
+            "default": "",
+            "title": "Served Model",
+            "type": "string"
+          },
           "stage": {
             "title": "Stage",
             "type": "string"
@@ -3206,6 +3221,9 @@
           "label",
           "attempt",
           "model",
+          "served_model",
+          "fingerprint",
+          "host",
           "role",
           "mode",
           "messages",

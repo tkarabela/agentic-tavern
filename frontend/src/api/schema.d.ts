@@ -2298,8 +2298,18 @@ export interface components {
        * @default
        */
       error: string;
+      /**
+       * Fingerprint
+       * @default
+       */
+      fingerprint: string;
       /** First Token S */
       first_token_s: number | null;
+      /**
+       * Host
+       * @default
+       */
+      host: string;
       /**
        * Label
        * @default
@@ -2353,6 +2363,11 @@ export interface components {
        * @default
        */
       role: string;
+      /**
+       * Served Model
+       * @default
+       */
+      served_model: string;
       /** Stage */
       stage: string;
     };

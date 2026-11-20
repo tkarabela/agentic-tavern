@@ -2,6 +2,7 @@
 changed request is reported as a divergence."""
 
 import asyncio
+import dataclasses
 from typing import Any
 
 import pytest
@@ -39,6 +40,7 @@ from tests.fakes import sheet
 
 PLANNER = LLMConfig(base_url="http://planner/v1", api_key="x", model="p-model")
 WRITER = LLMConfig(base_url="http://writer/v1", api_key="x", model="w-model", role="writer")
+SERVED = "-0731"  # the scripted endpoints answer under a dated name, as a hosted alias does
 
 
 class Scripted(LLMClient):
@@ -66,7 +68,8 @@ class Scripted(LLMClient):
                 id="x",
                 object="chat.completion",
                 created=0,
-                model=request["model"],
+                model=request["model"] + SERVED,
+                system_fingerprint="fp_test",
                 choices=[Choice(index=0, finish_reason="stop", message=message)],
                 usage=usage,
             )
@@ -78,7 +81,8 @@ class Scripted(LLMClient):
                     id="x",
                     object="chat.completion.chunk",
                     created=0,
-                    model=request["model"],
+                    model=request["model"] + SERVED,
+                    system_fingerprint="fp_test",
                     choices=[ChunkChoice(index=0, delta=delta)],
                 )
             done = ChunkChoice(index=0, delta=ChoiceDelta(), finish_reason="stop")
@@ -87,7 +91,8 @@ class Scripted(LLMClient):
                     id="x",
                     object="chat.completion.chunk",
                     created=0,
-                    model=request["model"],
+                    model=request["model"] + SERVED,
+                    system_fingerprint="fp_test",
                     choices=choices,
                     usage=u,
                 )
@@ -179,6 +184,39 @@ def test_a_recorded_game_replays_identically(game, tmp_path):
     assert result.done == 2 and result.divergences == []
     assert result.cassette.served == len(result.cassette)
     assert R.differences(R.normalized(recorded, calls), R.normalized(result.game)) == []
+
+
+def test_calls_record_what_answered_and_a_replay_keeps_it(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    live = [c for _, c in R.recorded_calls(recorded, calls)]
+    answered = [c for c in live if c.ok]
+    assert {(c.role, c.model, c.served_model, c.host) for c in answered} == {
+        ("planner", "p-model", "p-model-0731", "planner"),
+        ("writer", "w-model", "w-model-0731", "writer"),
+    }
+    assert {c.fingerprint for c in answered} == {"fp_test"}
+    refused = next(c for c in live if c.error.startswith("ConnectionError"))
+    assert (
+        refused.served_model == "" and refused.host == "writer"
+    )  # nothing answered; the endpoint is still known
+
+    # replayed under other endpoints: the calls keep what the recording says answered them
+    elsewhere = dataclasses.replace(
+        settings,
+        planner=dataclasses.replace(PLANNER, base_url="http://other/v1"),
+        writer=dataclasses.replace(WRITER, base_url="http://other/v1"),
+    )
+    result = asyncio.run(R.replay(recorded, calls, elsewhere))
+    again = [
+        c
+        for _, c in R.recorded_calls(
+            result.game, lambda entry: entry.step.calls if entry.step else []
+        )
+    ]
+    assert [(c.served_model, c.fingerprint, c.host) for c in again] == [
+        (c.served_model, c.fingerprint, c.host) for c in live
+    ]
 
 
 def test_a_changed_request_is_a_divergence(game, tmp_path):
