@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agentic_tavern.game.context import TurnContext
-from agentic_tavern.game.llm_schemas import BeatSheet, ContinuityCheck, Moment
+from agentic_tavern.game.llm_schemas import AsksList, BeatSheet, ContinuityCheck, Moment
 from agentic_tavern.llm.models import Models
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.settings import GameSettings, LLMConfig, Paths, Settings
@@ -33,7 +33,8 @@ class FakeLLM:
     """Returns queued outputs per stage; records every call in the given trace like the real client.
 
     ``outputs`` maps a stage to its structured answers, in order; ``prose`` lists the writer's texts (an exception
-    in it is raised instead). The continuity editor finds nothing unless it has queued answers.
+    in it is raised instead). The continuity editor finds nothing, and the asks list is empty, unless they have
+    queued answers.
     """
 
     def __init__(
@@ -55,6 +56,8 @@ class FakeLLM:
         )
         if stage == "continuity" and not self.outputs.get("continuity"):
             return ContinuityCheck()
+        if stage == "asks" and not self.outputs.get("asks"):
+            return AsksList()
         result = self.outputs[stage].pop(0)
         assert isinstance(result, output)
         return result

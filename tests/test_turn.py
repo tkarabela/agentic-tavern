@@ -90,7 +90,7 @@ def test_full_opening_and_turn_with_fake_llm(game):
     steps = [e.step for e in game.transcript if e.kind == "step"]
     names = [s.name for s in steps]
     assert names[4:7] == ["interpreter", "director", "scheduler"]
-    assert names[-5:] == ["adjudicator", "commit", "writer", "continuity", "validate"]
+    assert names[-6:] == ["adjudicator", "commit", "writer", "continuity", "validate", "asks"]
     assert all(s.status in ("done", "skipped") for s in steps)
     assert "kiwi" in game.scene.present_character_ids  # entered via director
     assert (
@@ -98,7 +98,7 @@ def test_full_opening_and_turn_with_fake_llm(game):
     )  # first name -> id
     assert game.turn_summaries[1].startswith("Kael demands") and game.beat_status == "landed"
     assert game.last_advance_turn == 1  # an advance beat landed
-    warnings = steps[-1].data["warnings"]
+    warnings = next(s for s in steps if s.name == "validate").data["warnings"]
     assert any(
         "act for the player" in w for w in warnings
     )  # "You lean" was not typed (weak: warn, no retry)

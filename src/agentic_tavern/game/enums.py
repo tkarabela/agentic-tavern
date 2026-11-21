@@ -46,6 +46,7 @@ class StepKind(StrEnum):
     CONTINUITY = "continuity"
     VALIDATE = "validate"
     PROMOTE = "promote"  # 0.4.1: a person introduced in play becomes an actor
+    ASKS = "asks"  # TASK-022: the list of what each NPC has asked for, and what came of it
     EMPTY = "empty"  # nothing recorded (yet)
     RAW = "raw"  # a record that fits no model
 
@@ -126,6 +127,16 @@ class OOCRequest(StrEnum):
     END_SCENE = "end_scene"
     SKIP_TIME = "skip_time"
     STEER = "steer"
+
+
+class AskStatus(StrEnum):
+    """What came of something an NPC asked for, demanded or offered (``state.AskItem``)."""
+
+    ANSWERED = "answered"  # someone gave the answer or did what was asked
+    REFUSED = "refused"  # it was declined
+    DONE = "done"  # the character got it or did it
+    DROPPED = "dropped"  # the character let it go
+    OPEN = "open"  # none of these yet
 
 
 class BeatKind(StrEnum):

@@ -31,6 +31,7 @@ STEP_TITLES = {
     StepKind.OUTCOME: "Chapter Outcome",
     StepKind.EPILOGUE: "Epilogue plan",
     StepKind.CHAPTER_OPENING: "Chapter opening plan",
+    StepKind.ASKS: "Asks list",
 }
 
 

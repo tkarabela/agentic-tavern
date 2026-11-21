@@ -456,17 +456,18 @@ def test_the_chapters_end_is_the_players_to_take(game):
     assert game.arc_state == "awaiting_choice" and not chapter_end_offered(game)
 
 
-def test_a_demand_is_not_restated_between_director_beats(game):
+def test_a_demand_is_not_restated_in_the_finale(game):
+    # TASK-022: the rule is shown on every turn (it was shown only between director beats of an open finale)
     _in_finale(game)
     cid = game.base.characters[0].id
     game.actor_directions = {cid: "make them sign now"}
     action = PlayerAction(summary="asks what the clause means")
     game.last_director_turn = game.turn
-    assert "ALREADY BEEN SAID" not in P.actor_user(game, cid, action)
+    assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
     game.turn += 1
     assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
     game.milestone_status["m4"] = "reached"
-    assert "ALREADY BEEN SAID" not in P.actor_user(game, cid, action)
+    assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
 
 
 def test_facts_alone_do_not_press_the_question(game):
