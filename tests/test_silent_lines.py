@@ -160,3 +160,20 @@ def test_a_silent_npcs_acts_without_speech_are_untouched(game):
     acts = "Maine kneels with the scanner, thumbing the trace onto the record, and edges forward along the bank."
     assert _events(game, acts) == [acts]
     assert PC.unspoken(acts) == acts
+
+
+def test_a_silent_npcs_speech_is_cut_from_the_outcome(game):
+    # Orison fz T11: the outcome carried the line the writer then gave her word for word
+    res = Adjudication(
+        beat_sheet=BeatSheet(
+            outcome="The bulkhead is warm under your glove. Maine, reading the same board, finds the shutdown column "
+            "and reads off that the core room takes a physical keying sequence. You ask Maine whether it is safe, "
+            "and Lucy answers that it is not."
+        )
+    )
+    assert PC.fix_silent_lines(game, PROPOSED, res) == [
+        "dropped lines of NPCs who made no proposal: Maine"
+    ]
+    assert res.beat_sheet.outcome == (
+        "The bulkhead is warm under your glove. You ask Maine whether it is safe, and Lucy answers that it is not."
+    )

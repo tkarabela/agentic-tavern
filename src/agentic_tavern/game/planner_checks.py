@@ -467,9 +467,8 @@ def fix_silent_lines(
         cid = resolve_one(game, m.who, allow_player=False)
         c = chars.get(cid or "")
         if c and cid not in proposals and not is_adhoc(c):
-            does = unspoken(
-                m.does
-            )  # a cue to speak ("answers without a flicker") is a line too (TASK-021.1)
+            # a cue to speak ("answers without a flicker") is a line too (TASK-021.1)
+            does = unspoken(m.does)
             if m.says or m.exact_words or m.key_phrase or does != m.does:
                 m.says = m.exact_words = m.key_phrase = ""
                 m.does = does
@@ -497,6 +496,28 @@ def fix_silent_lines(
                 ev.description = rest
         events.append(ev)
     res.accepted_events = events
+    # nor through the outcome: a sentence a silent actor is the subject of and speaks in goes ("Abara, reading the same
+    # board, finds the shutdown column and reads off that …", Orison fz T11: the writer gave her the line word for
+    # word). A sentence with another subject ("You ask Abara …") is not theirs to lose
+    silent_names = {  # each capitalised part of a silent actor's name -> the name
+        part: c.name
+        for c in chars.values()
+        if c.id not in proposals and not is_adhoc(c)
+        for part in re.findall(r"[A-Z][\w'-]{2,}", c.name)
+    }
+    if silent_names and _spoken(res.beat_sheet.outcome):
+        sentences = []
+        for sentence in _SENTENCES.split(res.beat_sheet.outcome.strip()):
+            first = re.match(
+                r"(?:(?:And|Then|But)\s+)?(?:Captain\s+|The\s+)?([A-Z][\w'-]+)", sentence
+            )
+            if first and first[1] in silent_names and _spoken(sentence):
+                dropped.append(
+                    silent_names[first[1]]
+                )  # the acts are in the moments; the outcome is a summary
+                continue
+            sentences.append(sentence)
+        res.beat_sheet.outcome = " ".join(sentences)
     return (
         [f"dropped lines of NPCs who made no proposal: {', '.join(dict.fromkeys(dropped))}"]
         if dropped
