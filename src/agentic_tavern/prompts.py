@@ -147,6 +147,17 @@ def player_user(
 
 # --- stage 5 -----------------------------------------------------------------
 
+# TASK-020: how the planners weigh milestones; also the arc planner's (game/prompts.py). Checked on four arcs
+# (EXP-040, rung 2): a looser first wording marked 13 of 16 milestones main; this one marks one or two before each
+# climax and agrees with a ranking made by hand against the card on each fork's milestone in 12 of 12 samples.
+MILESTONE_WEIGHT_RULE = (
+    "Weigh each milestone against the card. Mark main only what the story the card tells cannot do without: its "
+    "premise coming to a head, or its central relationship turning. Most chapters have one main milestone before "
+    "the climax, two at most; every other milestone is minor, however well it fits the story, and so is anything "
+    "invented beyond the card. The climax is always main. A minor milestone may wait or lapse, and the chapter does "
+    "not need it."
+)
+
 DIRECTOR_SYSTEM = f"""You are the Director of an interactive-fiction engine. You do not write prose. You design the \
 hidden story structure for a roleplay that the player has not started yet: active threads, the opening scene \
 snapshot, a flexible arc, and the seed event log.
@@ -154,6 +165,7 @@ snapshot, a flexible arc, and the seed event log.
 Principles:
 - The arc is a set of possibilities, not a railroad. Milestones have preconditions and observable completion \
 conditions, and must never require a specific player decision.
+- {MILESTONE_WEIGHT_RULE}
 - The arc covers the first chapter, about 20 turns of play. Plan 4 milestones (at most 5), each a step the story can \
 reach in a few turns, not a whole investigation; the last is the chapter's climax, which its finale stages. \
 The climax is a confrontation, demand or decision that can come to the player wherever they are in the chapter's \

@@ -25,11 +25,12 @@ from agentic_tavern.game.world import (
     CLOSING_REQUESTS,
     add_threads,
     apply_milestone_updates,
-    arc_progress,
     behind_budget,
+    budget_progress,
     chapter_turn,
     climax,
     climax_resolved,
+    held,
     may_restage,
     reset_finale,
     stale_milestones,
@@ -54,7 +55,10 @@ ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 
 def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 0) -> str:
     """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none)."""
-    if game.arc_state == ArcState.FINALE and not game.finale_staged:
+    hold = held(
+        game
+    )  # a held moment: the finale and the arc's alarms wait for the player (TASK-020)
+    if game.arc_state == ArcState.FINALE and not game.finale_staged and not hold:
         return "the chapter has come to its finale — stage it"
     if game.force_director:
         return "scene start" + (
@@ -72,6 +76,7 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         return f"previous beat {game.beat_status}"
     if (
         game.arc_state == ArcState.FINALE
+        and not hold
         and not climax_resolved(game)
         and game.turn - game.last_director_turn >= FINALE_DIRECTOR_PERIOD
     ):  # pressure does not wait: an open finale without the director drifts (5 turns in one live game)
@@ -79,16 +84,18 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
     if game.turn - game.last_director_turn >= DIRECTOR_PERIOD:
         return "periodic check"
     if (
-        game.turn - game.last_advance_turn >= STALL_TURNS
+        not hold
+        and game.turn - game.last_advance_turn >= STALL_TURNS
         and game.turn - game.last_director_turn >= STALL_DIRECTOR_GAP
     ):
         return f"story idling ({game.turn - game.last_advance_turn} turns without a consequential change)"
     if (
         game.arc_state == ArcState.ACTIVE
+        and not hold
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
     ):
         if behind_budget(game, chapter_turns):
-            done, total = arc_progress(game)
+            done, total = budget_progress(game)
             return (
                 f"the arc is behind its budget (chapter turn {chapter_turn(game)} of about {chapter_turns}, "
                 f"{done} of {total} milestones done before the climax)"
@@ -99,6 +106,7 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
             return f"milestone {m.id} has been in view for {turns} turns without landing"
     if (
         game.arc_state != ArcState.FINALE  # in the finale the arc is its climax: nothing to adapt
+        and not hold  # nor while the player stays with a held moment
         and game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
     ):
@@ -120,6 +128,7 @@ def _voice_question(game: GameState, d: DirectorTurn) -> str:
     top = climax(game)
     if (
         game.arc_state != ArcState.FINALE
+        or held(game)  # a held moment: the question waits until the player moves on (TASK-020)
         or beat is None
         or beat.finale_move != FinaleMove.QUESTION
         or top is None
@@ -164,7 +173,9 @@ def apply_director(
         game.beat_turn = game.turn
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
-    if game.arc_state == ArcState.FINALE:
+    # a beat chosen while a moment is held does not stage the finale: its question is put once the player moves on
+    # (TASK-020; EXP-040 rung 2, Katya: a breather during the hold marked the finale staged, so it was never put)
+    if game.arc_state == ArcState.FINALE and not held(game):
         offered = may_restage(game, action)
         if not game.finale_staged or restages_climax(game, d, action):
             game.climax_put_turn = (

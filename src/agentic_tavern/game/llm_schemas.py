@@ -158,6 +158,16 @@ class PlayerAction(BaseModel):
         "false for a lasting wish about the story ('make her less clingy')",
         default=False,
     )
+    ooc_hold: bool = _f(
+        "steer only: true when the remark asks the story to slow down, stay with a moment, or hold off what is "
+        "coming ('slow down, I want a quiet moment with her', 'let me just enjoy the drive')",
+        default=False,
+    )
+    releases_hold: bool = _f(
+        "only while a HELD MOMENT is shown: true when this input moves on from it (the player starts something "
+        "new, asks what happens next, goes somewhere, or says to go on); false while they stay in the moment",
+        default=False,
+    )
     ooc_request: OOCRequest = _f(
         "What the OOC remark asks for: end_chapter = finish the chapter/arc here; end_scene = wrap up this scene; "
         "skip_time = jump ahead in time; steer = any other wish about the story; none = no OOC remark",

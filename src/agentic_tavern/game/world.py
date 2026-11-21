@@ -3,6 +3,8 @@
 import re
 from typing import TYPE_CHECKING
 
+from agentic_tavern.models import MilestoneWeight
+
 from .enums import ArcState, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
@@ -114,20 +116,39 @@ def _before_climax(game: GameState) -> list[Milestone]:
     return ms[:-1] if len(ms) >= MIN_ARC_WITH_CLIMAX else ms
 
 
-def arc_progress(game: GameState) -> tuple[int, int]:
-    """(milestones before the climax that are reached or abandoned, milestones before the climax)."""
+def required_milestones(game: GameState) -> list[Milestone]:
+    """The milestones before the climax that the chapter needs: the main ones (TASK-020). A minor one may wait or
+    lapse, so it never holds the finale back, never counts toward the budget and is never pressed as overdue
+    (EXP-040.F1: a minor milestone pressed into a scene about something else, 3 of 3 and 2 of 3 on two forks, 1 of 3
+    and 0 of 3 once weighted). An arc that marks none main (or a save from before weights) requires them all."""
     before = _before_climax(game)
-    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in before), len(before)
+    main = [m for m in before if m.weight == MilestoneWeight.MAIN]
+    return main or before
 
 
-def arc_complete(game: GameState) -> bool:
-    """Every milestone before the climax is reached or abandoned: the finale can stage the climax.
+def arc_progress(game: GameState) -> tuple[int, int]:
+    """(required milestones before the climax that are reached or abandoned, required milestones before it)."""
+    required = required_milestones(game)
+    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in required), len(required)
+
+
+def arc_complete(game: GameState, budget: int = 0) -> bool:
+    """The finale can stage the climax: every required (main) milestone before it is reached or abandoned, and
+    either the minor ones are too or the chapter has used its turn budget (``budget``; 0: no budget, the main ones
+    suffice). A minor milestone is never pressed, but it has the chapter's time to happen of its own accord; it lapses
+    when the budget is spent (TASK-020; EXP-041: with only the main ones waited for, a chapter with one main milestone
+    reached its finale at chapter turn 10 and ended at 11).
 
     Until 0.4.1 the finale waited for every milestone, the climax included, which almost never came
     (devel/docs/experiments/0.4.x-chapter-pacing.md: 2 of 42 chapters reached their last milestone).
     """
     done, total = arc_progress(game)
-    return bool(game.arc.milestones) and done == total
+    if not game.arc.milestones or done != total:
+        return False
+    minors_open = any(
+        game.milestone_status.get(m.id) not in DONE_MILESTONES for m in _before_climax(game)
+    )
+    return not minors_open or not budget or chapter_turn(game) >= budget
 
 
 def climax_resolved(game: GameState, updates: Iterable[MilestoneUpdate] = ()) -> bool:
@@ -151,6 +172,20 @@ def player_moves_on(action: PlayerAction | None) -> bool:
         or action.materiality == Materiality.SCENE_CHANGE
         or action.ooc_request in CLOSING_REQUESTS
     )
+
+
+def held(game: GameState) -> bool:
+    """A standing wish holds the story: the player asked to slow down or stay with a moment, and has not moved on.
+    While it holds, no pressure line presses the arc, the finale is neither entered nor pressed, and the scene is not
+    cut for its length (TASK-020; EXP-040.F2: the finale's question was put in 6 of 6 samples beside the wish, in 0
+    of 3 with the finale held)."""
+    return bool(game.ooc_hold)
+
+
+def releases_hold(game: GameState, action: PlayerAction | None) -> bool:
+    """The player's input ends a standing hold: they say so, move the scene on, or ask for the chapter, the scene or
+    the time to end. Only the player's input releases it, never the scene closing."""
+    return held(game) and action is not None and (action.releases_hold or player_moves_on(action))
 
 
 def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
@@ -228,11 +263,23 @@ def chapter_turn(game: GameState) -> int:
     return game.turn - game.chapter_start_turn
 
 
+def budget_progress(game: GameState) -> tuple[int, int]:
+    """(milestones before the climax reached or abandoned, milestones before it), minor ones included: the chapter's
+    progress against its turn budget. Only the main ones are required (``arc_progress``), but every one that happens
+    is the story moving, so a chapter with one main milestone is not "behind" from its fifth turn (EXP-041.F5a:
+    counted on the main one alone, the clock fired at chapter turn 5 and the director fixed eight beats on it)."""
+    before = _before_climax(game)
+    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in before), len(before)
+
+
 def behind_budget(game: GameState, budget: int) -> bool:
-    """The share of the chapter's turn budget used runs ahead of the share of milestones done, by a margin."""
-    done, total = arc_progress(game)
+    """The share of the chapter's turn budget used runs ahead of the share of milestones done (``budget_progress``),
+    by a margin, while a main milestone is still open: with the main ones done nothing is pressed, and the finale
+    waits for the minor ones or the budget (``arc_complete``)."""
+    done, total = budget_progress(game)
     turns = chapter_turn(game)
-    if not budget or not total or turns < budget * BUDGET_GRACE:
+    main_done, main_total = arc_progress(game)
+    if not budget or not total or main_done == main_total or turns < budget * BUDGET_GRACE:
         return False
     return turns / budget - done / total >= BEHIND_MARGIN
 
@@ -243,10 +290,10 @@ def budget_spent(game: GameState, budget: int) -> bool:
 
 
 def stale_milestones(game: GameState) -> list[tuple[Milestone, int]]:
-    """Milestones before the climax that have been in view (active) for STALE_ACTIVE_TURNS or more: (milestone,
-    turns active)."""
+    """Required milestones before the climax that have been in view (active) for STALE_ACTIVE_TURNS or more:
+    (milestone, turns active). A minor one in view is never overdue (``required_milestones``)."""
     out = []
-    for m in _before_climax(game):
+    for m in required_milestones(game):
         since = game.milestone_active_since.get(m.id)
         if game.milestone_status.get(m.id) == MilestoneStatus.ACTIVE and since is not None:
             turns = game.turn - since

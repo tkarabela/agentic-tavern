@@ -1979,6 +1979,16 @@ export interface components {
         [key: string]: components["schemas"]["NPCRuntime"];
       };
       /**
+       * Ooc Hold
+       * @default
+       */
+      ooc_hold: string;
+      /**
+       * Ooc Hold Turn
+       * @default 0
+       */
+      ooc_hold_turn: number;
+      /**
        * Ooc Notes
        * @default []
        */
@@ -2186,6 +2196,12 @@ export interface components {
        */
       ooc_for_now: boolean;
       /**
+       * Ooc Hold
+       * @description steer only: true when the remark asks the story to slow down, stay with a moment, or hold off what is coming ('slow down, I want a quiet moment with her', 'let me just enjoy the drive')
+       * @default false
+       */
+      ooc_hold: boolean;
+      /**
        * Ooc Note
        * @description Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty
        * @default
@@ -2217,6 +2233,12 @@ export interface components {
        * @description World changes the player attempts, each judged for feasibility
        */
       proposed_events: components["schemas"]["ProposedEvent"][];
+      /**
+       * Releases Hold
+       * @description only while a HELD MOMENT is shown: true when this input moves on from it (the player starts something new, asks what happens next, goes somewhere, or says to go on); false while they stay in the moment
+       * @default false
+       */
+      releases_hold: boolean;
       /**
        * Speech
        * @description What the player says aloud for everyone present, verbatim (empty if nothing; whispers go to private_speech)
@@ -2489,6 +2511,11 @@ export interface components {
        * @default
        */
       title: string;
+      /**
+       * @description main = the card's own matter (its premise, its central relationship, the hook it states): the chapter needs it; minor = a side matter or something the card mentions in passing: it may wait, lapse, or come up at low pressure
+       * @default main
+       */
+      weight: components["schemas"]["MilestoneWeight"];
     };
     /**
      * MilestoneStatus
@@ -2510,6 +2537,12 @@ export interface components {
       /** @default active */
       status: components["schemas"]["MilestoneStatus"];
     };
+    /**
+     * MilestoneWeight
+     * @description How much a milestone matters to the story the card tells (TASK-020): only main ones are required.
+     * @enum {string}
+     */
+    MilestoneWeight: "main" | "minor";
     /**
      * ModelInfo
      * @description One role's model as shown in the GUI (``LLMClient.describe``).

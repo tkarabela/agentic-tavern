@@ -28,6 +28,13 @@ class CardKind(StrEnum):
     SCENARIO_NARRATOR = "scenario_narrator"
 
 
+class MilestoneWeight(StrEnum):
+    """How much a milestone matters to the story the card tells (TASK-020): only main ones are required."""
+
+    MAIN = "main"
+    MINOR = "minor"
+
+
 class FactSource(StrEnum):
     """Where a character's knowledge comes from."""
 
@@ -289,6 +296,12 @@ class Milestone(BaseModel):
     completion_condition: str = _f("Observable condition that marks it reached")
     involved_character_ids: list[str] = []
     thread_ids: list[str] = []
+    weight: MilestoneWeight = _f(
+        "main = the card's own matter (its premise, its central relationship, the hook it states): the chapter "
+        "needs it; minor = a side matter or something the card mentions in passing: it may wait, lapse, or come up "
+        "at low pressure",
+        MilestoneWeight.MAIN,
+    )
 
 
 class Surprise(BaseModel):

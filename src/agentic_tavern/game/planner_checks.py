@@ -30,8 +30,10 @@ from .world import (
     behind_budget,
     climax,
     climax_resolved,
+    held,
     may_restage,
     player_moves_on,
+    required_milestones,
     slows_down,
     time_is_players,
 )
@@ -754,6 +756,7 @@ def director_problems(
             action
         )  # the beat follows the player out; the question follows in the new scene
         and not game.pending_ooc  # a scene the player asked for opens gently
+        and not held(game)  # nor is the finale pressed while a standing wish holds it (TASK-020)
     ):
         if (
             game.finale_staged
@@ -796,19 +799,24 @@ def director_problems(
     if (
         chosen
         and game.arc_state == ArcState.ACTIVE
+        and not held(game)  # a standing wish is not to be pressed through (TASK-020)
         and behind_budget(game, chapter_turns)
         and not slows_down(
             action
         )  # the player asked to slow down: the budget does not push this beat
     ):
+        required = {m.id for m in required_milestones(game)} & _open_milestones(game)
+        # only closing a main milestone helps a chapter behind its budget: a minor one ticked off on the way is the
+        # press TASK-020 removes (EXP-040 rung 2, Leo: a minor milestone chosen and marked reached in one answer)
         closes = any(
             u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
+            and u.milestone_id in required
             for u in d.milestone_updates
         )
-        if chosen.milestone_id not in _open_milestones(game) and not closes:
+        if chosen.milestone_id not in required and not closes:
             problems.append(
-                "the arc is behind its chapter budget (PACING): choose a beat that moves an open milestone and set "
-                "its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
+                "the arc is behind its chapter budget (PACING): choose a beat that moves an open main milestone and "
+                "set its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
             )
         elif not closes and (unmoved := _unmoved_milestone(game, chosen)):
             problems.append(
