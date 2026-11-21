@@ -57,7 +57,26 @@ def test_minor_milestones_do_not_hold_the_finale_back(game):
         {},
         Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m1", status="reached")]),
     )
-    assert arc_complete(game) and game.arc_state == "finale"
+    assert arc_complete(game) and game.arc_state == "finale"  # no budget: the main ones suffice
+
+
+def test_with_a_budget_open_minor_milestones_keep_the_finale_until_it_is_spent(game):
+    # EXP-041: one main milestone reached at chapter turn 9 sent the chapter to its finale at 10 and its end at 11
+    _weighted(game, MAIN, MINOR, MINOR)
+    game.turn = 9
+    reached = [MilestoneUpdate(milestone_id="m1", status="reached")]
+    commit(game, {}, Adjudication(milestone_updates=reached), chapter_turns=20)
+    assert not arc_complete(game, 20) and game.arc_state == "active"
+    assert not behind_budget(game, 20)  # the main one is done: nothing presses the minor ones
+    game.turn = 20
+    commit(game, {}, Adjudication(), chapter_turns=20)
+    assert game.arc_state == "finale"  # the budget is spent: the minor ones lapse
+    game.arc_state = "active"
+    game.milestone_status.update(m2="reached", m3="abandoned")
+    game.turn = 12
+    assert arc_complete(
+        game, 20
+    )  # every milestone done before the budget: the finale need not wait
 
 
 def test_an_arc_of_minor_milestones_requires_them_all(game):

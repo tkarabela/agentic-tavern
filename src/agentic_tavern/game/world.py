@@ -132,14 +132,23 @@ def arc_progress(game: GameState) -> tuple[int, int]:
     return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in required), len(required)
 
 
-def arc_complete(game: GameState) -> bool:
-    """Every milestone before the climax is reached or abandoned: the finale can stage the climax.
+def arc_complete(game: GameState, budget: int = 0) -> bool:
+    """The finale can stage the climax: every required (main) milestone before it is reached or abandoned, and
+    either the minor ones are too or the chapter has used its turn budget (``budget``; 0: no budget, the main ones
+    suffice). A minor milestone is never pressed, but it has the chapter's time to happen of its own accord; it lapses
+    when the budget is spent (TASK-020; EXP-041: with only the main ones waited for, a chapter with one main milestone
+    reached its finale at chapter turn 10 and ended at 11).
 
     Until 0.4.1 the finale waited for every milestone, the climax included, which almost never came
     (devel/docs/experiments/0.4.x-chapter-pacing.md: 2 of 42 chapters reached their last milestone).
     """
     done, total = arc_progress(game)
-    return bool(game.arc.milestones) and done == total
+    if not game.arc.milestones or done != total:
+        return False
+    minors_open = any(
+        game.milestone_status.get(m.id) not in DONE_MILESTONES for m in _before_climax(game)
+    )
+    return not minors_open or not budget or chapter_turn(game) >= budget
 
 
 def climax_resolved(game: GameState, updates: Iterable[MilestoneUpdate] = ()) -> bool:
