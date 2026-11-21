@@ -135,7 +135,9 @@ def apply_director(
         game.beat_turn = game.turn
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
-    if game.arc_state == ArcState.FINALE:
+    # a beat chosen while a moment is held does not stage the finale: its question is put once the player moves on
+    # (TASK-020; EXP-040 rung 2, Katya: a breather during the hold marked the finale staged, so it was never put)
+    if game.arc_state == ArcState.FINALE and not held(game):
         offered = may_restage(game, action)
         if restages_climax(game, d, action):
             # a climax planned for another time or place comes to the player instead: its condition is restaged

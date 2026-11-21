@@ -13,7 +13,7 @@ from agentic_tavern.game.llm_schemas import (
 )
 from agentic_tavern.game.planner_checks import director_problems
 from agentic_tavern.game.stages.commit import commit
-from agentic_tavern.game.stages.director import director_reason
+from agentic_tavern.game.stages.director import apply_director, director_reason
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.game.world import (
     arc_complete,
@@ -147,6 +147,13 @@ def test_a_held_finale_is_neither_staged_nor_pressed(game):
     assert "THIS IS THE CHAPTER FINALE" not in adjudicator
     quiet = DirectorTurn(candidates=[BeatCandidate(description="the view", pressure="low")])
     assert director_problems(game, quiet, 20, action) == []  # no finale move is asked for
+    apply_director(game, quiet, action)
+    assert not game.finale_staged  # the question is put once the player moves on
+    game.ooc_hold = ""
+    assert (
+        director_reason(game, PlayerAction(summary="x"))
+        == "the chapter has come to its finale — stage it"
+    )
 
 
 def test_a_held_moment_silences_the_arc_s_alarms(game):
