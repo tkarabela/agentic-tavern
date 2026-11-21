@@ -438,8 +438,9 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
         return lines
     if behind_budget(game, chapter_turns):
         lines.append(
-            "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open milestone (set its milestone_id), "
-            "through what the player is already doing, or abandon a milestone that no longer fits (milestone_updates)."
+            "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open main milestone (set its milestone_id), "
+            "through what the player is already doing, or abandon a milestone that no longer fits (milestone_updates). "
+            "A minor milestone does not count toward the budget: leave it be."
         )
     for m, turns in stale_milestones(game):
         lines.append(

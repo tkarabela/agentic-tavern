@@ -91,6 +91,14 @@ def test_behind_the_budget_a_beat_must_carry_a_main_milestone(game):
     assert any("open main milestone" in p for p in director_problems(game, minor, 20))
     main = DirectorTurn(candidates=[BeatCandidate(description="the deal", milestone_id="m1")])
     assert director_problems(game, main, 20) == []
+    # ticking the minor one off in the same answer does not help the budget (EXP-040 rung 2, Leo T18)
+    ticked = DirectorTurn(
+        candidates=[BeatCandidate(description="the side errand", milestone_id="m2")],
+        milestone_updates=[MilestoneUpdate(milestone_id="m2", status="reached")],
+    )
+    assert any("open main milestone" in p for p in director_problems(game, ticked, 20))
+    assert "move an open main milestone" not in P.pacing(game, 20)
+    assert "moves an open main milestone" in P.pacing(game, 20)
 
 
 def test_the_planners_see_each_milestone_s_weight(game):

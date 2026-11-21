@@ -526,11 +526,14 @@ def director_problems(
         and not held(game)  # a standing wish is not to be pressed through (TASK-020)
         and behind_budget(game, chapter_turns)
     ):
+        required = {m.id for m in required_milestones(game)} & _open_milestones(game)
+        # only closing a main milestone helps a chapter behind its budget: a minor one ticked off on the way is the
+        # press TASK-020 removes (EXP-040 rung 2, Leo: a minor milestone chosen and marked reached in one answer)
         closes = any(
             u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
+            and u.milestone_id in required
             for u in d.milestone_updates
         )
-        required = {m.id for m in required_milestones(game)} & _open_milestones(game)
         if chosen.milestone_id not in required and not closes:
             problems.append(
                 "the arc is behind its chapter budget (PACING): choose a beat that moves an open main milestone and "
