@@ -18,6 +18,7 @@ from agentic_tavern.models import (
 )
 
 from .enums import (
+    AskStatus,
     BeatKind,
     BeatStatus,
     Feasibility,
@@ -519,3 +520,24 @@ class ChapterPlan(BaseModel):
         "1-3 new threads seeded by the ending (ids must not reuse existing ones)", []
     )
     arc: DirectorArc = Field(default_factory=DirectorArc)
+
+
+class AskedPoint(BaseModel):
+    """TASK-022: one point a character put to someone (kept as ``state.AskItem``)."""
+
+    what: str = _f("The point, in a few words")
+    first_turn: int = _f("The turn it was first put (the T number in the log)", 0)
+    times_since: int = _f("How many more times it was put since", 0)
+    status: AskStatus = _f("What came of it so far", AskStatus.OPEN)
+    outcome: str = _f("What came of it, in a few words, with the turn", "")
+
+
+class CharacterAsks(BaseModel):
+    id: str = _f("The character's id as in the log")
+    items: list[AskedPoint] = _f("At most six, the most recent or most pressed first", [])
+
+
+class AsksList(BaseModel):
+    """TASK-022: what each non-player character has asked for, demanded or offered, and what came of it."""
+
+    characters: list[CharacterAsks] = []

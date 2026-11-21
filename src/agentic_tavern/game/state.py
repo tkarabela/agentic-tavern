@@ -23,6 +23,7 @@ from agentic_tavern.models import (
 from .enums import (
     ActionKind,
     ArcState,
+    AskStatus,
     BeatKind,
     BeatStatus,
     ChapterChoice,
@@ -59,6 +60,16 @@ class NPCRuntime(BaseModel):
     # --- 0.4.1: people introduced in play (``GameWorld.extras``) ---
     seen_turns: list[int] = []  # turns they acted or spoke in (promotion to an actor counts these)
     promotion_failed_turn: int = -1
+
+
+class AskItem(BaseModel):
+    """TASK-022: something an NPC asked for, demanded or offered, and what came of it (``stages.asks``)."""
+
+    what: str
+    first_turn: int
+    times_since: int = 0  # how many more times it was put since
+    status: AskStatus = AskStatus.OPEN
+    outcome: str = ""
 
 
 class StepInfo(BaseModel):
@@ -217,6 +228,13 @@ class GameWorld(BaseModel):
     # --- the clock: since when the scene's time has stood, and the places visited meanwhile ---
     time_set_turn: int = 0
     time_places: list[str] = []
+    # --- TASK-022: what each NPC has asked for, and what came of it (``stages.asks``), shown to its actor and the
+    # director so a settled point is not put again ---
+    asks: dict[
+        str, list[AskItem]
+    ] = {}  # character id -> items, the most recent or most pressed first
+    asks_turn: int = -1  # the turn the list was last built at (-1: never)
+    asks_failed_turn: int = -1  # the turn its last build failed (-1: never)
 
     @property
     def scene_turns(self) -> int:

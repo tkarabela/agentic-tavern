@@ -27,7 +27,7 @@ from .llm_schemas import (
     PlayerAction,
 )
 from .migrations import STEP_RENAMES, upgrade_step
-from .state import EventRecord, NPCRuntime
+from .state import AskItem, EventRecord, NPCRuntime
 
 
 class SeedStep(BaseModel):
@@ -202,6 +202,17 @@ class PromoteStep(BaseModel):
     error: str = ""
 
 
+class AsksStep(BaseModel):
+    """TASK-022: the list of what each NPC has asked for, and what came of it, rebuilt from the turn log (or not,
+    ``error``: the list built before stays)."""
+
+    kind: Literal[StepKind.ASKS] = StepKind.ASKS
+    upto: int = 0  # the last turn of the log it was built from
+    asks: dict[str, list[AskItem]] = {}  # the new list (empty if the call failed)
+    dropped_ids: list[str] = []  # ids in the answer that are no known character
+    error: str = ""
+
+
 class EmptyStep(BaseModel):
     """A step that recorded nothing (yet): still running, failed, or one with nothing to show."""
 
@@ -230,6 +241,7 @@ StepData = Annotated[
     | ContinuityStep
     | ValidateStep
     | PromoteStep
+    | AsksStep
     | EmptyStep
     | RawStep,
     Field(discriminator="kind"),

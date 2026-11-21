@@ -442,6 +442,103 @@
         "title": "ArcState",
         "type": "string"
       },
+      "AskItem": {
+        "description": "TASK-022: something an NPC asked for, demanded or offered, and what came of it (``stages.asks``).",
+        "properties": {
+          "first_turn": {
+            "title": "First Turn",
+            "type": "integer"
+          },
+          "outcome": {
+            "default": "",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AskStatus",
+            "default": "open"
+          },
+          "times_since": {
+            "default": 0,
+            "title": "Times Since",
+            "type": "integer"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "first_turn",
+          "times_since",
+          "status",
+          "outcome"
+        ],
+        "title": "AskItem",
+        "type": "object"
+      },
+      "AskStatus": {
+        "description": "What came of something an NPC asked for, demanded or offered (``state.AskItem``).",
+        "enum": [
+          "answered",
+          "refused",
+          "done",
+          "dropped",
+          "open"
+        ],
+        "title": "AskStatus",
+        "type": "string"
+      },
+      "AsksStep": {
+        "description": "TASK-022: the list of what each NPC has asked for, and what came of it, rebuilt from the turn log (or not,\n``error``: the list built before stays).",
+        "properties": {
+          "asks": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/AskItem"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Asks",
+            "type": "object"
+          },
+          "dropped_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped Ids",
+            "type": "array"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "kind": {
+            "const": "asks",
+            "default": "asks",
+            "title": "Kind",
+            "type": "string"
+          },
+          "upto": {
+            "default": 0,
+            "title": "Upto",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "upto",
+          "asks",
+          "dropped_ids",
+          "error"
+        ],
+        "title": "AsksStep",
+        "type": "object"
+      },
       "BaseView": {
         "description": "The parts of the ingested session the game view shows.",
         "properties": {
@@ -2252,6 +2349,27 @@
             "$ref": "#/components/schemas/ArcState",
             "default": "active"
           },
+          "asks": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/AskItem"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Asks",
+            "type": "object"
+          },
+          "asks_failed_turn": {
+            "default": -1,
+            "title": "Asks Failed Turn",
+            "type": "integer"
+          },
+          "asks_turn": {
+            "default": -1,
+            "title": "Asks Turn",
+            "type": "integer"
+          },
           "avoid_phrases": {
             "default": [],
             "items": {
@@ -2714,7 +2832,10 @@
           "chapter_start_turn",
           "milestone_active_since",
           "time_set_turn",
-          "time_places"
+          "time_places",
+          "asks",
+          "asks_turn",
+          "asks_failed_turn"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -5068,6 +5189,7 @@
                 "actor": "#/components/schemas/ActorStep",
                 "adjudicator": "#/components/schemas/AdjudicatorStep",
                 "arc_planner": "#/components/schemas/ArcPlannerStep",
+                "asks": "#/components/schemas/AsksStep",
                 "chapter_opening": "#/components/schemas/NarrationStep",
                 "commit": "#/components/schemas/CommitStep",
                 "continuity": "#/components/schemas/ContinuityStep",
@@ -5128,6 +5250,9 @@
               },
               {
                 "$ref": "#/components/schemas/PromoteStep"
+              },
+              {
+                "$ref": "#/components/schemas/AsksStep"
               },
               {
                 "$ref": "#/components/schemas/EmptyStep"

@@ -29,6 +29,7 @@ from .enums import (
     STORY_KINDS,
     ArcState,
     EntryKind,
+    EventSource,
     FinaleAnswer,
     MilestoneStatus,
     OOCRequest,
@@ -55,7 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, FinaleRead, PlayerAction
-    from .state import Entry, EventRecord, GameState
+    from .state import AskItem, Entry, EventRecord, GameState
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
 TRANSCRIPT_VERBATIM = 3
@@ -891,7 +892,8 @@ def director_user(
             who_knows_section(game),
             # volatile
             B.Section(
-                f"NPC STATE NOW (private):\n{_json(npc_now)}\n\nCURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
+                f"NPC STATE NOW (private):\n{_json(npc_now)}\n\n{asks_note(game)}"
+                f"CURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
                 f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns, slow=slows_down(action))}\n\n"
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
@@ -1023,20 +1025,13 @@ MOMENT = {
 }
 
 
+# Shown on every turn (TASK-022). It was first shown only on a finale turn with the climax open on which the director
+# did not run, when the actors' directions were a turn or more old and already acted on
+# (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 14 turns that only repeated a demand, one offer made about ten
+# times in 15 turns). NPCs in short games looped outside the finale too; with the actor's own list of what it has
+# asked for (``own_asks``) and this rule on every turn, an actor repeated about half as often (EXP-045).
 ACTOR_NO_REPEAT = """WHAT YOU WANTED SETTLED HAS ALREADY BEEN SAID. Do not put the same demand, offer or question \
 again in other words. Answer what was just said or done to you, wait and watch, or do what you said you would do."""
-
-
-def _demand_stands(game: GameState) -> bool:
-    """A finale turn with its climax open on which the director did not run: the actors' directions are a turn or
-    more old and already acted on (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 14 turns that only repeated
-    a demand, one offer made about ten times in 15 turns)."""
-    return (
-        game.arc_state == ArcState.FINALE
-        and game.finale_staged
-        and not climax_resolved(game)
-        and game.last_director_turn < game.turn
-    )
 
 
 def actor_user(
@@ -1078,10 +1073,11 @@ def actor_user(
                 vanish=True,
             ),
             B.Section(
-                f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
+                own_asks(game, cid)
+                + f"JUST NOW, {game.player.name} (the player): {perceived}\n\n"
                 + (f"YOUR INSTINCT RIGHT NOW (private): {direction}\n\n" if direction else "")
                 + (f"{ACTOR_WAITS}\n\n" if _CONDITIONAL.search(direction) else "")
-                + (f"{ACTOR_NO_REPEAT}\n\n" if _demand_stands(game) else "")
+                + f"{ACTOR_NO_REPEAT}\n\n"
                 + f"THE MOMENT: {MOMENT[pressure]}\n\n"
                 + "What do you do in this beat?"
             ),
@@ -1932,4 +1928,85 @@ def chapter_user(game: GameState) -> str:
         f"OPEN QUESTIONS:\n{_json(game.arc.open_questions)}\n\nCHARACTERS NOW (private):\n{_json(npcs)}\n\n"
         f"CURRENT SCENE:\n{public_scene(game)}\n\nThe new chapter is number {game.chapter + 1}; "
         f"use '{game.chapter + 1}' for {{n}} in new ids."
+    )
+
+
+# --- the asks list (TASK-022) --------------------------------------------------------------------------------------
+
+ASKS_SYSTEM = """You keep a ledger for an interactive story engine. From the turn log you are given, list for each \
+non-player character every demand, question, request, offer, condition or procedure that character has put to \
+someone, and what came of it. Merge the same point put several times into one item, with the turn it was first put \
+and how many times since. Status: answered (someone gave the answer or did what was asked), refused (it was \
+declined), done (the character got it or did it), dropped (the character let it go), open (none of these yet). Keep \
+at most six items per character, the most recent or most pressed first. Leave out small talk. Facts only, from the \
+log; never guess."""
+
+ASKS_KEEP_TURNS = 4  # turns of the log a tight budget still keeps (the oldest go first)
+
+ASKS_DIRECTOR_HEAD = (
+    "WHAT EACH NPC HAS ASKED FOR, AND WHAT CAME OF IT (kept by the engine; answered, refused, done or dropped "
+    "points are settled):"
+)
+ASKS_ACTOR_HEAD = "WHAT YOU HAVE ALREADY ASKED FOR, AND WHAT CAME OF IT (answered, refused, done or dropped points are settled):"
+
+
+def ask_lines(items: Sequence[AskItem]) -> list[str]:
+    return [
+        f"- {a.what} (first put at T{a.first_turn}"
+        + (f", put {a.times_since} more times" if a.times_since else "")
+        + f") — {a.status}: {a.outcome}"
+        for a in items
+    ]
+
+
+def asks_note(game: GameState) -> str:
+    """The director's view of every character's list; empty when no list has items."""
+    rows = []
+    for cid, items in game.asks.items():
+        if items:
+            rows += [f"{cid}:", *(f"  {x}" for x in ask_lines(items))]
+    return f"{ASKS_DIRECTOR_HEAD}\n" + "\n".join(rows) + "\n\n" if rows else ""
+
+
+def own_asks(game: GameState, cid: str) -> str:
+    """An actor's own list; empty until the list was first built."""
+    if game.asks_turn < 0:
+        return ""
+    lines = ask_lines(game.asks.get(cid, []))
+    return f"{ASKS_ACTOR_HEAD}\n" + ("\n".join(lines) or "(nothing yet)") + "\n\n"
+
+
+def asks_log(game: GameState) -> list[str]:
+    """Every turn so far (this one included), one item each: the player's input and the turn's ledger events."""
+    said = {e.turn: " ".join(e.text.split()) for e in game.transcript if e.kind == EntryKind.PLAYER}
+    events: dict[int, list[str]] = {}
+    for e in game.ledger:
+        if e.source != EventSource.SEED and 0 < e.turn <= game.turn:
+            events.setdefault(e.turn, []).append(
+                f"T{e.turn} [{', '.join(e.actor_ids) or 'world'}] {e.description}"
+            )
+    return [
+        "\n".join([f"T{t} player: {said.get(t, '')}", *events.get(t, [])])
+        for t in range(1, game.turn + 1)
+        if t in said or t in events
+    ]
+
+
+def asks_user(game: GameState, budget: int = 0) -> str:
+    """``budget``: the prompt's token budget (``budget.fit``; 0: none); a long game gives up its oldest turns."""
+    people = "\n".join(f"- id={c.id} | {c.name}" for c in cast(game))
+    return B.fit(
+        [
+            B.Section(f"CHARACTERS:\n{people}\n\n"),
+            B.Section(
+                f"TURN LOG (turns before T{game.turn + 1}):\n",
+                asks_log(game),
+                "\n",
+                priority=1,
+                keep=ASKS_KEEP_TURNS,
+                omitted=lambda n: f"(…{n} earlier turns left out)",
+                empty="(nothing yet)",
+            ),
+        ],
+        budget,
     )

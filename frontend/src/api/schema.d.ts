@@ -731,6 +731,68 @@ export interface components {
      */
     ArcState: "active" | "finale" | "awaiting_choice" | "ended";
     /**
+     * AskItem
+     * @description TASK-022: something an NPC asked for, demanded or offered, and what came of it (``stages.asks``).
+     */
+    AskItem: {
+      /** First Turn */
+      first_turn: number;
+      /**
+       * Outcome
+       * @default
+       */
+      outcome: string;
+      /** @default open */
+      status: components["schemas"]["AskStatus"];
+      /**
+       * Times Since
+       * @default 0
+       */
+      times_since: number;
+      /** What */
+      what: string;
+    };
+    /**
+     * AskStatus
+     * @description What came of something an NPC asked for, demanded or offered (``state.AskItem``).
+     * @enum {string}
+     */
+    AskStatus: "answered" | "refused" | "done" | "dropped" | "open";
+    /**
+     * AsksStep
+     * @description TASK-022: the list of what each NPC has asked for, and what came of it, rebuilt from the turn log (or not,
+     *     ``error``: the list built before stays).
+     */
+    AsksStep: {
+      /**
+       * Asks
+       * @default {}
+       */
+      asks: {
+        [key: string]: components["schemas"]["AskItem"][];
+      };
+      /**
+       * Dropped Ids
+       * @default []
+       */
+      dropped_ids: string[];
+      /**
+       * Error
+       * @default
+       */
+      error: string;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "asks";
+      /**
+       * Upto
+       * @default 0
+       */
+      upto: number;
+    };
+    /**
      * BaseView
      * @description The parts of the ingested session the game view shows.
      */
@@ -1783,6 +1845,23 @@ export interface components {
       arc_revisions: components["schemas"]["ArcRevision"][];
       /** @default active */
       arc_state: components["schemas"]["ArcState"];
+      /**
+       * Asks
+       * @default {}
+       */
+      asks: {
+        [key: string]: components["schemas"]["AskItem"][];
+      };
+      /**
+       * Asks Failed Turn
+       * @default -1
+       */
+      asks_failed_turn: number;
+      /**
+       * Asks Turn
+       * @default -1
+       */
+      asks_turn: number;
       /**
        * Avoid Phrases
        * @default []
@@ -3452,6 +3531,7 @@ export interface components {
         | components["schemas"]["ContinuityStep"]
         | components["schemas"]["ValidateStep"]
         | components["schemas"]["PromoteStep"]
+        | components["schemas"]["AsksStep"]
         | components["schemas"]["EmptyStep"]
         | components["schemas"]["RawStep"];
       /** Name */
