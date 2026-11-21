@@ -471,7 +471,9 @@ def fix_silent_lines(
             does = unspoken(m.does)
             if m.says or m.exact_words or m.key_phrase or does != m.does:
                 m.says = m.exact_words = m.key_phrase = ""
-                m.does = does
+                # their silence is said: without it the writer voices a fact they are seen to read (TASK-021 rung 1,
+                # Orison fz T11: Abara spoke the board's line in 2 of 3 replies without it, 0 of 5 with it)
+                m.does = does and does.rstrip(" .") + ", saying nothing."
                 dropped.append(c.name)
         if m.says or m.does or m.exact_words or m.key_phrase:
             kept.append(m)

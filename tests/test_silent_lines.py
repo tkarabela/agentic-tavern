@@ -150,7 +150,7 @@ def test_a_silent_npcs_cue_to_speak_is_cut_from_the_moment(game):
         "dropped lines of NPCs who made no proposal: Maine"
     ]
     assert [(m.who, m.does) for m in res.beat_sheet.moments] == [
-        ("maine", "Crosses to the readout bank, finds the shutdown column."),
+        ("maine", "Crosses to the readout bank, finds the shutdown column, saying nothing."),
         ("maine", "Holds the lantern steady over the stone and says nothing."),
         ("lucy", "Answers at once, loud, tapping the form."),
     ]
