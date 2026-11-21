@@ -87,7 +87,7 @@ def test_a_silent_npcs_speech_is_dropped_from_the_events_but_not_their_acts(game
         "dropped lines of NPCs who made no proposal: Maine"
     ]
     assert [e.description for e in res.accepted_events] == [
-        "Maine closes the door and tells Kael to sit",  # an act, with a word in it
+        "Maine closes the door.",  # the act stays; the order is a line and goes (TASK-021)
         "Lucy says the shard is hers",  # Lucy proposed
     ]
 

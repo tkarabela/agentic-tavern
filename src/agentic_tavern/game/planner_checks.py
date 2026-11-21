@@ -138,6 +138,74 @@ _SPEECH = re.compile(
     r"|called out)\b",
     re.IGNORECASE,
 )
+# TASK-021: speech inside a longer description ("crosses to the readout bank, finds the shutdown column, and reads off
+# that …", "notes on the open record that … and asks", "answers without a flicker"), reported or cued (EXP-034.F5, and
+# the fz games of EXP-023 read for this task). A verb of speech used as a noun ("gives the order to cut") is not it
+_SAYS = re.compile(
+    r"(?<!the )(?<!an )(?<!no )"
+    r"\b(?:says?|said|saying|ask(?:s|ed|ing)?|tells?|told|telling|answer(?:s|ed|ing)?|repl(?:y|ies|ied|ying)"
+    r"|whisper\w*|shout\w*|mutter\w*|murmur\w*|warn(?:s|ed|ing)?|insist\w*|call(?:s|ed|ing)?|speak(?:s|ing)?|spoke"
+    r"|not(?:es|ed|ing)|orders|ordered|report(?:s|ed|ing)?|explain\w*|confirm\w*|repeat\w*|restat\w*"
+    r"|announc\w*|declar\w*|admit\w*|promis\w*|remind\w*|mention\w*|names|named|naming|lets? slip|aloud"
+    r"|(?:her|his|their|its) voice|in a voice|reads?(?:\s+[\w']+){0,3}?\s+(?:off|out)|reading(?:\s+[\w']+){0,3}?"
+    r"\s+(?:off|out))\b",
+    re.IGNORECASE,
+)
+# silence that names speech: "says nothing", "does not answer", "rather than saying it aloud", "gives no answer"
+_SILENCE = re.compile(
+    r"\b(?:rather than|instead of|without)\b[^,;.]*|\b(?:does|did|do)\s+not\s+\w+(?:\s+at once)?"
+    r"|\b(?:says?|said|saying|speaks?|spoke)\s+(?:nothing|not a word|no word)\b",
+    re.IGNORECASE,
+)
+# the clauses of a description: after a comma (with and/then/but), a semicolon or a dash, or at "and"/"then" before a
+# verb and its object ("closes the door and tells Kael to sit"; not "name and address in full")
+_SPEECH_CLAUSES = re.compile(
+    rf"(,\s+(?:and\s+|then\s+|but\s+)?|;\s*|\s+[{_DASHES}]\s+"
+    r"|\s+(?:and|then)\s+(?=[a-z]+s\s+(?:the|a|an|her|his|their|its|to|that|[A-Z])))"
+)
+_SENTENCES = re.compile(r"(?<=[.!?])\s+")
+# a clause that starts a new action after a dropped one: a subject, or a verb ("then holds position", "leaves it
+# to Ines …"); anything else ("whether this is the only copy", "still kindly, that …") is the dropped speech's content
+_NEW_ACTION = re.compile(
+    r"^(?:(?:and|then|but)\s+)*(?:(?:she|he|they|it|[A-Z][\w'-]+)\s+)?(?!as\b|is\b|was\b|has\b|his\b|its\b|this\b|thus\b|unless\b|less\b)"
+    r"[a-z]+(?:s|ed)\b(?:\s+\S+){1,}"
+)
+_MIN_WORDS = 3  # a remainder shorter than this is no action ("Voss.")
+
+
+def _spoken(clause: str) -> bool:
+    return bool(_SAYS.search(_SILENCE.sub("", clause)))
+
+
+def unspoken(text: str, *, subject_first: bool = False) -> str:
+    """``text`` without the clauses in which a silent actor NPC speaks, and the content of that speech (TASK-021):
+    what they still do, or "" if nothing is left. A silent actor may act, but every way the adjudicator gives them
+    words, reported or cued, goes. ``subject_first``: an event, whose first clause names who acts; if that clause is
+    speech, the whole sentence goes, since what follows has no subject of its own."""
+    if not _spoken(text):
+        return text
+    out = []
+    for sentence in _SENTENCES.split(text.strip()):
+        parts = _SPEECH_CLAUSES.split(sentence)  # clause, separator, clause, ...
+        if subject_first and _spoken(parts[0]):
+            continue
+        kept: list[str] = []
+        dropping = False
+        for i in range(0, len(parts), 2):
+            clause = parts[i].strip()
+            if _spoken(clause):
+                dropping = True
+                continue
+            if dropping and not _NEW_ACTION.match(clause):
+                continue
+            dropping = False
+            if kept:
+                kept.append(parts[i - 1])
+            kept.append(clause)
+        rest = "".join(kept).strip(" ,;" + _DASHES)
+        if len(rest.split()) >= _MIN_WORDS:
+            out.append(rest[0].upper() + rest[1:] + ("" if rest[-1] in ".!?" else "."))
+    return " ".join(out)
 
 
 def strip_triggers(objects: list[str]) -> tuple[list[str], list[str]]:
@@ -398,14 +466,15 @@ def fix_silent_lines(
     for m in res.beat_sheet.moments:
         cid = resolve_one(game, m.who, allow_player=False)
         c = chars.get(cid or "")
-        if (
-            c
-            and cid not in proposals
-            and not is_adhoc(c)
-            and (m.says or m.exact_words or m.key_phrase)
-        ):
-            m.says = m.exact_words = m.key_phrase = ""
-            dropped.append(c.name)
+        if c and cid not in proposals and not is_adhoc(c):
+            # a cue to speak ("answers without a flicker") is a line too (TASK-021.1)
+            does = unspoken(m.does)
+            if m.says or m.exact_words or m.key_phrase or does != m.does:
+                m.says = m.exact_words = m.key_phrase = ""
+                # their silence is said: without it the writer voices a fact they are seen to read (TASK-021 rung 1,
+                # Orison fz T11: Abara spoke the board's line in 2 of 3 replies without it, 0 of 5 with it)
+                m.does = does and does.rstrip(" .") + ", saying nothing."
+                dropped.append(c.name)
         if m.says or m.does or m.exact_words or m.key_phrase:
             kept.append(m)
     res.beat_sheet.moments = kept
@@ -420,8 +489,37 @@ def fix_silent_lines(
         if silent and _SPEECH.search(ev.description):
             dropped.extend(c.name for c in actors if c is not None)
             continue
+        if silent:  # speech further in ("…, finds the shutdown column, and reads off that …"): its actions stay
+            rest = unspoken(ev.description, subject_first=True)
+            if rest != ev.description:
+                dropped.extend(c.name for c in actors if c is not None)
+                if not rest:
+                    continue
+                ev.description = rest
         events.append(ev)
     res.accepted_events = events
+    # nor through the outcome: a sentence a silent actor is the subject of and speaks in goes ("Abara, reading the same
+    # board, finds the shutdown column and reads off that …", Orison fz T11: the writer gave her the line word for
+    # word). A sentence with another subject ("You ask Abara …") is not theirs to lose
+    silent_names = {  # each capitalised part of a silent actor's name -> the name
+        part: c.name
+        for c in chars.values()
+        if c.id not in proposals and not is_adhoc(c)
+        for part in re.findall(r"[A-Z][\w'-]{2,}", c.name)
+    }
+    if silent_names and _spoken(res.beat_sheet.outcome):
+        sentences = []
+        for sentence in _SENTENCES.split(res.beat_sheet.outcome.strip()):
+            first = re.match(
+                r"(?:(?:And|Then|But)\s+)?(?:Captain\s+|The\s+)?([A-Z][\w'-]+)", sentence
+            )
+            if first and first[1] in silent_names and _spoken(sentence):
+                dropped.append(
+                    silent_names[first[1]]
+                )  # the acts are in the moments; the outcome is a summary
+                continue
+            sentences.append(sentence)
+        res.beat_sheet.outcome = " ".join(sentences)
     return (
         [f"dropped lines of NPCs who made no proposal: {', '.join(dict.fromkeys(dropped))}"]
         if dropped
