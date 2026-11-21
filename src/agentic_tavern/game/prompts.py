@@ -38,6 +38,7 @@ from .ids import cast, is_adhoc, profiled
 from .world import (
     arc_progress,
     behind_budget,
+    budget_progress,
     chapter_turn,
     climax,
     climax_resolved,
@@ -426,13 +427,15 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
     """The chapter's lines of the PACING block: its turn budget, the arc's progress, and what to act on."""
     if not game.arc.milestones or game.arc_state != ArcState.ACTIVE:
         return []
-    done, total = arc_progress(game)
+    done, total = budget_progress(game)
+    main_done, main_total = arc_progress(game)
     top = climax(game)
     budget = f" of about {chapter_turns}" if chapter_turns else ""
+    main = f" (main: {main_done} of {main_total})" if main_total != total else ""
     lines = [
         f"Turns in this chapter: {chapter_turn(game)}{budget}",
-        f"Milestones done before the climax: {done} of {total}"
-        + (f" (the climax, {top.id} '{top.title}', is staged by the finale)" if top else ""),
+        f"Milestones done before the climax: {done} of {total}{main}"
+        + (f"; the climax, {top.id} '{top.title}', is staged by the finale" if top else ""),
     ]
     if held(game):  # a held moment is not to be pressed through (TASK-020)
         return lines
@@ -440,7 +443,7 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
         lines.append(
             "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open main milestone (set its milestone_id), "
             "through what the player is already doing, or abandon a milestone that no longer fits (milestone_updates). "
-            "A minor milestone does not count toward the budget: leave it be."
+            "A minor milestone is never pressed: leave it be."
         )
     for m, turns in stale_milestones(game):
         lines.append(

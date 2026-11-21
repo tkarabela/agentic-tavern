@@ -96,8 +96,36 @@ def test_a_minor_milestone_is_never_overdue_or_counted_behind(game):
     assert stale_milestones(game) == []  # m2 is minor; m3 is pending, not in view
     game.milestone_status["m3"] = "active"
     assert [m.id for m, _ in stale_milestones(game)] == ["m3"]
-    # 1 of 2 main milestones done at chapter turn 9 of 20: not behind (a minor one would have made it 1 of 3)
+    # 1 of 3 milestones done at chapter turn 9 of 20 (0.45 of the budget against 0.33): not behind
     assert not behind_budget(game, 20)
+
+
+def test_every_milestone_reached_counts_toward_the_budget(game):
+    # EXP-041.F5a (Thistle, chapter 2): one main milestone, two minor ones reached early; counted on the main one
+    # alone the clock fired at chapter turn 5 and the director fixed eight beats on it
+    _weighted(game, MINOR, MINOR, MAIN, MINOR)
+    game.milestone_status.update(m1="reached", m2="reached")
+    game.turn = 5
+    assert not behind_budget(game, 20)
+    assert "Milestones done before the climax: 2 of 4 (main: 0 of 1)" in P.pacing(game, 20)
+    game.turn = 14  # 0.70 of the budget against 0.50
+    assert not behind_budget(game, 20)
+    game.turn = 15  # 0.75 against 0.50: behind, and the beat must still carry the main one
+    assert behind_budget(game, 20)
+    minor = DirectorTurn(
+        candidates=[BeatCandidate(description="the side errand", milestone_id="m4")]
+    )
+    assert any("open main milestone" in p for p in director_problems(game, minor, 20))
+
+
+def test_with_the_main_milestones_done_the_clock_presses_nothing(game):
+    _weighted(game, MAIN, MINOR, MINOR, MINOR)
+    game.milestone_status["m1"] = "reached"
+    game.turn = 19  # 0.95 of the budget against 0.25 done, but no main milestone is open to move
+    assert not behind_budget(game, 20)
+    assert (
+        director_problems(game, DirectorTurn(candidates=[BeatCandidate(description="x")]), 20) == []
+    )
 
 
 def test_behind_the_budget_a_beat_must_carry_a_main_milestone(game):

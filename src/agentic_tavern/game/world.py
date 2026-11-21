@@ -233,11 +233,23 @@ def chapter_turn(game: GameState) -> int:
     return game.turn - game.chapter_start_turn
 
 
+def budget_progress(game: GameState) -> tuple[int, int]:
+    """(milestones before the climax reached or abandoned, milestones before it), minor ones included: the chapter's
+    progress against its turn budget. Only the main ones are required (``arc_progress``), but every one that happens
+    is the story moving, so a chapter with one main milestone is not "behind" from its fifth turn (EXP-041.F5a:
+    counted on the main one alone, the clock fired at chapter turn 5 and the director fixed eight beats on it)."""
+    before = _before_climax(game)
+    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in before), len(before)
+
+
 def behind_budget(game: GameState, budget: int) -> bool:
-    """The share of the chapter's turn budget used runs ahead of the share of milestones done, by a margin."""
-    done, total = arc_progress(game)
+    """The share of the chapter's turn budget used runs ahead of the share of milestones done (``budget_progress``),
+    by a margin, while a main milestone is still open: with the main ones done nothing is pressed, and the finale
+    waits for the minor ones or the budget (``arc_complete``)."""
+    done, total = budget_progress(game)
     turns = chapter_turn(game)
-    if not budget or not total or turns < budget * BUDGET_GRACE:
+    main_done, main_total = arc_progress(game)
+    if not budget or not total or main_done == main_total or turns < budget * BUDGET_GRACE:
         return False
     return turns / budget - done / total >= BEHIND_MARGIN
 

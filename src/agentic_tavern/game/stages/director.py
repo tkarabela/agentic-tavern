@@ -24,8 +24,8 @@ from agentic_tavern.game.world import (
     CLOSING_REQUESTS,
     add_threads,
     apply_milestone_updates,
-    arc_progress,
     behind_budget,
+    budget_progress,
     chapter_turn,
     climax_resolved,
     held,
@@ -92,7 +92,7 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
     ):
         if behind_budget(game, chapter_turns):
-            done, total = arc_progress(game)
+            done, total = budget_progress(game)
             return (
                 f"the arc is behind its budget (chapter turn {chapter_turn(game)} of about {chapter_turns}, "
                 f"{done} of {total} milestones done before the climax)"
