@@ -9,6 +9,7 @@ import types
 import typing
 from enum import Enum
 from typing import Any, Literal, cast, get_args, get_origin
+from urllib.parse import urlsplit
 
 from openai import (
     APIConnectionError,
@@ -275,6 +276,9 @@ class LLMClient:
             timeout=config.timeout or TIMEOUT_S,
             default_headers={"User-Agent": USER_AGENT},  # replaces the SDK's "AsyncOpenAI/Python …"
         )
+        self.host = urlsplit(config.base_url).netloc.rpartition("@")[
+            2
+        ]  # for the call records; no credentials
         self.context: ContextInfo | None = (
             ContextInfo(config.context, "tavern.toml") if config.context else None
         )
@@ -389,6 +393,12 @@ class LLMClient:
         del call, first_token
         return round(time.perf_counter() - started, 2)
 
+    def _note_served(self, call: LLMCall, response: object) -> None:
+        """Record on ``call`` which model answered, from a completion or a stream chunk (a later chunk that
+        names none keeps what an earlier one gave). ``llm.replay.ReplayClient`` keeps the recorded values."""
+        call.served_model = getattr(response, "model", None) or call.served_model
+        call.fingerprint = getattr(response, "system_fingerprint", None) or call.fingerprint
+
     async def prose(
         self,
         *,
@@ -419,6 +429,7 @@ class LLMClient:
                 label=label,
                 attempt=attempt,
                 model=cfg.model,
+                host=self.host,
                 role=cfg.role,
                 mode="prose",
                 messages=list(messages),
@@ -440,6 +451,7 @@ class LLMClient:
                     **params,
                 )
                 async for chunk in stream:
+                    self._note_served(call, chunk)
                     if chunk.usage:
                         _record_usage(call, chunk.usage)
                     if not chunk.choices:
@@ -531,6 +543,7 @@ class LLMClient:
                 label=label,
                 attempt=attempt,
                 model=self.config.model,
+                host=self.host,
                 role=self.config.role,
                 mode="schema" if schema else "json",
                 messages=list(messages),
@@ -555,6 +568,7 @@ class LLMClient:
                     raise self.config_error(exc) from exc
                 continue
             call.latency_s = self._elapsed(call, started)
+            self._note_served(call, response)
             choice = response.choices[0]
             content = choice.message.content or ""
             call.raw_response = content

@@ -13,6 +13,7 @@ from agentic_tavern.models import PLAYER_ID
 
 from .enums import (
     OPEN_MILESTONES,
+    STORY_KINDS,
     ArcState,
     BeatKind,
     EntryKind,
@@ -25,6 +26,7 @@ from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, clock_due, name_of
 from .prose_checks import MIN_NAME_PART, names_player
 from .world import (
+    DONE_MILESTONES,
     behind_budget,
     climax,
     climax_resolved,
@@ -32,6 +34,7 @@ from .world import (
     may_restage,
     player_moves_on,
     required_milestones,
+    slows_down,
     time_is_players,
 )
 
@@ -40,7 +43,10 @@ if TYPE_CHECKING:
         ActorProposal,
         Adjudication,
         BeatCandidate,
+        ChapterOutcome,
         DirectorTurn,
+        FinaleRead,
+        MilestoneUpdate,
         PlayerAction,
     )
     from .state import GameState
@@ -56,6 +62,34 @@ _NO_ACT = (
 )
 _NO_ACT_BRANCH = re.compile(rf"\bor (?:to )?(?:{_NO_ACT})", re.IGNORECASE)
 _NO_ACT_ANSWER = re.compile(rf"^\s*(?:to )?(?:{_NO_ACT})", re.IGNORECASE)
+# a staged answer that is a step towards the decision, not the decision (EXP-028: Katya ch. 2's "walk into suite 512
+# with the colonel" was read as an answer when Tobias agreed to go in and listen)
+_STEP_ANSWER = re.compile(
+    r"^\s*(?:to\s+)?(?:(?:go|goes|walk|walks|step|steps|come|comes|head|heads)\s+(?:back\s+)?(?:in|inside|into)\b"
+    r"|enters?\b|sits?\s+down\b|takes?\s+(?:a|the)\s+(?:seat|chair)\b|listens?\b|hears?\s+(?:\S+\s+){0,3}?out\b"
+    r"|agrees?\s+to\s+(?:meet|listen|talk|hear|go)\b|meets?\s+(?:with\s+)?\b|follows?\b"
+    # EXP-032 on Gemma: "try to negotiate a different price", "guide them to the hidden space"
+    r"|(?:tr(?:y|ies)\s+to\s+)?(?:negotiates?|bargains?|haggles?)\b|(?:makes?|offers?)\s+a\s+counter"
+    r"|asks?\s+for\s+(?:more\s+)?(?:time|terms)\b"
+    r"|(?:guides?|leads?|shows?)\s+(?:them|her|him|the\s+way)\s+(?:to|towards?|into|where)\b)",
+    re.IGNORECASE,
+)
+# an answer that hands the decision to someone else (EXP-028: "let the colonel settle it", the Orison's purge that is
+# the captain's to order)
+_OTHERS_DECIDE = re.compile(
+    r"\blet(?:s|ting)?\s+(?:\S+\s+){1,3}?(?:decide|settle|choose|judge|rule|sort)\b|\bleaves?\s+it\s+(?:to|with)\b",
+    re.IGNORECASE,
+)
+_NAMED_GROUPS = "crew|captain|court|council"
+_GROUPS = f"{_NAMED_GROUPS}|house|they|he|she|others"
+_NAME_TOKEN = re.compile(r"\b(?:\d[\d,.:]*\d|\d|[A-Z][A-Za-z'-]{2,})\b")
+_SENTENCE_START = re.compile(r"(?:^|[.!?:;\"“(]\s*|\(answers?:\s*)$")
+# an outcome that says the question was not answered
+_LEFT_OPEN = re.compile(
+    r"\b(?:left|remains?|stays?|stayed|was|is|still)\s+(?:open|unanswered|unresolved|undecided|unsettled)\b"
+    r"|\bnot\s+(?:yet\s+)?(?:answered|settled|decided|resolved)\b",
+    re.IGNORECASE,
+)
 _PLAIN_WORDS = re.compile(r"[a-z0-9']+")
 _LITTLE_WORDS = frozenset(
     _PLAIN_WORDS.findall(
@@ -65,9 +99,8 @@ _LITTLE_WORDS = frozenset(
     )
 )
 _WORD_CHARS = 3  # words shorter than this do not count
-_DOING_WORDS = 2  # an answer of fewer counted words than this is too short to compare
-_DOING_SHARE = 0.75  # this share of an answer's words in the player's action this turn: they are already doing it
 _ANSWERS = 2  # a restaged question is put with at least this many answers
+ANSWERED = (FinaleAnswer.DECIDED, FinaleAnswer.REFUSED)  # the player answered the finale's question
 _TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”]*”')
 # a beat that jumps ahead in time on its own (devel/docs/experiments/0.4.x-phase0-final-run.md: "the scene cuts to
@@ -132,6 +165,12 @@ def fix_objects(res: Adjudication) -> list[str]:
     return [f"cut triggers from objects: {'; '.join(changed)}"] if changed else []
 
 
+def _quoted(read: FinaleRead) -> str:
+    words = f"“{read.words.strip()}”" if read.words.strip() else ""
+    matches = read.matches.strip()
+    return ", ".join(x for x in (words, matches) if x) or "as read"
+
+
 def _settled_this_turn(game: GameState, res: Adjudication) -> bool:
     """The climax is resolved on this turn (by the director's update or the adjudicator's), not on an earlier one."""
     return (
@@ -148,8 +187,12 @@ def _present_after(game: GameState, res: Adjudication) -> set[str]:
     )
 
 
-def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
-    """In the finale the scene stays in the present until the climax is resolved: only the player moves it on."""
+def _finale_problems(
+    game: GameState, res: Adjudication, action: PlayerAction | None, read: FinaleRead | None = None
+) -> list[str]:
+    """In the finale the scene stays in the present until the climax is resolved: only the player moves it on.
+    ``read``: the player's answer this turn as read on its own (``stages.adjudicator.read_answer``); it stands for
+    the adjudicator's own label."""
     top = climax(game)
     if game.arc_state != ArcState.FINALE or top is None:
         return []
@@ -181,12 +224,20 @@ def _finale_problems(game: GameState, res: Adjudication, action: PlayerAction | 
                 return [theirs]
         return []
     problems = []
-    if res.finale_answer in (FinaleAnswer.DECIDED, FinaleAnswer.REFUSED):
+    if read is not None and read.answer in ANSWERED:
+        problems.append(
+            f"the player {read.answer} the chapter's question this turn ({_quoted(read)}), but {which} is left "
+            "open: their answer settles it on the turn it is given. Mark the climax reached in milestone_updates "
+            "(abandoned only if they walked away from the question or someone settled it without them) and give "
+            "finale_outcome"
+        )
+    elif read is None and res.finale_answer in ANSWERED:
         problems.append(
             f"finale_answer says the player {res.finale_answer} the chapter's question, but {which} is left open: "
-            "if their answer settles the question, mark the climax in milestone_updates (reached when its "
-            "completion condition is met, abandoned when it is settled another way) and give finale_outcome; if it "
-            "does not settle it yet, set finale_answer to none"
+            "if their answer settles the question, mark the climax in milestone_updates (reached when they gave "
+            "one of the answers put or one of their own, a refusal included; abandoned when they walked away from "
+            "it or someone settled it without them) and give finale_outcome; if it does not settle it yet, set "
+            "finale_answer to none"
         )
     if res.scene_closed and not time_is_players(action):
         problems.append(
@@ -207,11 +258,13 @@ def adjudication_problems(
     proposals: dict[str, ActorProposal],
     res: Adjudication,
     action: PlayerAction | None = None,
+    read: FinaleRead | None = None,
 ) -> list[str]:
-    """``action``: the player's interpreted input (None: a beat without one)."""
+    """``action``: the player's interpreted input (None: a beat without one). ``read``: the player's answer to the
+    finale's open question this turn, read on its own (None: not read)."""
     player = game.player.name
     sheet = res.beat_sheet
-    problems = _finale_problems(game, res, action)
+    problems = _finale_problems(game, res, action, read)
     named = [
         ("outcome", sheet.outcome),
         *((f"moments[{i}].does", m.does) for i, m in enumerate(sheet.moments)),
@@ -253,10 +306,15 @@ def _clock_problems(game: GameState, res: Adjudication, action: PlayerAction | N
     places, and a milestone "a day has turned" out of reach)."""
     now = game.scene.time
     new = res.scene_update.time.strip()
-    if not now or (new and new != now):
+    if not now:
         return []
+    waits = action is not None and _skip_is_players(game, action)
+    if new and new != now:
+        return _leave_problems(now, new) if player_moves_on(action) and not waits else []
     beat = game.current_beat
-    if (beat is not None and beat.skips_time and game.beat_turn == game.turn) or (
+    # a beat that skips time on a leave moves the player, not the clock (the same report, Leo g31c t13: a cab ride
+    # home became "Tuesday morning, as you wake")
+    if (beat is not None and beat.skips_time and game.beat_turn == game.turn and waits) or (
         action is not None and action.lets_time_pass
     ):
         why = "time passes in this beat"
@@ -268,6 +326,63 @@ def _clock_problems(game: GameState, res: Adjudication, action: PlayerAction | N
         (
             f"scene_update.time is unchanged, but {why}: give the time it is now (later than '{now}'), as the "
             "player's own doings have taken it"
+        )
+    ]
+
+
+_WEEKDAY = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)day\b", re.IGNORECASE)
+_NEXT_DAY = re.compile(
+    r"\b(?:next|following)\s+(?:day|morning|afternoon|evening|night)\b|\btomorrow\b|\bovernight\b|\bwakes?\b",
+    re.IGNORECASE,
+)
+# a part of the day, by its words; the first that matches names it ("pre-dawn" is dawn, "near midnight" night)
+_DAY_PARTS = (
+    ("dawn", re.compile(r"\b(?:dawn|daybreak|sunrise|first light)\b", re.IGNORECASE)),
+    ("morning", re.compile(r"\bmorning\b", re.IGNORECASE)),
+    ("noon", re.compile(r"\b(?:noon|midday)\b", re.IGNORECASE)),
+    ("afternoon", re.compile(r"\bafternoon\b", re.IGNORECASE)),
+    ("evening", re.compile(r"\b(?:evening|dusk|sunset|twilight|nightfall)\b", re.IGNORECASE)),
+    ("night", re.compile(r"\b(?:night|midnight|small hours)\b", re.IGNORECASE)),
+)
+_CLOCK_TIME = re.compile(r"\b(\d{1,2})(?::\d{2})?\s*([ap])\.?\s?m\b", re.IGNORECASE)
+# hours of the day (24 h) at which each part begins; the last part runs on past midnight
+_PART_STARTS = (
+    (5, "dawn"),
+    (7, "morning"),
+    (12, "noon"),
+    (13, "afternoon"),
+    (17, "evening"),
+    (21, "night"),
+)
+_NOON = 12
+
+
+def _day_part(text: str) -> str:
+    """The part of the day a scene time names ("Monday night, later": night; "9:40 p.m.": night), else ""."""
+    for part, words in _DAY_PARTS:
+        if words.search(text):
+            return part
+    if m := _CLOCK_TIME.search(text):
+        hour = int(m[1]) % _NOON + (_NOON if m[2].lower() == "p" else 0)
+        return next((p for start, p in reversed(_PART_STARTS) if hour >= start), "night")
+    return ""
+
+
+def _leave_problems(now: str, new: str) -> list[str]:
+    """The player left, but did not choose to wait or ask to skip ahead: the way there takes some time, not a night
+    (0.4.x-phase0-final-run.md, Leo g31c t13: a cab ride home became "Tuesday morning, as you wake")."""
+    day_now, day_new = _WEEKDAY.search(now), _WEEKDAY.search(new)
+    other_day = bool(_NEXT_DAY.search(new) and not _NEXT_DAY.search(now)) or bool(
+        day_now and day_new and day_now[1].lower() != day_new[1].lower()
+    )
+    part_now, part_new = _day_part(now), _day_part(new)
+    if not other_day and not (part_now and part_new and part_now != part_new):
+        return []
+    return [
+        (
+            f"scene_update.time moves from '{now}' to '{new}', but the player only left: they did not choose to "
+            "wait, rest or sleep, or ask to skip ahead. The way takes some time, not a change of day or of the part "
+            f"of the day: give a time still '{part_now or now}', or leave it unchanged"
         )
     ]
 
@@ -314,14 +429,23 @@ def fix_silent_lines(
     )
 
 
-def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None = None) -> list[str]:
+def fix_finale(
+    game: GameState,
+    res: Adjudication,
+    action: PlayerAction | None = None,
+    read: FinaleRead | None = None,
+) -> list[str]:
     """Once the climax is settled the chapter's end is the player's to take (``chapter_end_offered``): the scene
     never closes on the turn the climax is settled unless the player moves on, and after it only when the player
     leaves or lets time pass (devel/docs/experiments/0.4.x-chapter-pacing-live.md: a close decided by the
     adjudicator was judged early in 5 of 10 and 5 of 9 chapters).
 
     The answer and the outcome line are given once, on the turn the climax is settled: after it they are cleared
-    (the fourth run: rewritten on post-climax turns in 6 of 11 games)."""
+    (the fourth run: rewritten on post-climax turns in 6 of 11 games).
+
+    ``read``: the player's answer read on its own while the climax is open; the label follows it, and an answer
+    that settles the question marks the climax reached, never abandoned (the fifth run: both Orison chapters filed
+    a staged refusal as abandoned). When the climax is settled on a read of none, the label follows the mark."""
     fixed = []
     settled_before = game.arc_state == ArcState.FINALE and 0 < game.climax_resolved_turn < game.turn
     if settled_before and (res.finale_answer != FinaleAnswer.NONE or res.finale_outcome.strip()):
@@ -329,7 +453,47 @@ def fix_finale(game: GameState, res: Adjudication, action: PlayerAction | None =
         fixed.append(
             "cleared finale_answer/finale_outcome: the climax was settled on an earlier turn"
         )
+    if read is not None and not settled_before:
+        fixed += _follow_read(game, res, read)
     return fixed + _keep_open(game, res, action)
+
+
+def _follow_read(game: GameState, res: Adjudication, read: FinaleRead) -> list[str]:
+    top = climax(game)
+    if game.arc_state != ArcState.FINALE or top is None:
+        return []
+    fixed = []
+    if read.answer in ANSWERED:
+        for u in res.milestone_updates:
+            if u.milestone_id == top.id and u.status == MilestoneStatus.ABANDONED:
+                u.status = MilestoneStatus.REACHED
+                fixed.append(
+                    f"marked the climax reached, not abandoned: the player {read.answer} it"
+                )
+    label = read.answer
+    if label not in ANSWERED and _settled_this_turn(game, res):
+        label = res.finale_answer if res.finale_answer in ANSWERED else FinaleAnswer.DECIDED
+    if res.finale_answer != label:
+        fixed.append(f"finale_answer {res.finale_answer} → {label} (the answer as read)")
+        res.finale_answer = label
+    return fixed
+
+
+def fix_early_climax(game: GameState, updates: list[MilestoneUpdate]) -> list[str]:
+    """While the arc is active its climax stays open: the finale stages it (0.4.x chapter-pacing-live, regression
+    check: marked reached on its original condition before the finale in 2 of 6 finales, which then had no question
+    to stage). Removes such updates from ``updates`` in place."""
+    top = climax(game)
+    if game.arc_state != ArcState.ACTIVE or top is None:
+        return []
+    early = [u for u in updates if u.milestone_id == top.id and u.status in DONE_MILESTONES]
+    for u in early:
+        updates.remove(u)
+    return (
+        [f"kept the climax ({top.id}) open: it is settled in the finale, not before"]
+        if early
+        else []
+    )
 
 
 def _keep_open(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
@@ -388,19 +552,12 @@ def _words(text: str) -> set[str]:
     }
 
 
-def _already_doing(game: GameState, answer: str, action: PlayerAction | None) -> bool:
-    """The player's action this turn already is this answer (most of its words are in what they do and say)."""
-    if action is None:
-        return False
-    words = _words(answer) - _words(game.player.name)
-    doing = _words(" ".join([action.summary, action.speech, *action.physical_actions]))
-    return len(words) >= _DOING_WORDS and len(words & doing) / len(words) >= _DOING_SHARE
-
-
 def _restaging_problems(game: GameState, d: DirectorTurn, action: PlayerAction | None) -> list[str]:
     """A restaged climax is the chapter's decision with every answer an act, not one the player is already making
     (0.4.x finale play-through, fourth run: 9 of 11 restaged questions were smaller than the chapter's, three close
-    to a choice already made, and one with a do-nothing branch never ended)."""
+    to a choice already made, and one with a do-nothing branch never ended). A word check for an answer the player
+    was already giving never fired in the fifth run and was dropped: the director is shown the answers read so far
+    (``prompts.finale_note``) instead."""
     condition = d.finale_climax.strip()
     if not condition or not may_restage(game, action):
         return []
@@ -423,14 +580,132 @@ def _restaging_problems(game: GameState, d: DirectorTurn, action: PlayerAction |
             f"finale_answers has an answer that is no act ({'; '.join(passive)}): each answer is something the "
             "player character does"
         )
-    doing = [a for a in answers if _already_doing(game, a, action)]
-    if doing:
+    steps = [a for a in answers if _STEP_ANSWER.search(a)]
+    if steps:
         problems.append(
-            f"the player is already doing this answer in their action this turn ({'; '.join(doing)}): a choice "
-            "the player has already made or is making is not the question. Stage the chapter's central question "
-            "as the decision still open to them"
+            f"finale_answers has an answer that is a step towards the decision, not the decision ({'; '.join(steps)}): "
+            "going in, sitting down, meeting or hearing someone out settles nothing. Each answer is the decision "
+            "itself, taken one way"
         )
+    problems += _others_problems(game, condition, answers)
+    problems += _unseen_problems(game, condition, answers)
     return problems
+
+
+def _npc_names(game: GameState) -> list[str]:
+    """The words that name the other characters: each name's parts long enough to count, and the ids."""
+    names = set()
+    for cid, c in characters(game).items():
+        names.add(cid)
+        names.update(p for p in re.split(r"[\s,.]+", c.name) if len(p) >= MIN_NAME_PART)
+    return sorted(names, key=len, reverse=True)
+
+
+def _others_problems(game: GameState, condition: str, answers: list[str]) -> list[str]:
+    """TASK-002.3: every answer is the player character's own act, never what another character decides or does
+    (EXP-028: "let the colonel settle it"; "refuse it and the crew purges the core", the captain's call)."""
+    names = "|".join(re.escape(n) for n in _npc_names(game))
+    who = rf"(?:the\s+)?(?:{names + '|' if names else ''}{_GROUPS})"
+    # a named character or a group (not a pronoun, which may be the player) that "will" act, anywhere: "tells her the
+    # crew will be at her core" (EXP-031's reproducer, The Orison ch. 2)
+    named = rf"(?:the\s+)?(?:{names + '|' if names else ''}{_NAMED_GROUPS})"
+    acting = re.compile(
+        rf"\b(?:and|so|while|then)\s+(?:that\s+)?{who}\s+(?:will\s+\w+|\w+s)\b|^\s*{who}\s+(?:will\s+\w+|\w+s)\b"
+        rf"|\b{named}\s+(?:will|would|is to|are to|must)\s+\w+"
+    )
+    others = [a for a in answers if _OTHERS_DECIDE.search(a) or acting.search(a)]
+    if _OTHERS_DECIDE.search(condition) or acting.search(condition):
+        others.append(condition)
+    if not others:
+        return []
+    return [
+        (
+            f"finale_answers has an answer that is another character's decision or act ({'; '.join(others)}): each "
+            "answer is what the player character does with their own means. Name the act that is theirs (refuse "
+            "aloud, give the order if it is theirs to give, hand it over) and leave what the others do to the beats "
+            "after it"
+        )
+    ]
+
+
+def _seen_text(game: GameState) -> str:
+    """Everything the player has read or written in the story, the names of the people in it and the scene's place
+    and time (shown with the story), lowercased."""
+    text = [e.text for e in game.transcript if e.kind in STORY_KINDS and e.text]
+    text += [c.name for c in characters(game).values()] + [
+        game.player.name,
+        game.scene.location,
+        game.scene.time,
+    ]
+    places = [
+        (e.step.data or {}).get("scene_update") or {} for e in game.transcript if e.step is not None
+    ]
+    text += [p.get("location") or "" for p in places if isinstance(p, dict)]
+    if game.base.scene is not None:
+        text.append(game.base.scene.location)
+    return " ".join(text).lower()
+
+
+def _unseen_problems(game: GameState, condition: str, answers: list[str]) -> list[str]:
+    """TASK-002.3: the question rests only on what the player has been shown (EXP-028: The Orison ch. 2's "212
+    sleepers", a figure only the planner knew). A name or figure in the question that never appeared in the story the
+    player has read is shown back once; a capitalised word at the start of a sentence is not taken for a name."""
+    seen = _seen_text(game)
+    seen_words = {re.sub(r"'s$", "", w).strip("'") for w in _PLAIN_WORDS.findall(seen)}
+    unseen = []
+    for text in [condition, *answers]:
+        for m in _NAME_TOKEN.finditer(text):
+            token = m.group(0)
+            if token[0].isupper() and _SENTENCE_START.search(text[: m.start()]):
+                continue
+            plain = re.sub(rf"['{_TYPOGRAPHIC_APOSTROPHE}]s$", "", token.lower().strip(".,:"))
+            known = (
+                plain in seen
+                if plain[0].isdigit() or "-" in plain
+                else plain.strip("'") in seen_words
+            )
+            if not known and token not in unseen:
+                unseen.append(token)
+    if not unseen:
+        return []
+    return [
+        (
+            f"finale_climax or finale_answers name what the player has never been shown in the story "
+            f"({', '.join(unseen)}): the question rests only on what the player character has seen or been told. "
+            "Leave it out, or have someone present say it in this beat"
+        )
+    ]
+
+
+def _asker_problems(game: GameState, d: DirectorTurn, chosen: BeatCandidate | None) -> list[str]:
+    """TASK-002.1: the beat that puts the question has someone present say it with its answers (EXP-028: Leo ch. 2's
+    and Thistle ch. 2's answers were never voiced, and Thistle's finale ran 14 turns)."""
+    if (
+        chosen is None
+        or chosen.finale_move != FinaleMove.QUESTION
+        or game.arc_state != ArcState.FINALE
+    ):
+        return []
+    present = [c for c in game.scene.present_character_ids if c != PLAYER_ID]
+    entering = [
+        c for c in resolve(game, d.enter_character_ids, allow_player=False) if c not in present
+    ]
+    if not present and not entering:
+        return []
+    asker = (
+        resolve_one(game, d.finale_asker_id, allow_player=False)
+        if d.finale_asker_id.strip()
+        else None
+    )
+    if asker in present or asker in entering:
+        return []
+    choices = ", ".join(f"{name_of(game, c)} ({c})" for c in [*present, *entering])
+    return [
+        (
+            "the chosen beat puts the chapter's question to the player (finale_move question), but finale_asker_id does "
+            f"not name who present puts it: name one of {choices}, who asks it in their own words and names every answer"
+        )
+    ]
 
 
 def _open_milestones(game: GameState) -> set[str]:
@@ -518,6 +793,7 @@ def director_problems(
                 "already been put in this scene: choose a beat that changes something instead (consequence, "
                 "opposition or stakes)"
             )
+    problems += _asker_problems(game, d, chosen)
     problems += _player_time_problems(game, d, chosen, action)
     problems += _reached_problems(game, d, action)
     if (
@@ -525,6 +801,9 @@ def director_problems(
         and game.arc_state == ArcState.ACTIVE
         and not held(game)  # a standing wish is not to be pressed through (TASK-020)
         and behind_budget(game, chapter_turns)
+        and not slows_down(
+            action
+        )  # the player asked to slow down: the budget does not push this beat
     ):
         required = {m.id for m in required_milestones(game)} & _open_milestones(game)
         # only closing a main milestone helps a chapter behind its budget: a minor one ticked off on the way is the
@@ -539,7 +818,25 @@ def director_problems(
                 "the arc is behind its chapter budget (PACING): choose a beat that moves an open main milestone and "
                 "set its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
             )
+        elif not closes and (unmoved := _unmoved_milestone(game, chosen)):
+            problems.append(
+                f"the chosen beat is tagged {chosen.milestone_id} ('{unmoved}'), but nothing in it moves that "
+                "milestone: tag a beat only with the milestone it plays toward, through what the player is doing "
+                "here, and choose such a beat (PACING), or abandon a milestone the story has moved past"
+            )
     return problems
+
+
+def _unmoved_milestone(game: GameState, chosen: BeatCandidate) -> str:
+    """The title of the milestone the chosen beat is tagged with when the beat shares no word with it (its title,
+    summary or completion condition; people's names aside), else "" (0.4.x-phase0-final-run.md, Leo g31c t12: the
+    pacing retry tagged m2 "Kettle Street, Tossed" onto a beat that sent the player home)."""
+    m = next((m for m in game.arc.milestones if m.id == chosen.milestone_id), None)
+    if m is None:
+        return ""
+    names = _words(" ".join([game.player.name, *(c.name for c in characters(game).values())]))
+    milestone = _words(f"{m.title} {m.summary} {m.completion_condition}") - names
+    return "" if milestone & (_words(chosen.description) - names) else m.title
 
 
 def _skip_is_players(game: GameState, action: PlayerAction | None) -> bool:
@@ -634,10 +931,39 @@ def _reached_problems(game: GameState, d: DirectorTurn, action: PlayerAction | N
     return problems
 
 
+def _drop_step_answers(d: DirectorTurn) -> list[str]:
+    """A staged answer that is still a step after the director's retry is dropped, when two answers that are acts
+    remain (EXP-032: on Gemma 2 of 3 finales kept a step answer, and the answer read matched the player's words to it,
+    once closing the chapter on a non-answer)."""
+    answers = [a for a in d.finale_answers if a.strip()]
+    steps = [a for a in answers if _STEP_ANSWER.search(a)]
+    if not steps or len(answers) - len(steps) < _ANSWERS:
+        return []
+    d.finale_answers = [a for a in answers if a not in steps]
+    return [f"dropped staged answers that are steps: {'; '.join(steps)}"]
+
+
+def outcome_problems(game: GameState, res: ChapterOutcome) -> list[str]:
+    """The outcome of a chapter whose question was settled does not say it was left open (EXP-032: Gemma wrote "The
+    question was left open." though its prompt marked the settled turn and gave the player's refusal)."""
+    if not game.climax_resolved_turn or not _LEFT_OPEN.search(res.outcome):
+        return []
+    read = game.finale_reads.get(game.climax_resolved_turn)
+    said = (
+        f" (the player: “{read.words.strip()}”)" if read is not None and read.words.strip() else ""
+    )
+    return [
+        (
+            f"the outcome says the question was left open, but it was settled on turn {game.climax_resolved_turn}"
+            f"{said}: say how the player answered it"
+        )
+    ]
+
+
 def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
     """Drop directions and urgency for characters who are neither present nor entering, and milestone ids that are
     not open milestones."""
-    fixed = []
+    fixed = fix_early_climax(game, d.milestone_updates) + _drop_step_answers(d)
     open_ids = _open_milestones(game)
     bad = [
         c.milestone_id for c in d.candidates if c.milestone_id and c.milestone_id not in open_ids

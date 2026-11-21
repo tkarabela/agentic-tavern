@@ -97,6 +97,9 @@ undo_turns = 10
 chapter_turns = 20
 planner_prompt_tokens = 0
 writer_prompt_tokens = 0
+# The finale's answer read in a planner call of its own (stage `answer`); set false for a local ~30B planner, where
+# the adjudicator's own label is the safer one for now.
+finale_answer_read = true
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

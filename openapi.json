@@ -1675,6 +1675,11 @@
             "title": "Finale Answers",
             "type": "array"
           },
+          "finale_asker_id": {
+            "default": "",
+            "title": "Finale Asker Id",
+            "type": "string"
+          },
           "finale_climax": {
             "default": "",
             "title": "Finale Climax",
@@ -1756,6 +1761,7 @@
           "new_threads",
           "finale_climax",
           "finale_answers",
+          "finale_asker_id",
           "finale_ending"
         ],
         "title": "DirectorStep",
@@ -2009,6 +2015,35 @@
         ],
         "title": "FinaleMove",
         "type": "string"
+      },
+      "FinaleRead": {
+        "description": "What the player did with the finale's open question on one turn, read in a call of its own (0.4.x finale\nplay-through, fifth run: one line in the adjudicator's prompt labelled a plain refusal none in 5 of 11 games).",
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/FinaleAnswer",
+            "default": "none",
+            "description": "decided / refused = they answered the question this turn; deferred = they put it off; none = not yet"
+          },
+          "matches": {
+            "default": "",
+            "description": "With decided or refused: which of the answers put it is, as worded there, or 'their own' for an answer of the player's own (a refusal that was not among them included). Else empty",
+            "title": "Matches",
+            "type": "string"
+          },
+          "words": {
+            "default": "",
+            "description": "With decided, refused or deferred: the player's words or act that give it, quoted short from THE PLAYER'S INPUT. Else empty",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "matches",
+          "words"
+        ],
+        "title": "FinaleRead",
+        "type": "object"
       },
       "ForkRequest": {
         "properties": {
@@ -2301,6 +2336,11 @@
             "title": "Climax Location",
             "type": "string"
           },
+          "climax_put_turn": {
+            "default": 0,
+            "title": "Climax Put Turn",
+            "type": "integer"
+          },
           "climax_resolved_turn": {
             "default": 0,
             "title": "Climax Resolved Turn",
@@ -2348,6 +2388,14 @@
             "default": "",
             "title": "Finale Ending",
             "type": "string"
+          },
+          "finale_reads": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FinaleRead"
+            },
+            "default": {},
+            "title": "Finale Reads",
+            "type": "object"
           },
           "finale_staged": {
             "default": false,
@@ -2592,7 +2640,7 @@
             "type": "array"
           },
           "version": {
-            "default": "0.4.1",
+            "default": "0.4.2",
             "title": "Version",
             "type": "string"
           }
@@ -2644,6 +2692,8 @@
           "climax_resolved_turn",
           "climax_answers",
           "climax_location",
+          "climax_put_turn",
+          "finale_reads",
           "chapter_first_scene",
           "pressure_history",
           "last_arc_turn",
@@ -3089,6 +3139,11 @@
             "title": "Error",
             "type": "string"
           },
+          "fingerprint": {
+            "default": "",
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "first_token_s": {
             "anyOf": [
               {
@@ -3099,6 +3154,11 @@
               }
             ],
             "title": "First Token S"
+          },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
           },
           "label": {
             "default": "",
@@ -3167,9 +3227,19 @@
             ],
             "title": "Reasoning Tokens"
           },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
           "role": {
             "default": "",
             "title": "Role",
+            "type": "string"
+          },
+          "served_model": {
+            "default": "",
+            "title": "Served Model",
             "type": "string"
           },
           "stage": {
@@ -3182,6 +3252,10 @@
           "label",
           "attempt",
           "model",
+          "served_model",
+          "fingerprint",
+          "host",
+          "replayed",
           "role",
           "mode",
           "messages",
@@ -5497,7 +5571,7 @@
   },
   "info": {
     "title": "Agentic Tavern",
-    "version": "0.4.1"
+    "version": "0.4.2"
   },
   "openapi": "3.1.0",
   "paths": {

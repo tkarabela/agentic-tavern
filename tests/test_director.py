@@ -18,6 +18,7 @@ from agentic_tavern.game.planner_checks import (
 )
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director, director_reason
+from agentic_tavern.game.state import Entry
 from agentic_tavern.game.world import (
     arc_progress,
     behind_budget,
@@ -254,8 +255,19 @@ def test_director_checks_milestone_ids_when_behind(game):
     off_arc = DirectorTurn(candidates=[BeatCandidate(description="a stroll")])
     assert director_problems(game, off_arc) == []  # no budget
     assert any("behind its chapter budget" in p for p in director_problems(game, off_arc, 20))
-    on_arc = DirectorTurn(candidates=[BeatCandidate(description="the deal", milestone_id="m1")])
+    on_arc = DirectorTurn(
+        candidates=[BeatCandidate(description="the deal: step one", milestone_id="m1")]
+    )
     assert director_problems(game, on_arc, 20) == []
+    # a tag the beat does nothing for (0.4.x-phase0-final-run.md, Leo g31c t12)
+    tagged = DirectorTurn(
+        candidates=[BeatCandidate(description="she goes home", milestone_id="m1")]
+    )
+    assert any("nothing in it moves" in p for p in director_problems(game, tagged, 20))
+    slow = PlayerAction(
+        summary="x", ooc_note="slow down, let the scene breathe", ooc_request="steer"
+    )
+    assert director_problems(game, off_arc, 20, slow) == []  # the player asked to slow down
     dropping = DirectorTurn(
         candidates=[BeatCandidate(description="a stroll")],
         milestone_updates=[MilestoneUpdate(milestone_id="m3", status="abandoned")],
@@ -264,6 +276,14 @@ def test_director_checks_milestone_ids_when_behind(game):
     bad = DirectorTurn(candidates=[BeatCandidate(description="x", milestone_id="m9")])
     assert fix_director(game, bad) == ["dropped milestone ids that are not open milestones: m9"]
     assert bad.candidates[0].milestone_id == ""
+
+
+def _tell(game, text):
+    """A passage of prose the player has read."""
+    n = len(game.transcript)
+    game.transcript.append(
+        Entry(id=n, seq=n, turn=game.turn, kind="prose", text=text, audience=["player"])
+    )
 
 
 def _in_finale(game, turn=10):
@@ -577,7 +597,10 @@ def test_the_climax_is_re_framed_when_the_player_walks_on_within_the_scene(game)
         ],
         finale_climax="Does Mira close the ring with her own hand, or carry Venn's roll out to the Court?",
         finale_answers=["close the ring", "carry the roll out"],
+        finale_asker_id="lucy",
     )
+    assert any("never been shown" in p for p in director_problems(game, reframed))
+    _tell(game, "Mira holds Venn's roll; the Court's herald waits.")
     assert director_problems(game, reframed) == []
     apply_director(game, reframed)
     assert game.climax_answers == ["close the ring", "carry the roll out"]
@@ -592,9 +615,11 @@ def test_a_restaged_climax_is_a_decision_between_acts(game):
     updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
     commit(game, {}, Adjudication(milestone_updates=updates))
     game.turn = 11
+    _tell(game, "Mira kneels at the corner. Tobias waits by suite 512; the boat sounds below.")
     stage = DirectorTurn(
         candidates=[BeatCandidate(description="the stroke waits", finale_move="question")],
         finale_climax="Does Mira close the corner with her own hand, or leave the line open?",
+        finale_asker_id="lucy",
     )
     problems = director_problems(game, stage)
     assert any("no act" in p for p in problems) and any("finale_answers" in p for p in problems)
@@ -606,10 +631,51 @@ def test_a_restaged_climax_is_a_decision_between_acts(game):
     walking = PlayerAction(summary="Tobias walks into suite 512", physical_actions=["goes in"])
     stage.finale_climax = "Will Tobias go into suite 512 or turn back to the boat?"
     stage.finale_answers = ["go into suite 512", "turn back to the boat"]
-    assert "already doing" in director_problems(game, stage, action=walking)[0]
-    assert director_problems(game, stage, action=PlayerAction(summary="knocks twice")) == []
+    # the word check for an answer already being given was dropped (it never fired in the fifth finale run); going
+    # in is a step towards the decision, not an answer (TASK-002.2)
+    assert [
+        "a step towards the decision" in p for p in director_problems(game, stage, action=walking)
+    ] == [True]
+    stage.finale_answers = ["take the colonel's offer", "turn back to the boat"]
+    assert director_problems(game, stage, action=walking) == []
     stage.finale_climax = ""  # left as it stands: nothing to check
     assert director_problems(game, stage, action=walking) == []
+
+
+def test_the_staged_question_is_the_players_own_and_spoken(game):
+    """TASK-002: answers are the player's own acts on what they know, someone present says them, and the director is
+    told which milestones are settled."""
+    _four_milestones(game)
+    game.turn = 10
+    updates = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
+    commit(game, {}, Adjudication(milestone_updates=updates))
+    assert "ALREADY SETTLED" in P.finale_note(game) and "- m2 'Step 2'" in P.finale_note(game)
+    assert "m4 'Step 4'" not in P.finale_note(game).split("ALREADY SETTLED")[1]
+    game.turn = 11
+    _tell(game, "Lucy Kushinada holds out the shard. Maine watches the door.")
+    stage = DirectorTurn(
+        candidates=[BeatCandidate(description="Lucy asks", finale_move="question")],
+        finale_climax="Does Kael take the shard from Lucy, or refuse it?",
+        finale_answers=["take the shard", "refuse it and Maine burns the bar"],
+    )
+    problems = director_problems(game, stage)
+    assert any("another character's decision" in p for p in problems)
+    assert any("finale_asker_id" in p for p in problems)
+    stage.finale_answers = ["take the shard", "let Lucy decide it"]
+    assert any("another character's decision" in p for p in director_problems(game, stage))
+    stage.finale_answers = ["take the shard", "refuse it aloud"]
+    stage.finale_climax = "Does Kael take the shard and its 212 sleepers from Lucy, or refuse it?"
+    stage.finale_asker_id = "kiwi"  # not present
+    problems = director_problems(game, stage)
+    assert any("never been shown" in p and "212" in p for p in problems)
+    assert any("finale_asker_id" in p for p in problems)
+    stage.finale_climax = "Does Kael take the shard from Lucy, or refuse it?"
+    stage.finale_asker_id = "lucy"
+    assert director_problems(game, stage) == []
+    apply_director(game, stage)
+    assert "put the choice to Kael" in game.actor_directions["lucy"]
+    assert "take the shard; refuse it aloud" in game.actor_directions["lucy"]
+    assert "puts the choice to Kael aloud" in game.current_beat.description
 
 
 def test_after_the_question_is_put_a_beat_raises_its_price_not_a_discovery(game):
@@ -640,3 +706,36 @@ def test_the_answer_and_outcome_are_given_once(game):
     assert again.finale_answer == "none" and not again.finale_outcome
     commit(game, {}, Adjudication(finale_outcome="She signs it twice."))
     assert game.finale_ending == "She signs."
+
+
+def test_a_step_answer_left_after_the_retry_is_dropped(game):
+    """EXP-032: on Gemma a step answer got through and the answer read matched the player's words to it."""
+    _in_finale(game)
+    d = DirectorTurn(
+        candidates=[BeatCandidate(description="the colonel waits", finale_move="question")],
+        finale_climax="Will Kael hand over the secrets now?",
+        finale_answers=[
+            "Hand over the secrets",
+            "Refuse the deal",
+            "Try to negotiate a different price",
+        ],
+    )
+    assert fix_director(game, d) == [
+        "dropped staged answers that are steps: Try to negotiate a different price"
+    ]
+    assert d.finale_answers == ["Hand over the secrets", "Refuse the deal"]
+    d.finale_answers = ["Guide them to the hidden space", "Push them away from the wall"]
+    assert fix_director(game, d) == []  # one act would be left: the check, not the repair
+    assert d.finale_answers == ["Guide them to the hidden space", "Push them away from the wall"]
+
+
+def test_an_outcome_does_not_leave_a_settled_question_open(game):
+    from agentic_tavern.game.llm_schemas import ChapterOutcome
+    from agentic_tavern.game.planner_checks import outcome_problems
+
+    _in_finale(game)
+    left = ChapterOutcome(outcome="The question was left open.")
+    assert outcome_problems(game, left) == []  # not settled: it may well be open
+    game.climax_resolved_turn = game.turn
+    assert "settled on turn" in outcome_problems(game, left)[0]
+    assert outcome_problems(game, ChapterOutcome(outcome="Kael refused the colonel's deal.")) == []

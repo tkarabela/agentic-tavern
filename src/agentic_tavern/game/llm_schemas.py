@@ -264,8 +264,15 @@ class DirectorTurn(BaseModel):
     )
     finale_answers: list[str] = _f(
         "With finale_climax only: the answers it is put with, 2-3, each an act the player character can do here "
-        "(give it up, tell her, sign, tear it, walk out with it), none of them doing nothing",
+        "(give it up, tell her, sign, tear it, walk out with it), none of them doing nothing, a step towards the "
+        "decision (going in, sitting down, hearing someone out) or what another character decides or does",
         [],
+    )
+    finale_asker_id: str = _f(
+        "Only in the finale, with the beat that puts the question (finale_move question): the id of the character "
+        "present who puts the choice to the player in this beat, in their own words, naming every answer. Empty "
+        "when nobody but the player is present",
+        "",
     )
 
 
@@ -436,6 +443,24 @@ class Adjudication(BaseModel):
         FinaleAnswer.NONE,
     )
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
+
+
+class FinaleRead(BaseModel):
+    """What the player did with the finale's open question on one turn, read in a call of its own (0.4.x finale
+    play-through, fifth run: one line in the adjudicator's prompt labelled a plain refusal none in 5 of 11 games)."""
+
+    answer: FinaleAnswer = _f(
+        "decided / refused = they answered the question this turn; deferred = they put it off; none = not yet",
+        FinaleAnswer.NONE,
+    )
+    matches: str = _f(
+        "With decided or refused: which of the answers put it is, as worded there, or 'their own' for an answer of "
+        "the player's own (a refusal that was not among them included). Else empty"
+    )
+    words: str = _f(
+        "With decided, refused or deferred: the player's words or act that give it, quoted short from THE PLAYER'S "
+        "INPUT. Else empty"
+    )
 
 
 class ChapterOutcome(BaseModel):

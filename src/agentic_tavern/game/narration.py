@@ -409,6 +409,15 @@ def _voice_rule(game: GameState) -> str:
     voice = W.narration_voice(game)
     teller = W.narrator(game)
     told = f", told by {P.name_of(game, teller)} as “I” (never by name)" if teller else ""
+    if teller and teller not in game.scene.present_character_ids:
+        # the writer's own rule (W.NarrationVoice.rule); the editor rejected it as "not first person" and its
+        # rewrites turned the scene into "I imagine her…" (0.4.x-phase0-final-run.md, Leo g31c t13-15)
+        who = P.name_of(game, teller)
+        return (
+            f"tell this scene in the third person, {voice.tense} tense, since {who}, the narrator, is not in it: "
+            f"what happens, not {who} imagining or guessing it (no “I”), the closing moment too; retell it in "
+            "your own words, never paste a line of the narrator note"
+        )
     return (
         f"write the whole passage in {voice.label}{told}, the closing moment too: retell it in your own words, "
         "never paste a line of the narrator note"

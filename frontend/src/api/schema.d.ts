@@ -1485,6 +1485,11 @@ export interface components {
        */
       finale_answers: string[];
       /**
+       * Finale Asker Id
+       * @default
+       */
+      finale_asker_id: string;
+      /**
        * Finale Climax
        * @default
        */
@@ -1671,6 +1676,30 @@ export interface components {
      * @enum {string}
      */
     FinaleMove: "none" | "question" | "consequence" | "opposition" | "stakes";
+    /**
+     * FinaleRead
+     * @description What the player did with the finale's open question on one turn, read in a call of its own (0.4.x finale
+     *     play-through, fifth run: one line in the adjudicator's prompt labelled a plain refusal none in 5 of 11 games).
+     */
+    FinaleRead: {
+      /**
+       * @description decided / refused = they answered the question this turn; deferred = they put it off; none = not yet
+       * @default none
+       */
+      answer: components["schemas"]["FinaleAnswer"];
+      /**
+       * Matches
+       * @description With decided or refused: which of the answers put it is, as worded there, or 'their own' for an answer of the player's own (a refusal that was not among them included). Else empty
+       * @default
+       */
+      matches: string;
+      /**
+       * Words
+       * @description With decided, refused or deferred: the player's words or act that give it, quoted short from THE PLAYER'S INPUT. Else empty
+       * @default
+       */
+      words: string;
+    };
     /** ForkRequest */
     ForkRequest: {
       /** Turn */
@@ -1821,6 +1850,11 @@ export interface components {
        */
       climax_location: string;
       /**
+       * Climax Put Turn
+       * @default 0
+       */
+      climax_put_turn: number;
+      /**
        * Climax Resolved Turn
        * @default 0
        */
@@ -1856,6 +1890,13 @@ export interface components {
        * @default
        */
       finale_ending: string;
+      /**
+       * Finale Reads
+       * @default {}
+       */
+      finale_reads: {
+        [key: string]: components["schemas"]["FinaleRead"];
+      };
       /**
        * Finale Staged
        * @default false
@@ -2047,7 +2088,7 @@ export interface components {
       used_surprise_ids: string[];
       /**
        * Version
-       * @default 0.4.1
+       * @default 0.4.2
        */
       version: string;
     };
@@ -2279,8 +2320,18 @@ export interface components {
        * @default
        */
       error: string;
+      /**
+       * Fingerprint
+       * @default
+       */
+      fingerprint: string;
       /** First Token S */
       first_token_s: number | null;
+      /**
+       * Host
+       * @default
+       */
+      host: string;
       /**
        * Label
        * @default
@@ -2330,10 +2381,20 @@ export interface components {
       /** Reasoning Tokens */
       reasoning_tokens: number | null;
       /**
+       * Replayed
+       * @default false
+       */
+      replayed: boolean;
+      /**
        * Role
        * @default
        */
       role: string;
+      /**
+       * Served Model
+       * @default
+       */
+      served_model: string;
       /** Stage */
       stage: string;
     };

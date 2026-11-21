@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import ArcState, StepKind
 from agentic_tavern.game.llm_schemas import ChapterOutcome
+from agentic_tavern.game.planner_checks import outcome_problems
 from agentic_tavern.game.steps import OutcomeStep
 from agentic_tavern.game.transcript import step
 
@@ -34,6 +35,7 @@ async def settle(game: GameState, ctx: TurnContext) -> None:
                 trace=st.calls,
                 temperature=0.2,
                 require=("outcome",),
+                check=lambda r: outcome_problems(game, r),
                 session=game.game_id,
             )
             game.finale_ending = res.outcome.strip() or provisional

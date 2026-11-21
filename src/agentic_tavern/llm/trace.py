@@ -10,7 +10,14 @@ class LLMCall(BaseModel):
     stage: str
     label: str = ""
     attempt: int = 1
-    model: str = ""
+    model: str = ""  # the model asked for (the configured name)
+    # what answered: a hosted model can change under an unchanged name, and a router serves what it has loaded
+    served_model: str = ""  # the model name in the provider's response, when it gives one
+    fingerprint: str = ""  # the response's system_fingerprint, when it gives one
+    host: str = ""  # the endpoint's host[:port]; never the key
+    # answered from a recording by ``llm.replay`` (a fork's earlier turns): the engine that wrote this trace line did
+    # not play the call, and the three fields above are the recording's
+    replayed: bool = False
     role: str = ""  # planner | writer
     mode: str = ""  # json | schema (json_schema output) | prose
     messages: list[dict] = []

@@ -33,10 +33,10 @@ from .enums import (
     StepStatus,
     ThreadStatus,
 )
-from .llm_schemas import BeatCandidate, CarriedItem
+from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 
 
 class EventRecord(BaseModel):
@@ -173,6 +173,12 @@ class GameWorld(BaseModel):
     climax_location: str = (
         ""  # where the climax was last staged or re-framed (a move elsewhere re-frames it)
     )
+    climax_put_turn: int = (
+        0  # the turn the director last staged or restaged the question (0: not yet)
+    )
+    finale_reads: dict[
+        int, FinaleRead
+    ] = {}  # the player's answers to the open climax by turn, read on each finale turn (none left out)
     chapter_first_scene: int = 0  # index into scene_summaries where the current chapter starts
     # --- 0.3.0: player-led pacing, OOC requests, inventory, swipes ---
     pressure_history: list[Pressure] = []  # pressure of the beats chosen so far

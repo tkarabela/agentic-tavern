@@ -8,13 +8,14 @@ from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import (
     ArcState,
     BeatStatus,
+    FinaleMove,
     Materiality,
     MilestoneStatus,
     OOCRequest,
     StepKind,
     StepStatus,
 )
-from agentic_tavern.game.ids import resolve, resolve_one
+from agentic_tavern.game.ids import is_adhoc, resolve, resolve_one
 from agentic_tavern.game.llm_schemas import DirectorTurn
 from agentic_tavern.game.planner_checks import director_problems, fix_director
 from agentic_tavern.game.state import ArcRevision
@@ -27,12 +28,14 @@ from agentic_tavern.game.world import (
     behind_budget,
     budget_progress,
     chapter_turn,
+    climax,
     climax_resolved,
     held,
     may_restage,
     reset_finale,
     stale_milestones,
 )
+from agentic_tavern.models import PLAYER_ID
 
 if TYPE_CHECKING:
     from agentic_tavern.game.context import TurnContext
@@ -117,6 +120,41 @@ def restages_climax(game: GameState, d: DirectorTurn, action: PlayerAction | Non
     return bool(d.finale_climax.strip()) and may_restage(game, action)
 
 
+def _voice_question(game: GameState, d: DirectorTurn) -> str:
+    """TASK-002.1: in the beat that puts the finale's question, the character the director named (``finale_asker_id``)
+    is directed to put it to the player in their own words, naming every answer, and the beat says so for the
+    adjudicator and the writer. Returns the asker's id ("" when there is none), who then acts this beat."""
+    beat = game.current_beat
+    top = climax(game)
+    if (
+        game.arc_state != ArcState.FINALE
+        or held(game)  # a held moment: the question waits until the player moves on (TASK-020)
+        or beat is None
+        or beat.finale_move != FinaleMove.QUESTION
+        or top is None
+        or not d.finale_asker_id.strip()
+    ):
+        return ""
+    asker = resolve_one(game, d.finale_asker_id, allow_player=False)
+    if not asker or asker not in game.scene.present_character_ids:
+        return ""
+    answers = "; ".join(game.climax_answers)
+    question = top.completion_condition + (f" (the ways it can go: {answers})" if answers else "")
+    player = P.name_of(game, PLAYER_ID)
+    ask = (
+        f"In this beat you put the choice to {player} plainly, in your own words, and name every way it can go, so "
+        f"that {player} hears each of them: {question}"
+    )
+    game.actor_directions[asker] = (
+        f"{game.actor_directions[asker]} {ask}" if game.actor_directions.get(asker) else ask
+    )
+    beat.description = (
+        f"{beat.description.rstrip()} {P.name_of(game, asker)} puts the choice to {player} aloud, naming every "
+        f"way it can go: {question}"
+    )
+    return asker
+
+
 def apply_director(
     game: GameState, d: DirectorTurn, action: PlayerAction | None = None
 ) -> tuple[set[str], list[str], ArcRevision | None, list[str]]:
@@ -139,6 +177,10 @@ def apply_director(
     # (TASK-020; EXP-040 rung 2, Katya: a breather during the hold marked the finale staged, so it was never put)
     if game.arc_state == ArcState.FINALE and not held(game):
         offered = may_restage(game, action)
+        if not game.finale_staged or restages_climax(game, d, action):
+            game.climax_put_turn = (
+                game.turn
+            )  # the question reaches the player in this beat: no answer yet
         if restages_climax(game, d, action):
             # a climax planned for another time or place comes to the player instead: its condition is restaged
             game.arc.milestones[-1].completion_condition = d.finale_climax.strip()
@@ -160,6 +202,7 @@ def apply_director(
         if c not in game.scene.present_character_ids
     ]
     game.scene.present_character_ids.extend(entering)
+    asker = _voice_question(game, d)
     apply_milestone_updates(game, d.milestone_updates)
 
     revision = None
@@ -196,6 +239,11 @@ def apply_director(
     game.force_director = False
     game.pending_ooc = ""
     urgent = set(resolve(game, d.urgent_character_ids, allow_player=False)) | set(entering)
+    asker_record = P.characters(game).get(asker) if asker else None
+    if asker_record is not None and not is_adhoc(
+        asker_record
+    ):  # the one who puts the question acts this beat
+        urgent.add(asker)
     exits = resolve(game, d.exit_character_ids, allow_player=False)
     return urgent, exits, revision, threads
 

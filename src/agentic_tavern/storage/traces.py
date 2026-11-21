@@ -1,7 +1,9 @@
 """A game's LLM call traces, kept out of its state files.
 
 games/<game_id>/traces/turn-N.jsonl holds the calls of the steps recorded during turn N, one line per step:
-``{"key": ..., "calls": [...]}``. A step names its line by ``StepInfo.trace``, so the state, its snapshots and its
+``{"key": ..., "calls": [...]}``. A line ``{"key": "engine", "engine": {...}}`` says which engine wrote the lines after
+it (``provenance.engine``: version, commit, dirty), so a turn rerolled or continued by another engine shows both.
+A step names its line by ``StepInfo.trace``, so the state, its snapshots and its
 swipe variants all point into the same files, and a rerolled turn appends its lines next to the old ones instead
 of overwriting what a variant still refers to. When a key appears more than once, its last line wins.
 
@@ -15,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
+from agentic_tavern import provenance
 from agentic_tavern.llm.trace import LLMCall
 
 if TYPE_CHECKING:
@@ -23,6 +26,7 @@ if TYPE_CHECKING:
     from agentic_tavern.game.state import Entry, GameState
 
 DIR = "traces"
+ENGINE_KEY = "engine"  # not a step key: those are "<entry id>.<seq>"
 _CALLS: TypeAdapter[list[LLMCall]] = TypeAdapter(list[LLMCall])
 
 
@@ -43,6 +47,20 @@ def _lines(path: Path) -> dict[str, list]:
         if isinstance(row, dict) and isinstance(row.get("key"), str):
             out[row["key"]] = row.get("calls") or []
     return out
+
+
+def _last_engine(path: Path) -> dict | None:
+    """The engine named by the last engine line of a trace file, if it has one."""
+    found = None
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("key") == ENGINE_KEY:
+                found = row.get("engine")
+    return found
 
 
 def flush(game_dir: Path, game: GameState) -> None:
@@ -68,6 +86,9 @@ def flush(game_dir: Path, game: GameState) -> None:
             if written.get(key) != dumped:
                 rows.append(json.dumps({"key": key, "calls": dumped}))
         if rows:
+            engine = dict(provenance.engine())
+            if _last_engine(path) != engine:  # once per file and engine, not once per save
+                rows.insert(0, json.dumps({"key": ENGINE_KEY, "engine": engine}))
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as f:
                 f.write("".join(f"{r}\n" for r in rows))

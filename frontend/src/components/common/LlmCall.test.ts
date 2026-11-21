@@ -10,6 +10,10 @@ const call: Call = {
   label: "Lucy",
   attempt: 2,
   model: "m",
+  served_model: "m-0731",
+  fingerprint: "",
+  host: "llm.test",
+  replayed: false,
   role: "planner",
   mode: "json",
   messages: [

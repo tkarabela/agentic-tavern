@@ -136,7 +136,9 @@ def test_behind_the_budget_a_beat_must_carry_a_main_milestone(game):
         candidates=[BeatCandidate(description="the side errand", milestone_id="m2")]
     )
     assert any("open main milestone" in p for p in director_problems(game, minor, 20))
-    main = DirectorTurn(candidates=[BeatCandidate(description="the deal", milestone_id="m1")])
+    main = DirectorTurn(
+        candidates=[BeatCandidate(description="the deal, step by step", milestone_id="m1")]
+    )
     assert director_problems(game, main, 20) == []
     # ticking the minor one off in the same answer does not help the budget (EXP-040 rung 2, Leo T18)
     ticked = DirectorTurn(
@@ -196,6 +198,13 @@ def test_a_held_finale_is_neither_staged_nor_pressed(game):
     assert director_problems(game, quiet, 20, action) == []  # no finale move is asked for
     apply_director(game, quiet, action)
     assert not game.finale_staged  # the question is put once the player moves on
+    # nor does a beat tagged as the question have anyone put it (0.4.2's asker, TASK-002.1)
+    asked = DirectorTurn(
+        candidates=[BeatCandidate(description="Lucy speaks", finale_move="question")],
+        finale_asker_id="lucy",
+    )
+    apply_director(game, asked, action)
+    assert not game.finale_staged and "put the choice" not in game.actor_directions.get("lucy", "")
     game.ooc_hold = ""
     assert (
         director_reason(game, PlayerAction(summary="x"))
