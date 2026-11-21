@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.cards import render_macros
 from agentic_tavern.models import PLAYER_ID, CharacterRecord
-from agentic_tavern.prompts import player_profile_text
+from agentic_tavern.prompts import MILESTONE_WEIGHT_RULE, player_profile_text
 from agentic_tavern.settings import GameSettings, NlpSettings
 
 from . import budget as B
@@ -1727,9 +1727,8 @@ in — not on what was planned.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \
 Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
 - arc: a fresh premise, central question, 4 milestones (at most 5; with preconditions and observable completion \
-conditions, none requiring a specific player decision; each weighed against the card as main, the card's own matter, \
-or minor, a side matter that may wait or lapse; the climax and at least one milestone before it are main), \
-2-4 causally grounded surprises, 2-4 divergent possible \
+conditions, none requiring a specific player decision, each with its weight), 2-4 causally grounded surprises, 2-4 \
+divergent possible \
 endings, replan triggers and pacing notes. A chapter is about 20 turns of play: each milestone is a step the story \
 can reach in a few turns, and the last is the chapter's climax, which its finale stages. The climax is a \
 confrontation, demand or decision that can come to the player wherever they are in the chapter's present (someone \
@@ -1739,6 +1738,7 @@ the chapter's central question, whichever way, by something they can do, give, s
 have in this story (one who cannot speak or be seen answers by an act); whatever the answer needs known is known \
 by someone who can be there. The possible endings are its answers. Use new milestone ids \
 (e.g. c{{n}}m1) and surprise ids (c{{n}}s1).
+- {MILESTONE_WEIGHT_RULE} The card here is the story's world and premise as given above, not this chapter's plan.
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""
 
