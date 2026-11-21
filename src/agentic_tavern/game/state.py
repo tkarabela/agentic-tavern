@@ -183,6 +183,10 @@ class GameWorld(BaseModel):
     ooc_scene_notes: list[
         str
     ] = []  # 0.4.1: OOC remarks about the present moment, dropped when the scene ends
+    # TASK-020: a wish to slow down or stay with a moment; it holds the arc's pressure and the finale until the
+    # player's own input moves on, whatever closes the scene meanwhile
+    ooc_hold: str = ""
+    ooc_hold_turn: int = 0  # the turn the hold was asked for
     pending_ooc: str = ""  # an OOC request (end_scene / skip_time) whose effect the next director call must respect
     inventory: list[
         CarriedItem

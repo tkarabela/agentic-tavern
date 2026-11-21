@@ -2454,6 +2454,16 @@
             "title": "Npc State",
             "type": "object"
           },
+          "ooc_hold": {
+            "default": "",
+            "title": "Ooc Hold",
+            "type": "string"
+          },
+          "ooc_hold_turn": {
+            "default": 0,
+            "title": "Ooc Hold Turn",
+            "type": "integer"
+          },
           "ooc_notes": {
             "default": [],
             "items": {
@@ -2639,6 +2649,8 @@
           "last_arc_turn",
           "ooc_notes",
           "ooc_scene_notes",
+          "ooc_hold",
+          "ooc_hold_turn",
           "pending_ooc",
           "inventory",
           "last_action",
@@ -2857,6 +2869,12 @@
             "title": "Ooc For Now",
             "type": "boolean"
           },
+          "ooc_hold": {
+            "default": false,
+            "description": "steer only: true when the remark asks the story to slow down, stay with a moment, or hold off what is coming ('slow down, I want a quiet moment with her', 'let me just enjoy the drive')",
+            "title": "Ooc Hold",
+            "type": "boolean"
+          },
           "ooc_note": {
             "default": "",
             "description": "Any out-of-character remark from the player (e.g. in (( )) or [ ]), else empty",
@@ -2898,6 +2916,12 @@
             "title": "Proposed Events",
             "type": "array"
           },
+          "releases_hold": {
+            "default": false,
+            "description": "only while a HELD MOMENT is shown: true when this input moves on from it (the player starts something new, asks what happens next, goes somewhere, or says to go on); false while they stay in the moment",
+            "title": "Releases Hold",
+            "type": "boolean"
+          },
           "speech": {
             "default": "",
             "description": "What the player says aloud for everyone present, verbatim (empty if nothing; whispers go to private_speech)",
@@ -2936,6 +2960,8 @@
           "lets_time_pass",
           "ooc_note",
           "ooc_for_now",
+          "ooc_hold",
+          "releases_hold",
           "ooc_request",
           "kind"
         ],
@@ -3345,6 +3371,11 @@
             "default": "",
             "title": "Title",
             "type": "string"
+          },
+          "weight": {
+            "$ref": "#/components/schemas/MilestoneWeight",
+            "default": "main",
+            "description": "main = the card's own matter (its premise, its central relationship, the hook it states): the chapter needs it; minor = a side matter or something the card mentions in passing: it may wait, lapse, or come up at low pressure"
           }
         },
         "required": [
@@ -3354,7 +3385,8 @@
           "preconditions",
           "completion_condition",
           "involved_character_ids",
-          "thread_ids"
+          "thread_ids",
+          "weight"
         ],
         "title": "Milestone",
         "type": "object"
@@ -3393,6 +3425,15 @@
         ],
         "title": "MilestoneUpdate",
         "type": "object"
+      },
+      "MilestoneWeight": {
+        "description": "How much a milestone matters to the story the card tells (TASK-020): only main ones are required.",
+        "enum": [
+          "main",
+          "minor"
+        ],
+        "title": "MilestoneWeight",
+        "type": "string"
       },
       "ModelInfo": {
         "description": "One role's model as shown in the GUI (``LLMClient.describe``).",

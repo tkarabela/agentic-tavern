@@ -3,6 +3,8 @@
 import re
 from typing import TYPE_CHECKING
 
+from agentic_tavern.models import MilestoneWeight
+
 from .enums import ArcState, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
@@ -114,10 +116,20 @@ def _before_climax(game: GameState) -> list[Milestone]:
     return ms[:-1] if len(ms) >= MIN_ARC_WITH_CLIMAX else ms
 
 
-def arc_progress(game: GameState) -> tuple[int, int]:
-    """(milestones before the climax that are reached or abandoned, milestones before the climax)."""
+def required_milestones(game: GameState) -> list[Milestone]:
+    """The milestones before the climax that the chapter needs: the main ones (TASK-020). A minor one may wait or
+    lapse, so it never holds the finale back, never counts toward the budget and is never pressed as overdue
+    (EXP-040.F1: a minor milestone pressed into a scene about something else, 3 of 3 and 2 of 3 on two forks, 1 of 3
+    and 0 of 3 once weighted). An arc that marks none main (or a save from before weights) requires them all."""
     before = _before_climax(game)
-    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in before), len(before)
+    main = [m for m in before if m.weight == MilestoneWeight.MAIN]
+    return main or before
+
+
+def arc_progress(game: GameState) -> tuple[int, int]:
+    """(required milestones before the climax that are reached or abandoned, required milestones before it)."""
+    required = required_milestones(game)
+    return sum(game.milestone_status.get(m.id) in DONE_MILESTONES for m in required), len(required)
 
 
 def arc_complete(game: GameState) -> bool:
@@ -151,6 +163,20 @@ def player_moves_on(action: PlayerAction | None) -> bool:
         or action.materiality == Materiality.SCENE_CHANGE
         or action.ooc_request in CLOSING_REQUESTS
     )
+
+
+def held(game: GameState) -> bool:
+    """A standing wish holds the story: the player asked to slow down or stay with a moment, and has not moved on.
+    While it holds, no pressure line presses the arc, the finale is neither entered nor pressed, and the scene is not
+    cut for its length (TASK-020; EXP-040.F2: the finale's question was put in 6 of 6 samples beside the wish, in 0
+    of 3 with the finale held)."""
+    return bool(game.ooc_hold)
+
+
+def releases_hold(game: GameState, action: PlayerAction | None) -> bool:
+    """The player's input ends a standing hold: they say so, move the scene on, or ask for the chapter, the scene or
+    the time to end. Only the player's input releases it, never the scene closing."""
+    return held(game) and action is not None and (action.releases_hold or player_moves_on(action))
 
 
 def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
@@ -213,10 +239,10 @@ def budget_spent(game: GameState, budget: int) -> bool:
 
 
 def stale_milestones(game: GameState) -> list[tuple[Milestone, int]]:
-    """Milestones before the climax that have been in view (active) for STALE_ACTIVE_TURNS or more: (milestone,
-    turns active)."""
+    """Required milestones before the climax that have been in view (active) for STALE_ACTIVE_TURNS or more:
+    (milestone, turns active). A minor one in view is never overdue (``required_milestones``)."""
     out = []
-    for m in _before_climax(game):
+    for m in required_milestones(game):
         since = game.milestone_active_since.get(m.id)
         if game.milestone_status.get(m.id) == MilestoneStatus.ACTIVE and since is not None:
             turns = game.turn - since

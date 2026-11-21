@@ -28,6 +28,7 @@ from agentic_tavern.game.world import (
     behind_budget,
     chapter_turn,
     climax_resolved,
+    held,
     may_restage,
     reset_finale,
     stale_milestones,
@@ -51,7 +52,10 @@ ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 
 def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 0) -> str:
     """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none)."""
-    if game.arc_state == ArcState.FINALE and not game.finale_staged:
+    hold = held(
+        game
+    )  # a held moment: the finale and the arc's alarms wait for the player (TASK-020)
+    if game.arc_state == ArcState.FINALE and not game.finale_staged and not hold:
         return "the chapter has come to its finale — stage it"
     if game.force_director:
         return "scene start" + (
@@ -69,6 +73,7 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         return f"previous beat {game.beat_status}"
     if (
         game.arc_state == ArcState.FINALE
+        and not hold
         and not climax_resolved(game)
         and game.turn - game.last_director_turn >= FINALE_DIRECTOR_PERIOD
     ):  # pressure does not wait: an open finale without the director drifts (5 turns in one live game)
@@ -76,12 +81,14 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
     if game.turn - game.last_director_turn >= DIRECTOR_PERIOD:
         return "periodic check"
     if (
-        game.turn - game.last_advance_turn >= STALL_TURNS
+        not hold
+        and game.turn - game.last_advance_turn >= STALL_TURNS
         and game.turn - game.last_director_turn >= STALL_DIRECTOR_GAP
     ):
         return f"story idling ({game.turn - game.last_advance_turn} turns without a consequential change)"
     if (
         game.arc_state == ArcState.ACTIVE
+        and not hold
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
     ):
         if behind_budget(game, chapter_turns):
@@ -96,6 +103,7 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
             return f"milestone {m.id} has been in view for {turns} turns without landing"
     if (
         game.arc_state != ArcState.FINALE  # in the finale the arc is its climax: nothing to adapt
+        and not hold  # nor while the player stays with a held moment
         and game.turn - game.last_arc_turn >= ARC_DRIFT_TURNS
         and game.turn - game.last_director_turn >= DRIFT_DIRECTOR_GAP
     ):

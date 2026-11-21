@@ -1,0 +1,213 @@
+"""TASK-020: milestones weighted against the card, and a standing wish that holds the arc and the finale."""
+
+import asyncio
+
+from agentic_tavern.game import prompts as P
+from agentic_tavern.game.llm_schemas import (
+    ActorProposal,
+    Adjudication,
+    BeatCandidate,
+    DirectorTurn,
+    MilestoneUpdate,
+    PlayerAction,
+)
+from agentic_tavern.game.planner_checks import director_problems
+from agentic_tavern.game.stages.commit import commit
+from agentic_tavern.game.stages.director import director_reason
+from agentic_tavern.game.turn import run_turn
+from agentic_tavern.game.world import (
+    arc_complete,
+    arc_progress,
+    behind_budget,
+    held,
+    releases_hold,
+    required_milestones,
+    stale_milestones,
+)
+from agentic_tavern.models import Milestone, MilestoneWeight
+from tests.fakes import FakeLLM, models, sheet
+
+MAIN, MINOR = MilestoneWeight.MAIN, MilestoneWeight.MINOR
+
+
+def _weighted(game, *weights):
+    """An arc of len(weights) milestones before a climax (m{n+1}, always main)."""
+    ws = [*weights, MAIN]
+    game.arc.milestones = [
+        Milestone(id=f"m{i}", title=f"Step {i}", weight=w) for i, w in enumerate(ws, 1)
+    ]
+    game.milestone_status = {f"m{i}": "pending" for i in range(1, len(ws) + 1)}
+
+
+# --- weights ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_save_without_weights_requires_every_milestone(game):
+    game.arc.milestones = [Milestone(id=f"m{i}") for i in range(1, 5)]
+    assert all(m.weight == MAIN for m in game.arc.milestones)
+    assert [m.id for m in required_milestones(game)] == ["m1", "m2", "m3"]
+
+
+def test_minor_milestones_do_not_hold_the_finale_back(game):
+    _weighted(game, MAIN, MINOR, MINOR)
+    assert arc_progress(game) == (0, 1)
+    game.turn = 5
+    commit(
+        game,
+        {},
+        Adjudication(milestone_updates=[MilestoneUpdate(milestone_id="m1", status="reached")]),
+    )
+    assert arc_complete(game) and game.arc_state == "finale"
+
+
+def test_an_arc_of_minor_milestones_requires_them_all(game):
+    _weighted(
+        game, MINOR, MINOR, MINOR
+    )  # the planner was told to mark one main: never a finale at turn one
+    assert arc_progress(game) == (0, 3) and not arc_complete(game)
+
+
+def test_a_minor_milestone_is_never_overdue_or_counted_behind(game):
+    _weighted(game, MAIN, MINOR, MAIN)
+    game.force_director = False
+    game.milestone_status.update(m1="reached", m2="active")
+    game.milestone_active_since = {"m2": 1, "m3": 1}
+    game.turn = game.last_advance_turn = game.last_arc_turn = 9
+    game.last_director_turn = 5
+    assert stale_milestones(game) == []  # m2 is minor; m3 is pending, not in view
+    game.milestone_status["m3"] = "active"
+    assert [m.id for m, _ in stale_milestones(game)] == ["m3"]
+    # 1 of 2 main milestones done at chapter turn 9 of 20: not behind (a minor one would have made it 1 of 3)
+    assert not behind_budget(game, 20)
+
+
+def test_behind_the_budget_a_beat_must_carry_a_main_milestone(game):
+    _weighted(game, MAIN, MINOR, MAIN)
+    game.turn = 12
+    assert behind_budget(game, 20)
+    minor = DirectorTurn(
+        candidates=[BeatCandidate(description="the side errand", milestone_id="m2")]
+    )
+    assert any("open main milestone" in p for p in director_problems(game, minor, 20))
+    main = DirectorTurn(candidates=[BeatCandidate(description="the deal", milestone_id="m1")])
+    assert director_problems(game, main, 20) == []
+
+
+def test_the_planners_see_each_milestone_s_weight(game):
+    _weighted(game, MAIN, MINOR, MAIN)
+    action = PlayerAction(summary="x")
+    director = P.director_user(game, action, "scene start")
+    adjudicator = P.adjudicator_user(game, action, {}, [])
+    for text in (director, adjudicator):
+        assert '"weight": "minor"' in text and P.MILESTONE_WEIGHT_NOTE in text
+
+
+# --- the held moment -------------------------------------------------------------------------------------------------
+
+
+def _hold(game, note="slow down, I want a quiet moment with her"):
+    game.ooc_hold, game.ooc_hold_turn = note, game.turn
+
+
+def test_a_held_moment_keeps_the_finale_waiting(game):
+    _weighted(game, MAIN, MAIN, MAIN)
+    game.turn = 5
+    _hold(game)
+    done = [MilestoneUpdate(milestone_id=f"m{i}", status="reached") for i in (1, 2, 3)]
+    commit(game, {}, Adjudication(milestone_updates=done))
+    assert arc_complete(game) and game.arc_state == "active"  # the finale waits for the player
+    game.ooc_hold = ""
+    game.turn = 6
+    commit(game, {}, Adjudication())
+    assert game.arc_state == "finale"
+
+
+def test_a_held_finale_is_neither_staged_nor_pressed(game):
+    _weighted(game, MAIN, MAIN, MAIN)
+    game.arc_state, game.finale_staged = "finale", False
+    game.force_director = False
+    game.turn = game.last_director_turn = game.last_advance_turn = 3  # no periodic or idling call
+    action = PlayerAction(summary="x", ooc_request="steer", ooc_note="slow down", ooc_hold=True)
+    _hold(game, "slow down")
+    assert director_reason(game, action) == "player's out-of-character request"
+    assert director_reason(game, PlayerAction(summary="x")) == ""
+    assert P.finale_note(game) == ""
+    text = P.director_user(game, action, "player's out-of-character request")
+    assert "IN ITS FINALE" not in text and "THE PLAYER'S STANDING WISHES" in text
+    assert "slow down (held until the player moves on)" in text
+    adjudicator = P.adjudicator_user(game, action, {}, [])
+    assert "THIS IS THE CHAPTER FINALE" not in adjudicator
+    quiet = DirectorTurn(candidates=[BeatCandidate(description="the view", pressure="low")])
+    assert director_problems(game, quiet, 20, action) == []  # no finale move is asked for
+
+
+def test_a_held_moment_silences_the_arc_s_alarms(game):
+    _weighted(game, MAIN, MAIN, MAIN)
+    game.force_director = False
+    game.milestone_status["m1"] = "active"
+    game.milestone_active_since = {"m1": 1}
+    game.turn = 12
+    game.scene_start_turn = 1
+    game.last_director_turn = game.last_advance_turn = 8
+    loud = P.pacing(game, 20)
+    assert "BEHIND ITS BUDGET" in loud and "HAS BEEN IN VIEW" in loud and "RUN LONG" in loud
+    assert director_reason(game, PlayerAction(summary="x"), 20) != ""
+    _hold(game)
+    quiet = P.pacing(game, 20)
+    assert not any(
+        w in quiet for w in ("BEHIND ITS BUDGET", "HAS BEEN IN VIEW", "RUN LONG", "IDLING")
+    )
+    assert director_reason(game, PlayerAction(summary="x"), 20) == ""
+
+
+def test_only_the_player_releases_a_held_moment(game):
+    assert not releases_hold(game, PlayerAction(summary="x", releases_hold=True))  # nothing held
+    _hold(game)
+    assert held(game)
+    assert not releases_hold(game, PlayerAction(summary="I keep looking at the sea"))
+    assert releases_hold(game, PlayerAction(summary="x", releases_hold=True))
+    assert releases_hold(game, PlayerAction(summary="I head inside", leaves_scene=True))
+    assert releases_hold(game, PlayerAction(summary="x", ooc_request="skip_time"))
+
+
+def _turn(game, action, adjudication):
+    planner = FakeLLM(
+        {
+            "interpreter": [action],
+            "director": [
+                DirectorTurn(candidates=[BeatCandidate(description="the view", pressure="low")])
+            ],
+            "actor": [
+                ActorProposal(intent="enjoy the view", speech_intent="it is lovely", mood="calm")
+            ],
+            "adjudicator": [adjudication],
+        }
+    )
+    # the fake beat sheet has a line of speech: prose without a quote is rewritten, so give one for each try
+    writer = FakeLLM({}, prose=['The road curves along the cliff. "It is lovely," she says.'] * 3)
+    asyncio.run(run_turn(game, action.summary, models(planner, writer)))
+
+
+def test_a_held_moment_outlives_the_scene_and_ends_on_the_player_s_word(game):
+    game.force_director = False
+    ask = PlayerAction(
+        summary="I watch the sea",
+        ooc_request="steer",
+        ooc_note="slow down, let me enjoy the drive",
+        ooc_hold=True,
+        ooc_for_now=True,
+    )
+    closes = Adjudication(beat_sheet=sheet(), scene_closed=True, scene_summary="They drive on.")
+    _turn(game, ask, closes)
+    assert game.ooc_hold == "slow down, let me enjoy the drive" and game.ooc_scene_notes == []
+    assert game.scene_index == 1 and held(game)  # the scene closed; the moment is still held
+    _turn(
+        game, PlayerAction(summary="I keep looking at the water"), Adjudication(beat_sheet=sheet())
+    )
+    assert held(game)
+    _turn(
+        game,
+        PlayerAction(summary="So, where are we going?", releases_hold=True),
+        Adjudication(beat_sheet=sheet()),
+    )
+    assert not held(game) and game.ooc_hold_turn == 0

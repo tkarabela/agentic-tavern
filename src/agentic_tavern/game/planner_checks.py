@@ -28,8 +28,10 @@ from .world import (
     behind_budget,
     climax,
     climax_resolved,
+    held,
     may_restage,
     player_moves_on,
+    required_milestones,
     time_is_players,
 )
 
@@ -479,6 +481,7 @@ def director_problems(
             action
         )  # the beat follows the player out; the question follows in the new scene
         and not game.pending_ooc  # a scene the player asked for opens gently
+        and not held(game)  # nor is the finale pressed while a standing wish holds it (TASK-020)
     ):
         if (
             game.finale_staged
@@ -517,15 +520,21 @@ def director_problems(
             )
     problems += _player_time_problems(game, d, chosen, action)
     problems += _reached_problems(game, d, action)
-    if chosen and game.arc_state == ArcState.ACTIVE and behind_budget(game, chapter_turns):
+    if (
+        chosen
+        and game.arc_state == ArcState.ACTIVE
+        and not held(game)  # a standing wish is not to be pressed through (TASK-020)
+        and behind_budget(game, chapter_turns)
+    ):
         closes = any(
             u.status in (MilestoneStatus.REACHED, MilestoneStatus.ABANDONED)
             for u in d.milestone_updates
         )
-        if chosen.milestone_id not in _open_milestones(game) and not closes:
+        required = {m.id for m in required_milestones(game)} & _open_milestones(game)
+        if chosen.milestone_id not in required and not closes:
             problems.append(
-                "the arc is behind its chapter budget (PACING): choose a beat that moves an open milestone and set "
-                "its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
+                "the arc is behind its chapter budget (PACING): choose a beat that moves an open main milestone and "
+                "set its milestone_id, or abandon a milestone the story has moved past (milestone_updates)"
             )
     return problems
 

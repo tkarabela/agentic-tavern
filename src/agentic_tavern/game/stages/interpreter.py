@@ -10,6 +10,7 @@ from agentic_tavern.game.ids import register_all, resolve
 from agentic_tavern.game.knowledge import perceived_by
 from agentic_tavern.game.llm_schemas import PlayerAction
 from agentic_tavern.game.transcript import step, touch
+from agentic_tavern.game.world import releases_hold
 from agentic_tavern.models import PLAYER_ID
 
 if TYPE_CHECKING:
@@ -59,7 +60,13 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             action.ooc_note = (
                 " ".join(m.group(0) for m in W.OOC_PATTERN.finditer(turn.text)) or turn.text
             )
-        if action.ooc_request == OOCRequest.STEER and action.ooc_note:
+        released = releases_hold(game, action)
+        if released:
+            game.ooc_hold, game.ooc_hold_turn = "", 0
+        if action.ooc_request == OOCRequest.STEER and action.ooc_note and action.ooc_hold:
+            # a held moment lasts until the player moves on, not until the scene ends (TASK-020)
+            game.ooc_hold, game.ooc_hold_turn = action.ooc_note.strip(), game.turn
+        elif action.ooc_request == OOCRequest.STEER and action.ooc_note:
             if action.ooc_for_now:
                 game.ooc_scene_notes = [*game.ooc_scene_notes, action.ooc_note.strip()][
                     -OOC_NOTES_LIMIT:
@@ -72,6 +79,10 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         )
         if action.ooc_request != OOCRequest.NONE:
             st.summary += f" · OOC {action.ooc_request}: {action.ooc_note}"
+        if game.ooc_hold and game.ooc_hold_turn == game.turn:
+            st.summary += " · the moment is held"
+        elif released:
+            st.summary += " · the held moment is released"
         if introduced:
             st.summary += f" · introduced: {', '.join(P.name_of(game, c) for c in introduced)}"
         st.data = action.model_dump()

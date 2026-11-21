@@ -33,6 +33,7 @@ from agentic_tavern.game.world import (
     climax,
     climax_resolved,
     find_item,
+    held,
     reset_finale,
     settle_items,
 )
@@ -312,8 +313,10 @@ def commit(
             if open_ms
             else ""
         )
-    elif game.arc_state == ArcState.ACTIVE and (
-        arc_complete(game) or budget_spent(game, chapter_turns)
+    elif (
+        game.arc_state == ArcState.ACTIVE
+        and not held(game)  # the finale waits for a held moment to be let go (TASK-020)
+        and (arc_complete(game) or budget_spent(game, chapter_turns))
     ):
         game.arc_state, game.force_director, game.finale_turn = ArcState.FINALE, True, game.turn
         reset_finale(game)

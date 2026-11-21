@@ -41,6 +41,7 @@ from .world import (
     chapter_turn,
     climax,
     climax_resolved,
+    held,
     item_label,
     may_restage,
     stale_milestones,
@@ -56,6 +57,12 @@ if TYPE_CHECKING:
 TRANSCRIPT_VERBATIM = 3
 LEGACY_TRANSCRIPT_TURNS = 10  # older saves have no turn summaries
 SCENE_SOFT_TURNS = 8  # after this many turns a scene should look for its exit
+# TASK-020 (EXP-040.F1): what a milestone's weight means, beside every list of milestones the planners see
+MILESTONE_WEIGHT_NOTE = (
+    "MILESTONE WEIGHT: each milestone above is marked by its weight in this story. A 'main' milestone is the card's "
+    "own matter and the chapter needs it. A 'minor' one may wait, lapse, or come up at low pressure when the scene "
+    "is already near it; never press a minor milestone into a scene whose stakes are something else."
+)
 FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
 # ceilings on the sections that grow with the game (``budget``): the newest items within a number of tokens
 HISTORY_CHAPTER_TOKENS = 1500  # earlier chapters' summaries; chapters beyond it are listed by title
@@ -427,6 +434,8 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
         f"Milestones done before the climax: {done} of {total}"
         + (f" (the climax, {top.id} '{top.title}', is staged by the finale)" if top else ""),
     ]
+    if held(game):  # a held moment is not to be pressed through (TASK-020)
+        return lines
     if behind_budget(game, chapter_turns):
         lines.append(
             "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open milestone (set its milestone_id), "
@@ -443,7 +452,10 @@ def chapter_pacing(game: GameState, chapter_turns: int) -> list[str]:
 def pacing(game: GameState, chapter_turns: int = 0) -> str:
     stalled = game.turn - game.last_advance_turn
     drift = game.turn - game.last_arc_turn
-    finale = game.arc_state == ArcState.FINALE
+    hold = held(
+        game
+    )  # a held moment: no finale pressure, no cut for length, no idling alarm (TASK-020)
+    finale = game.arc_state == ArcState.FINALE and not hold
     lines = [
         f"Turns in this scene: {game.scene_turns}"
         + ("" if finale else f" (soft limit {SCENE_SOFT_TURNS})"),
@@ -472,11 +484,11 @@ def pacing(game: GameState, chapter_turns: int = 0) -> str:
             f"THE PRESSURE HAS BEEN FLAT ({flat} medium beats in a row): vary it — a quiet low beat (texture, "
             "character, room to breathe), or a high one if the story has earned it."
         )
-    if game.scene_turns >= SCENE_SOFT_TURNS and not finale:
+    if game.scene_turns >= SCENE_SOFT_TURNS and not finale and not hold:
         lines.append(
             "THE SCENE HAS RUN LONG: look for a natural exit (a cut, a departure, an interruption, a time skip)."
         )
-    if stalled >= STALL_TURNS:
+    if stalled >= STALL_TURNS and not hold:
         lines.append(
             "THE STORY IS IDLING: something should change — news, an arrival, a shift in someone's mood or plan. "
             "It need not be a confrontation or a dilemma."
@@ -491,6 +503,14 @@ def pacing(game: GameState, chapter_turns: int = 0) -> str:
 
 def ooc_wishes(game: GameState) -> str:
     notes = [*game.ooc_notes, *(f"{n} (for this scene)" for n in game.ooc_scene_notes)]
+    if game.ooc_hold:  # TASK-020: the held moment first, above everything the arc asks for
+        return (
+            "\n\nTHE PLAYER'S STANDING WISHES. They outrank the arc, the milestones and every pacing note, and they "
+            "hold until the player says otherwise:\n"
+            + "\n".join(
+                f"- {n}" for n in [f"{game.ooc_hold} (held until the player moves on)", *notes]
+            )
+        )
     if not notes:
         return ""
     return (
@@ -542,14 +562,24 @@ whispers to them, but not what.
 end_chapter; "((wrap up this scene))" -> end_scene; "((skip to the next morning))" -> skip_time; any other wish about \
 the story ("((make her less clingy))", "((more action please))") -> steer. Copy the remark into ooc_note. For steer, \
 set ooc_for_now when the remark is about the present moment ("((it's Thursday, she has classes today))") rather than \
-a lasting wish: it then applies only until the scene ends.
+a lasting wish: it then applies only until the scene ends. Set ooc_hold when the steer asks to slow down, stay with a \
+moment or hold off what is coming ("((slow down, I want a quiet moment with her))"): the moment is then held until \
+the player moves on.
+- When a HELD MOMENT is shown, set releases_hold if this input moves on from it: the player starts something new, \
+asks what happens next, goes somewhere, or says to go on. Talking on, looking around or lingering in the moment is \
+staying in it.
 - Use character ids exactly as listed.
 {NEWCOMERS_RULE} A person the player only mentions, or talks about, is new_people too."""
 
 
 def interpreter_user(game: GameState, text: str) -> str:
+    held_now = (
+        f"HELD MOMENT (the player asked at turn {game.ooc_hold_turn}): {game.ooc_hold}\n\n"
+        if game.ooc_hold
+        else ""
+    )
     return (
-        f"SCENE:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n"
+        f"SCENE:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n{held_now}"
         f"PLAYER INPUT (turn {game.turn}):\n{text}"
     )
 
@@ -707,8 +737,9 @@ def _condition(game: GameState) -> str:
 
 
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
-    """The director's note in the finale: how to stage it, and after that, where the open climax stands."""
-    if game.arc_state != ArcState.FINALE:
+    """The director's note in the finale: how to stage it, and after that, where the open climax stands. None while
+    a held moment stands: the finale waits for the player to move on (TASK-020)."""
+    if game.arc_state != ArcState.FINALE or held(game):
         return ""
     top = climax(game)
     if top is None or climax_resolved(game):
@@ -738,6 +769,7 @@ def director_user(
             "preconditions": m.preconditions,
             "completion_condition": m.completion_condition,
             "status": game.milestone_status.get(m.id, MilestoneStatus.PENDING),
+            "weight": m.weight,
         }
         for m in arc.milestones
     ]
@@ -787,7 +819,8 @@ def director_user(
                 + "\n".join(f"- {r}" for r in arc.replan_triggers)
                 + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n"
                 # slowly changing
-                f"MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
+                f"MILESTONES:\n{_json(milestones)}\n{MILESTONE_WEIGHT_NOTE}\n\n"
+                f"THREADS:\n{_json(thread_list(game))}\n\n"
             ),
             history_section(game),
             who_knows_section(game),
@@ -1144,6 +1177,7 @@ def adjudicator_user(
             "title": m.title,
             "completion_condition": m.completion_condition,
             "status": game.milestone_status.get(m.id, MilestoneStatus.PENDING),
+            "weight": m.weight,
         }
         for m in game.arc.milestones
         if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
@@ -1155,7 +1189,14 @@ def adjudicator_user(
     )
     finale = ""
     top = climax(game)
-    if game.arc_state == ArcState.FINALE and top is not None and not climax_resolved(game):
+    # a held moment keeps the finale waiting until its question has been put (TASK-020)
+    waiting = held(game) and not game.finale_staged
+    if (
+        game.arc_state == ArcState.FINALE
+        and top is not None
+        and not climax_resolved(game)
+        and not waiting
+    ):
         finale = (
             f"\nTHIS IS THE CHAPTER FINALE, and its climax ({top.id} '{top.title}') is still open. Until it is "
             "resolved, the scene stays in the present: no jump in time or place that the player did not make or ask "
@@ -1194,7 +1235,7 @@ def adjudicator_user(
                 else ""
             )
         )
-    elif game.arc_state == ArcState.FINALE:
+    elif game.arc_state == ArcState.FINALE and not waiting:
         finale = (
             "\nTHIS IS THE CHAPTER FINALE, and its climax is resolved"
             + (f" ({game.finale_ending})" if game.finale_ending else "")
@@ -1218,7 +1259,8 @@ def adjudicator_user(
     return B.fit(
         [
             B.Section(
-                f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n\nTHREADS:\n{_json(threads)}\n\n"
+                f"{_chapter_arc(game)}\n\nOPEN MILESTONES:\n{_json(milestones)}\n{MILESTONE_WEIGHT_NOTE}\n\n"
+                f"THREADS:\n{_json(threads)}\n\n"
             ),
             history_section(game),
             who_knows_section(game),
@@ -1685,7 +1727,9 @@ in — not on what was planned.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \
 Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
 - arc: a fresh premise, central question, 4 milestones (at most 5; with preconditions and observable completion \
-conditions, none requiring a specific player decision), 2-4 causally grounded surprises, 2-4 divergent possible \
+conditions, none requiring a specific player decision; each weighed against the card as main, the card's own matter, \
+or minor, a side matter that may wait or lapse; the climax and at least one milestone before it are main), \
+2-4 causally grounded surprises, 2-4 divergent possible \
 endings, replan triggers and pacing notes. A chapter is about 20 turns of play: each milestone is a step the story \
 can reach in a few turns, and the last is the chapter's climax, which its finale stages. The climax is a \
 confrontation, demand or decision that can come to the player wherever they are in the chapter's present (someone \

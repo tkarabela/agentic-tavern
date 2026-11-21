@@ -154,6 +154,10 @@ snapshot, a flexible arc, and the seed event log.
 Principles:
 - The arc is a set of possibilities, not a railroad. Milestones have preconditions and observable completion \
 conditions, and must never require a specific player decision.
+- Weigh each milestone against the card: main when it is the card's own matter (its premise, its central \
+relationship, the hook it states), minor when it grows from a side matter or something the card mentions in \
+passing. The climax is always main, and so is at least one milestone before it. A minor milestone may wait or \
+lapse, and the chapter does not need it.
 - The arc covers the first chapter, about 20 turns of play. Plan 4 milestones (at most 5), each a step the story can \
 reach in a few turns, not a whole investigation; the last is the chapter's climax, which its finale stages. \
 The climax is a confrontation, demand or decision that can come to the player wherever they are in the chapter's \
