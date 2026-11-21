@@ -1029,9 +1029,12 @@ MOMENT = {
 # did not run, when the actors' directions were a turn or more old and already acted on
 # (devel/docs/experiments/0.4.x-chapter-pacing-live.md: 14 turns that only repeated a demand, one offer made about ten
 # times in 15 turns). NPCs in short games looped outside the finale too; with the actor's own list of what it has
-# asked for (``own_asks``) and this rule on every turn, an actor repeated about half as often (EXP-045).
+# asked for (``own_asks``) and this rule on every turn, an actor repeated about half as often (EXP-045). Its last
+# sentence offered "wait and watch" as a way out; on forks the patched NPCs went passive more often (EXP-046.F2), so
+# it now points to acting on the answer (EXP-047).
 ACTOR_NO_REPEAT = """WHAT YOU WANTED SETTLED HAS ALREADY BEEN SAID. Do not put the same demand, offer or question \
-again in other words. Answer what was just said or done to you, wait and watch, or do what you said you would do."""
+again in other words. Act on what was just said or done to you: take it up, push back once in a new way, do what you \
+said you would do, or go after something else you want."""
 
 
 def actor_user(
