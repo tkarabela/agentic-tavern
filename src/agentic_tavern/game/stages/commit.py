@@ -197,6 +197,8 @@ def commit(
 
     scene_changes = []
     su = res.scene_update
+    present_before = set(game.scene.present_character_ids)
+    carried_before = [i.model_dump() for i in game.inventory]
     moved = elapsed = False
     for field in ("location", "time", "atmosphere"):
         value = getattr(su, field).strip()
@@ -255,7 +257,12 @@ def commit(
         f"{k} → {v}" for k, v in game.milestone_status.items() if before.get(k) != v
     ]
 
+    stances = {cid: rt.stance_toward_player for cid, rt in game.npc_state.items()}
     apply_npc_updates(game, res.npc_updates)
+    stance_changed = any(
+        rt.stance_toward_player != stances.get(cid, rt.stance_toward_player)
+        for cid, rt in game.npc_state.items()
+    )
     for cid, p in proposals.items():
         rt = game.npc_state.setdefault(cid, NPCRuntime())
         rt.last_spoke_turn = game.turn
@@ -281,7 +288,21 @@ def commit(
     if res.turn_summary:
         game.turn_summaries[game.turn] = res.turn_summary
     game.beat_status = res.beat_status
-    if res.story_moved or (
+    # progress the code can see, in place of the adjudicator's story_moved, which marked every turn (EXP-035.F2,
+    # TASK-030): something revealed, a place or time changed, someone came or went or was met, the player gained or
+    # lost something, a milestone or a thread moved, an NPC's stance toward the player changed, or a beat landed
+    moved_on = bool(
+        reveals
+        or moved
+        or elapsed
+        or introduced
+        or milestone_changes
+        or thread_changes
+        or stance_changed
+        or present_before != set(game.scene.present_character_ids)
+        or carried_before != [i.model_dump() for i in game.inventory]
+    )
+    if moved_on or (
         res.beat_status == BeatStatus.LANDED
         and game.current_beat
         and game.current_beat.kind != BeatKind.BREATHER
