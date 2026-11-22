@@ -2760,7 +2760,7 @@
             "type": "array"
           },
           "version": {
-            "default": "0.4.9",
+            "default": "0.4.10",
             "title": "Version",
             "type": "string"
           }
@@ -5698,7 +5698,7 @@
   },
   "info": {
     "title": "Agentic Tavern",
-    "version": "0.4.9"
+    "version": "0.4.10"
   },
   "openapi": "3.1.0",
   "paths": {
