@@ -97,6 +97,11 @@ def _unrecorded_speech(
     return out
 
 
+def _fact_key(text: str) -> str:
+    """A reveal's fact as the adjudicator's rejection of it is matched: case, spacing and punctuation aside."""
+    return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
+
+
 def commit(
     game: GameState,
     proposals: dict[str, ActorProposal],
@@ -173,12 +178,14 @@ def commit(
             source=EventSource.PLAYER,
         )
 
-    rejected_sources = {resolve_one(game, r.source) for r in res.rejected}
+    rejected_reveals = {
+        (resolve_one(game, r.source), _fact_key(r.reveal)) for r in res.rejected if r.reveal.strip()
+    }
     reveals = []
     for cid, p in proposals.items():
-        if cid in rejected_sources:
-            continue
         for rv in p.reveals:
+            if (cid, _fact_key(rv.fact)) in rejected_reveals:
+                continue  # rejected itself; a rejection of the NPC's other proposals leaves it in (TASK-028)
             recipients = resolve(game, rv.recipient_ids)
             if rv.fact and recipients:
                 add_event(

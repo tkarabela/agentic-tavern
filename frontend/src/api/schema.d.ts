@@ -3117,6 +3117,12 @@ export interface components {
        */
       reason: string;
       /**
+       * Reveal
+       * @description when this rejects one of the NPC's reveals: that reveal's fact, verbatim; empty otherwise
+       * @default
+       */
+      reveal: string;
+      /**
        * Source
        * @description 'player' or a character id
        * @default

@@ -322,6 +322,10 @@ class Rejection(BaseModel):
     source: str = _f("'player' or a character id")
     proposal: str = ""
     reason: str = ""
+    reveal: str = _f(
+        "when this rejects one of the NPC's reveals: that reveal's fact, verbatim; empty otherwise",
+        "",
+    )
 
 
 class SceneUpdate(BaseModel):

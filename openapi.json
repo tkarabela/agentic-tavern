@@ -4424,6 +4424,12 @@
             "title": "Reason",
             "type": "string"
           },
+          "reveal": {
+            "default": "",
+            "description": "when this rejects one of the NPC's reveals: that reveal's fact, verbatim; empty otherwise",
+            "title": "Reveal",
+            "type": "string"
+          },
           "source": {
             "default": "",
             "description": "'player' or a character id",
@@ -4434,7 +4440,8 @@
         "required": [
           "source",
           "proposal",
-          "reason"
+          "reason",
+          "reveal"
         ],
         "title": "Rejection",
         "type": "object"
