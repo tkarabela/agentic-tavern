@@ -228,9 +228,54 @@ OOC_PATTERN = re.compile(
 )
 
 
+# a word that cannot end a sentence: a remark right after it is part of the player's sentence ("Perhaps both of us
+# could ((skip to the next morning)), after a proper sleep"), so its words stay (TASK-023)
+_NEEDS_MORE = re.compile(
+    r"\b(?:could|would|should|can|will|might|may|must|shall|to|let's|let us)\s*$", re.IGNORECASE
+)
+_CONNECTOR = r"(?:and|but|or|then|so)"
+_TIDY = [
+    (re.compile(r"[\"“]\s*[\"”]"), ""),  # quotes left empty
+    (
+        re.compile(rf"\s+{_CONNECTOR}\s*(?=[\"”]?\s*$)", re.IGNORECASE),
+        "",
+    ),  # "… bar? And" at the end
+    (
+        re.compile(rf"\s+{_CONNECTOR}\s+(?=[\"”](?:\s|$))", re.IGNORECASE),
+        "",
+    ),  # "… bar? And " before the quote
+    (re.compile(r":\s*(?=[.!?]|$)"), ""),  # "If nothing shows: ."
+    (re.compile(r":\s+(?=and\b)"), " "),  # "then whisper: and ease the door"
+    (re.compile(r",(?:\s*,)+"), ","),  # "Then, , I wait."
+    (re.compile(r",\s*(?=[.!?])"), ""),
+    (re.compile(r"[ \t]+([,.;:!?])"), r"\1"),  # "could , after"
+    (re.compile(r"([.!?,])[ \t]+([\"”])(?=\s|$)"), r"\1\2"),  # 'supper? "' closing a quote
+    (re.compile(r"[ \t]{2,}"), " "),
+]
+
+
 def strip_ooc(text: str) -> str:
-    """The player's input without out-of-character remarks: ((…)), [OOC …], OOC: … (the writer never sees them)."""
-    return re.sub(r"[ \t]{2,}", " ", OOC_PATTERN.sub("", text)).strip()
+    """The player's input without out-of-character remarks: ((…)), [OOC …], OOC: … (the writer never sees them).
+
+    What is left reads as a sentence the player could have written (TASK-023: a remark in mid-sentence left "both of
+    us could , after a proper sleep", and the actor read the gap as a proposal to run away). A remark the sentence
+    needs, after a word such as "could" or "to", keeps its words without the brackets; the rest go, and so do the
+    empty quotes, hanging "and", doubled commas and stray spaces they leave."""
+    out, last = [], 0
+    for m in OOC_PATTERN.finditer(text):
+        before = text[last : m.start()]
+        out.append(before)
+        inner = m.group(0)
+        if inner.startswith("((") and _NEEDS_MORE.search("".join(out)):
+            out.append(inner[2:-2].strip().rstrip(".!?"))
+        last = m.end()
+    out.append(text[last:])
+    result = "".join(out)
+    if result == text:
+        return text.strip()
+    for pattern, repl in _TIDY:
+        result = pattern.sub(repl, result)
+    return result.strip()
 
 
 def window_start(before_turn: int) -> int:
