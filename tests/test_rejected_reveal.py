@@ -59,9 +59,9 @@ def test_a_reveal_rejected_under_its_actor_is_not_stored(game):
                 source="lucy",
                 proposal=CONCEALED,
                 reason="rests on a badge that never appeared",
-                reveal=CONCEALED,
             ),
         ],
+        rejected_reveals=[CONCEALED],
         accepted_events=[NOTHING_SOLID],
     )
     commit(game, _proposals(), res)
@@ -87,4 +87,4 @@ def test_another_npcs_reveal_stands_beside_a_rejected_attempt(game):
 def test_the_adjudicator_is_told_reveals_can_be_rejected():
     assert "An NPC's reveals are proposals too" in P.ADJUDICATOR_SYSTEM
     assert "an attempt you rejected" in P.ADJUDICATOR_SYSTEM
-    assert "copied verbatim into reveal" in P.ADJUDICATOR_SYSTEM
+    assert "verbatim into rejected_reveals" in P.ADJUDICATOR_SYSTEM

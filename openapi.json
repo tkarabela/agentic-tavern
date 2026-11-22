@@ -269,6 +269,14 @@
             "title": "Rejected",
             "type": "array"
           },
+          "rejected_reveals": {
+            "description": "the facts of the NPC reveals you reject, each copied verbatim from the proposal; empty when you reject none",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rejected Reveals",
+            "type": "array"
+          },
           "scene_closed": {
             "default": false,
             "description": "true if this beat ends the scene (location/time jump or scene goal resolved)",
@@ -314,6 +322,7 @@
           "new_people",
           "accepted_events",
           "rejected",
+          "rejected_reveals",
           "scene_update",
           "thread_updates",
           "milestone_updates",
@@ -4424,12 +4433,6 @@
             "title": "Reason",
             "type": "string"
           },
-          "reveal": {
-            "default": "",
-            "description": "when this rejects one of the NPC's reveals: that reveal's fact, verbatim; empty otherwise",
-            "title": "Reveal",
-            "type": "string"
-          },
           "source": {
             "default": "",
             "description": "'player' or a character id",
@@ -4440,8 +4443,7 @@
         "required": [
           "source",
           "proposal",
-          "reason",
-          "reveal"
+          "reason"
         ],
         "title": "Rejection",
         "type": "object"

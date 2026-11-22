@@ -18,7 +18,7 @@ from agentic_tavern.game.enums import (
     ThreadStatus,
 )
 from agentic_tavern.game.ids import cast as cast_of
-from agentic_tavern.game.ids import is_adhoc, register_all, resolve, resolve_one
+from agentic_tavern.game.ids import is_adhoc, register_all, resolve
 from agentic_tavern.game.prose_checks import proper_nouns
 from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import CommitStep
@@ -178,13 +178,11 @@ def commit(
             source=EventSource.PLAYER,
         )
 
-    rejected_reveals = {
-        (resolve_one(game, r.source), _fact_key(r.reveal)) for r in res.rejected if r.reveal.strip()
-    }
+    rejected_reveals = {_fact_key(f) for f in res.rejected_reveals if f.strip()}
     reveals = []
     for cid, p in proposals.items():
         for rv in p.reveals:
-            if (cid, _fact_key(rv.fact)) in rejected_reveals:
+            if _fact_key(rv.fact) in rejected_reveals:
                 continue  # rejected itself; a rejection of the NPC's other proposals leaves it in (TASK-028)
             recipients = resolve(game, rv.recipient_ids)
             if rv.fact and recipients:

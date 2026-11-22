@@ -42,14 +42,20 @@ def test_the_rejected_reveal_alone_is_left_out(game):
         source="lucy",
         proposal="Lucy says she does not know who paid the seller.",
         reason="Contradicts the established beat.",
-        reveal="lucy does not know who paid the seller of the tape",  # case and punctuation aside
     )
-    commit(game, _proposals(DENIAL, EXCHANGE), Adjudication(rejected=[denied]))
+    res = Adjudication(
+        rejected=[denied],
+        rejected_reveals=[  # case and punctuation aside
+            "lucy does not know who paid the seller of the tape"
+        ],
+    )
+    commit(game, _proposals(DENIAL, EXCHANGE), res)
     assert _stored(game) == [EXCHANGE]
 
 
-def test_a_reveal_named_for_another_npc_is_kept(game):
+def test_a_rejection_in_the_reveals_words_does_not_reject_it(game):
+    # only rejected_reveals rejects a reveal: a rejection whose proposal happens to be the fact is another proposal
     game.turn = 30
-    other = Rejection(source="maine", proposal=DENIAL, reason="no", reveal=DENIAL)
+    other = Rejection(source="lucy", proposal=DENIAL, reason="no")
     commit(game, _proposals(DENIAL), Adjudication(rejected=[other]))
     assert _stored(game) == [DENIAL]

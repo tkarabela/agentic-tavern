@@ -69,8 +69,8 @@ def test_rejected_actor_reveals_are_not_recorded(game):
     proposals = {
         "lucy": ActorProposal(intent="x", reveals=[Reveal(fact="secret", recipient_ids=["player"])])
     }
-    rejected = Rejection(source="lucy", proposal="secret", reason="no", reveal="Secret.")
-    commit(game, proposals, Adjudication(rejected=[rejected]))
+    rejected = Rejection(source="lucy", proposal="secret", reason="no")
+    commit(game, proposals, Adjudication(rejected=[rejected], rejected_reveals=["Secret."]))
     assert all(e.source != "reveal" for e in game.ledger)
 
 

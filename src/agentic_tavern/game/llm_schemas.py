@@ -322,10 +322,6 @@ class Rejection(BaseModel):
     source: str = _f("'player' or a character id")
     proposal: str = ""
     reason: str = ""
-    reveal: str = _f(
-        "when this rejects one of the NPC's reveals: that reveal's fact, verbatim; empty otherwise",
-        "",
-    )
 
 
 class SceneUpdate(BaseModel):
@@ -407,6 +403,10 @@ class Adjudication(BaseModel):
     )
     accepted_events: list[AcceptedEvent] = []
     rejected: list[Rejection] = []
+    rejected_reveals: list[str] = _f(
+        "the facts of the NPC reveals you reject, each copied verbatim from the proposal; empty when you reject none",
+        [],
+    )
     scene_update: SceneUpdate = Field(default_factory=SceneUpdate)
     thread_updates: list[ThreadUpdate] = []
     milestone_updates: list[MilestoneUpdate] = []
