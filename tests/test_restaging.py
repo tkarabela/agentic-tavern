@@ -32,9 +32,9 @@ def test_the_moments_show_what_is_new():
 
 def test_the_close_hands_the_turn_to_the_player(game):
     assert "hands the turn to the player" in P.ADJUDICATOR_SYSTEM
-    assert "Never a still picture" in P.ADJUDICATOR_SYSTEM
+    assert "never a still picture of the room" in P.ADJUDICATOR_SYSTEM
     note = W._note(BeatSheet(outcome="x", closing_hook="Lucy slides the key across to you."), game)
-    assert "End on this, then stop" in note and "add no still image after it" in note
+    assert "End on this, said once, then stop" in note and "add no still image after it" in note
     bare = W._note(BeatSheet(outcome="x"), game)
     assert "add no closing image, scenery or still moment" in bare
 

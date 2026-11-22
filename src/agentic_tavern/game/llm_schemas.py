@@ -390,7 +390,7 @@ class BeatSheet(BaseModel):
         [],
     )
     closing_hook: str = _f(
-        "Optional: the last thing that happens, in under 20 words, handing the turn to the player: what a character says or does toward them, or a change they can act on (e.g. 'She slides the shard back across the table to you.'); never a still picture of the room or an object at rest; empty when the beat simply ends where it is the player's turn. Match the beat's pressure: usually something the player may answer however they like; only a high-pressure beat ends on something that demands a response. No narrator's question to the player, no recap."
+        "Optional, usually empty: empty when the last moment already hands the turn to the player, since a hook would say it again. Otherwise something new after the last moment, in under 20 words, handing the turn to the player: what a character says or does toward them, or a change they can act on (e.g. 'She slides the shard back across the table to you.'); never a moment's line said again, never a still picture of the room or an object at rest. Match the beat's pressure: at low or medium pressure no question to answer now, no order, no demand; only a high-pressure beat ends on something that demands a response. No narrator's question to the player, no recap."
     )
     length: ProseLength = _f("short = 1 paragraph, medium = 2-3, long = 4-5", ProseLength.MEDIUM)
 

@@ -1178,13 +1178,15 @@ gets 'who' = a short label ("the archivist"). Never give a newcomer's or a passe
 member.
 - may_state: facts the player now perceives or learns that the prose may reveal outright. The writer works them \
 into what is seen, said and done, so give facts, not a summary of the beat.
-- closing_hook: optional. The last thing that happens, under 20 words, and it hands the turn to the player: what \
+- closing_hook: optional, and usually empty. Leave it empty when the last moment already hands the turn to the \
+player (a line or an act toward them): the beat ends there, and a hook would only say it a second time. Give one \
+only for something new that happens after the last moment, under 20 words, that hands the turn to the player: what \
 a character says or does toward them (a line, an offer, a look that waits on them), or a change they can act on. \
-Never a still picture of the room, the light or an object at rest. Leave it empty when the beat simply ends where \
-it is the player's turn. Match the beat's pressure: for low or medium pressure, something the player may answer \
-however they like, or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, \
-no option menus, no narrator's questions to the player, and never an image RECENT CLOSING IMAGES says the last \
-beats kept returning to.
+Never a moment's line or act said again, and never a still picture of the room, the light or an object at rest. \
+Match the beat's pressure, in the hook and in the last moment alike: for low or medium pressure, no question to be \
+answered now, no order and no demand, only something the player may take up or leave; only a high-pressure beat \
+ends on something that demands a response. Not a recap, no option menus, no narrator's questions to the player, \
+and never an image RECENT CLOSING IMAGES says the last beats kept returning to.
 - Do not repeat a moment from earlier turns (e.g. the same background figure doing the same thing) unless it changes.
 - length: short for quick exchanges, medium normally, long only for big moments.
 - Use ids exactly as listed.
@@ -1438,8 +1440,8 @@ def clock_note(game: GameState) -> str:
 HOOK_WINDOW = 5
 AVOID_LIMIT = 12  # the recent phrases the writer and the adjudicator are shown (TASK-030)
 HOOK_REPEATS = 3
-_HOOK_WORD = re.compile(r"[a-z]{4,}")
-_HOOK_STOP = frozenset(
+HOOK_WORD = re.compile(r"[a-z]{4,}")
+HOOK_STOP = frozenset(
     [
         "that",
         "this",
@@ -1524,7 +1526,7 @@ def hook_motifs(game: GameState) -> list[str]:
     }
     counts: dict[str, int] = {}
     for hook in hooks:
-        for w in set(_HOOK_WORD.findall((hook or "").lower())) - _HOOK_STOP - names:
+        for w in set(HOOK_WORD.findall((hook or "").lower())) - HOOK_STOP - names:
             counts[w] = counts.get(w, 0) + 1
     return sorted(
         (w for w, n in counts.items() if n >= HOOK_REPEATS), key=lambda w: (-counts[w], w)
