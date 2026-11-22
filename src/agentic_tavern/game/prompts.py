@@ -1144,10 +1144,6 @@ without its id. Empty state = put away. States are cleared when the location or 
 the player as concealed.
 - A character the director plans to exit (PLANNED EXITS) leaves only if the beat has them leave: then list them in \
 scene_update.remove_present_ids.
-- story_moved: did anything consequential change this turn (a relationship, a plan, information, a location, a \
-possession), on the planned arc or not? A quiet turn that deepens a relationship counts. It is false when the turn \
-only restates positions, repeats demands, terms or threats already made, or re-describes the same standoff — \
-however much is said.
 - thread/milestone/npc updates only when something actually changed. Mark a milestone reached only when its \
 completion condition is clearly and observably met, not when it merely comes into view.
 - beat_status: has the director's current beat played out (landed), been made impossible/irrelevant (blocked), or is \
@@ -1166,7 +1162,9 @@ are. Anything happening out of their sight or earshot (an NPC in another room, a
 accepted_events with its own witnesses, never into the beat sheet.
 - outcome: what the player perceives as the result of their attempts. Facts only: never the player's feelings, \
 decisions, words or any action they did not state.
-- moments: the accepted NPC actions and speech in order, plus notable world events. For speech give the gist in \
+- moments: the accepted NPC actions and speech in order, plus notable world events: only what is new this beat. \
+What goes on (an object still held, a posture kept, a sound that continues) is in the scene's notable things and stays out of the moments; \
+never restage the business of the last beats, and never use a phrase RECENT PHRASES lists. For speech give the gist in \
 'says' (the writer voices it in character); keep each NPC's key_phrase verbatim if they had one, and give no \
 key_phrase otherwise. Copy an NPC's exact_words verbatim into its moment's exact_words: the writer uses them as \
 they are and never learns their meaning. 'says' is only what is said aloud, never an NPC's subtext or aims put into \
@@ -1180,12 +1178,13 @@ gets 'who' = a short label ("the archivist"). Never give a newcomer's or a passe
 member.
 - may_state: facts the player now perceives or learns that the prose may reveal outright. The writer works them \
 into what is seen, said and done, so give facts, not a summary of the beat.
-- closing_hook: optional. One short concrete image the beat comes to rest on (under 20 words), only when the beat \
-has one worth holding; leave it empty when the beat simply ends where it is the player's turn. Match the beat's \
-pressure: for low or medium pressure, an open, unpressured moment (a lull, a gesture, a detail) the player may answer \
-however they like — or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, \
-no option menus, no questions to the player, and never an image RECENT CLOSING IMAGES says the last beats kept \
-returning to.
+- closing_hook: optional. The last thing that happens, under 20 words, and it hands the turn to the player: what \
+a character says or does toward them (a line, an offer, a look that waits on them), or a change they can act on. \
+Never a still picture of the room, the light or an object at rest. Leave it empty when the beat simply ends where \
+it is the player's turn. Match the beat's pressure: for low or medium pressure, something the player may answer \
+however they like, or not at all; only a high-pressure beat ends on something that demands a response. Not a recap, \
+no option menus, no narrator's questions to the player, and never an image RECENT CLOSING IMAGES says the last \
+beats kept returning to.
 - Do not repeat a moment from earlier turns (e.g. the same background figure doing the same thing) unless it changes.
 - length: short for quick exchanges, medium normally, long only for big moments.
 - Use ids exactly as listed.
@@ -1374,6 +1373,13 @@ def adjudicator_user(
                     if (motifs := hook_motifs(game))
                     else ""
                 )
+                + (
+                    "RECENT PHRASES the prose has repeated (keep them out of the outcome and the moments): "
+                    + "; ".join(f'"{x}"' for x in game.avoid_phrases[-AVOID_LIMIT:])
+                    + "\n\n"
+                    if game.avoid_phrases
+                    else ""
+                )
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
@@ -1430,6 +1436,7 @@ def clock_note(game: GameState) -> str:
 
 # the motif counter (roadmap §4.3): a word in HOOK_REPEATS of the last HOOK_WINDOW closing hooks is a returning image
 HOOK_WINDOW = 5
+AVOID_LIMIT = 12  # the recent phrases the writer and the adjudicator are shown (TASK-030)
 HOOK_REPEATS = 3
 _HOOK_WORD = re.compile(r"[a-z]{4,}")
 _HOOK_STOP = frozenset(

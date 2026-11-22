@@ -37,7 +37,7 @@ LENGTH_HINT = {
     ProseLength.MEDIUM: "two or three paragraphs",
     ProseLength.LONG: "four or five paragraphs",
 }
-AVOID_LIMIT = 12
+AVOID_LIMIT = P.AVOID_LIMIT
 
 # Prompt layout (design doc §12): a local writer server reuses its KV cache for the longest common prefix with the
 # previous request, so everything is ordered from static to volatile:
@@ -364,14 +364,16 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
     # the length and where to stop in one instruction (roadmap §4.3); a beat sheet may leave the hook out
     voice = narration_voice(game)
     if not sheet.closing_hook:
-        stop = f"Stop where it is {game.player.name}'s turn: add no closing image of your own."
-    elif voice.second_person:
         stop = (
-            f"Stop at this moment — show it, do not sum it up or restate it: {sheet.closing_hook}"
+            f"Stop where it is {game.player.name}'s turn, on the last thing said or done: add no closing image, "
+            "scenery or still moment of your own."
         )
+    elif voice.second_person:
+        stop = f"End on this, then stop; show it, do not sum it up, and add no still image after it: {sheet.closing_hook}"
     else:
         stop = (
-            f"Stop at this moment — retell it in {voice.label}, in your own words, never copying this line: "
+            f"End on this, then stop; retell it in {voice.label}, in your own words, never copying this line, and add "
+            "no still image after it: "
             f"{sheet.closing_hook}"
         )
     lines.append(f"Length: {LENGTH_HINT[sheet.length]}, then stop. {stop}")

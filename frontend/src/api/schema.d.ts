@@ -653,12 +653,6 @@ export interface components {
       scene_summary: string;
       scene_update: components["schemas"]["SceneUpdate"];
       /**
-       * Story Moved
-       * @description true if something consequential changed this turn - a relationship, a plan, information, a location, a possession - whether or not it concerns the planned arc; false if the turn only repeated or idled
-       * @default true
-       */
-      story_moved: boolean;
-      /**
        * Story Moved Recorded
        * @default true
        */
@@ -912,7 +906,7 @@ export interface components {
     BeatSheet: {
       /**
        * Closing Hook
-       * @description Optional: the final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'), or empty when the beat simply ends where it is the player's turn. Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap.
+       * @description Optional: the last thing that happens, in under 20 words, handing the turn to the player: what a character says or does toward them, or a change they can act on (e.g. 'She slides the shard back across the table to you.'); never a still picture of the room or an object at rest; empty when the beat simply ends where it is the player's turn. Match the beat's pressure: usually something the player may answer however they like; only a high-pressure beat ends on something that demands a response. No narrator's question to the player, no recap.
        * @default
        */
       closing_hook: string;

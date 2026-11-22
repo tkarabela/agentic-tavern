@@ -107,11 +107,12 @@ def test_idle_and_drift_clocks(game):
     ]
 
 
-def test_story_moved_drives_the_idle_clock(game):
+def test_what_code_can_see_drives_the_idle_clock(game):
+    # TASK-030: story_moved is gone; a turn moves the story when something changes that code can see
     game.turn = 5
-    commit(game, {}, Adjudication(story_moved=False))
+    commit(game, {}, Adjudication(turn_summary="They talk."))
     assert game.last_advance_turn == 0
-    commit(game, {}, Adjudication(story_moved=True))
+    commit(game, {}, Adjudication(scene_update=SceneUpdate(location="the cellar")))
     assert (
         game.last_advance_turn == 5 and game.last_arc_turn == 0
     )  # off-arc movement does not touch the arc clock

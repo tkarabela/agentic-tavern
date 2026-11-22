@@ -390,7 +390,7 @@ class BeatSheet(BaseModel):
         [],
     )
     closing_hook: str = _f(
-        "Optional: the final image the beat comes to rest on, in under 20 words (e.g. 'She slides the shard back across the table.'), or empty when the beat simply ends where it is the player's turn. Match the beat's pressure: usually an open moment the player may answer however they like; only a high-pressure beat ends on something that demands a response. No question to the player, no recap."
+        "Optional: the last thing that happens, in under 20 words, handing the turn to the player: what a character says or does toward them, or a change they can act on (e.g. 'She slides the shard back across the table to you.'); never a still picture of the room or an object at rest; empty when the beat simply ends where it is the player's turn. Match the beat's pressure: usually something the player may answer however they like; only a high-pressure beat ends on something that demands a response. No narrator's question to the player, no recap."
     )
     length: ProseLength = _f("short = 1 paragraph, medium = 2-3, long = 4-5", ProseLength.MEDIUM)
 
@@ -426,11 +426,6 @@ class Adjudication(BaseModel):
         "",
     )
     turn_summary: str = _f("1-2 factual sentences: what happened this turn (for the story log)")
-    story_moved: bool = _f(
-        "true if something consequential changed this turn - a relationship, a plan, information, a location, a "
-        "possession - whether or not it concerns the planned arc; false if the turn only repeated or idled",
-        default=True,
-    )
     finale_outcome: str = _f(
         "Only in the chapter finale, on the turn its climax is reached or abandoned: one line on how the chapter's "
         "central question was answered, from what was said and done this turn and by whom — never from the wording "
