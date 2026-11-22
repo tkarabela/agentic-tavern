@@ -1111,6 +1111,9 @@ player_gains as concealed. NPCs believe the bluff or not by what they know and p
 as usual — the truth may come out (a search finds the hidden phone).
 - Accept, modify or reject each NPC proposal; reject a proposal that contradicts established state. NPC proposals \
 conflict? Resolve once, fairly.
+- An NPC's reveals are proposals too, and what you accept becomes something the recipients know. Reject a reveal \
+(source = that NPC, proposal = its fact) that rests on what this beat does not make true, above all on an attempt you \
+rejected (an object that never appeared, an act that failed), or that contradicts established state.
 - An NPC can only use what they know: modify or reject a proposal or moment in which an NPC uses a private event \
 they did not witness (WHO KNOWS WHAT) or the player's private_speech without being in private_to_ids.
 - accepted_events: what actually happened, with witness_ids = everyone present who could perceive it (include \
