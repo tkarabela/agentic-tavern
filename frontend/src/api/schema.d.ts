@@ -635,6 +635,11 @@ export interface components {
        */
       rejected: components["schemas"]["Rejection"][];
       /**
+       * Rejected Reveals
+       * @description the facts of the NPC reveals you reject, each copied verbatim from the proposal; empty when you reject none
+       */
+      rejected_reveals: string[];
+      /**
        * Scene Closed
        * @description true if this beat ends the scene (location/time jump or scene goal resolved)
        * @default false

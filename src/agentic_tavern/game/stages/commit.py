@@ -18,7 +18,7 @@ from agentic_tavern.game.enums import (
     ThreadStatus,
 )
 from agentic_tavern.game.ids import cast as cast_of
-from agentic_tavern.game.ids import is_adhoc, register_all, resolve, resolve_one
+from agentic_tavern.game.ids import is_adhoc, register_all, resolve
 from agentic_tavern.game.prose_checks import proper_nouns
 from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import CommitStep
@@ -97,6 +97,11 @@ def _unrecorded_speech(
     return out
 
 
+def _fact_key(text: str) -> str:
+    """A reveal's fact as the adjudicator's rejection of it is matched: case, spacing and punctuation aside."""
+    return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
+
+
 def commit(
     game: GameState,
     proposals: dict[str, ActorProposal],
@@ -173,12 +178,12 @@ def commit(
             source=EventSource.PLAYER,
         )
 
-    rejected_sources = {resolve_one(game, r.source) for r in res.rejected}
+    rejected_reveals = {_fact_key(f) for f in res.rejected_reveals if f.strip()}
     reveals = []
     for cid, p in proposals.items():
-        if cid in rejected_sources:
-            continue
         for rv in p.reveals:
+            if _fact_key(rv.fact) in rejected_reveals:
+                continue  # rejected itself; a rejection of the NPC's other proposals leaves it in (TASK-028)
             recipients = resolve(game, rv.recipient_ids)
             if rv.fact and recipients:
                 add_event(
