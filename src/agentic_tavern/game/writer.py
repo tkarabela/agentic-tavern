@@ -362,24 +362,55 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
             + "; ".join(sheet.may_state)
         )
     # the length and where to stop in one instruction (roadmap §4.3); a beat sheet may leave the hook out
+    # a hook that says a moment again is not a second ending: the writer wrote both (EXP-054.F3, TASK-031.1)
     voice = narration_voice(game)
-    if not sheet.closing_hook:
+    if sheet.closing_hook and hook_restates(sheet):
+        stop = (
+            f"The beat ends on what the moments above already say ({sheet.closing_hook}): write it once, then stop. "
+            "Do not say that line or act a second time, and add no closing image, scenery or still moment after it."
+        )
+    elif not sheet.closing_hook:
         stop = (
             f"Stop where it is {game.player.name}'s turn, on the last thing said or done: add no closing image, "
             "scenery or still moment of your own."
         )
     elif voice.second_person:
-        stop = f"End on this, then stop; show it, do not sum it up, and add no still image after it: {sheet.closing_hook}"
+        stop = (
+            "End on this, said once, then stop; show it, do not sum it up, and add no still image after it: "
+            f"{sheet.closing_hook}"
+        )
     else:
         stop = (
-            f"End on this, then stop; retell it in {voice.label}, in your own words, never copying this line, and add "
-            "no still image after it: "
-            f"{sheet.closing_hook}"
+            f"End on this, said once, then stop; retell it in {voice.label}, in your own words, never copying this "
+            f"line, and add no still image after it: {sheet.closing_hook}"
         )
     lines.append(f"Length: {LENGTH_HINT[sheet.length]}, then stop. {stop}")
     if correction:
         lines.append(f"Important: {correction}")
     return "[Narrator note — follow it, never mention it]\n" + "\n".join(lines)
+
+
+HOOK_RESTATED = (
+    0.5  # this share of the hook's words in one moment, and at least two: the hook says it again
+)
+
+
+def _hook_words(text: str) -> set[str]:
+    """The motif counter's words (roadmap §4.3)."""
+    return set(P.HOOK_WORD.findall(text.lower())) - P.HOOK_STOP
+
+
+def hook_restates(sheet: BeatSheet) -> bool:
+    """Whether the closing hook repeats one of the beat's moments (half its words or more, and at least two, in
+    that moment's words).
+
+    EXP-054: about half the hooks did, and the writer then wrote the line twice."""
+    words = _hook_words(sheet.closing_hook)
+    for m in sheet.moments:
+        common = words & _hook_words(f"{m.does} {m.says} {m.key_phrase} {m.exact_words}")
+        if len(common) >= max(2, HOOK_RESTATED * len(words)):
+            return True
+    return False
 
 
 def _history(game: GameState, start: int, before_turn: int) -> list[dict]:

@@ -355,7 +355,7 @@ def test_without_a_hook_the_writer_stops_at_the_players_turn(game):
     note = W.writer_messages(game, "I wait.", sheet(closing_hook=""))[-1]["content"]
     assert "Length: two or three paragraphs, then stop. Stop where it is Kael's turn" in note
     note = W.writer_messages(game, "I wait.", sheet())[-1]["content"]
-    assert "then stop. End on this, then stop" in note and "She waits." in note
+    assert "then stop. End on this, said once, then stop" in note and "She waits." in note
 
 
 def test_the_adjudicator_hears_of_closing_images_the_last_beats_kept_returning_to(game):
