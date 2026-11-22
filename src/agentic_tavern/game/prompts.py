@@ -1905,6 +1905,21 @@ by someone who can be there. The possible endings are its answers. Use new miles
 - Use character ids exactly as listed."""
 
 
+LAST_SCENE_HEAD = (
+    "THE LAST SCENE OF THE ENDED CHAPTER (as it played, the older turns summarised; it is not in the story so far "
+    "yet, so what was planned, promised or set up in it is only here):"
+)
+
+
+def last_scene(game: GameState) -> str:
+    """The scene still open as the chapter ended, for the next chapter's arc planner (TASK-024): the story so far
+    holds only closed scenes, so without it what the NPCs answered, planned or promised in the last scene reaches the
+    new arc only through the player's own lines (EXP-038.F8.b, SOLSTICE T24). Empty when the scene has nothing.
+    ``continue_story`` has moved ``game.turn`` past the chapter's last turn, hence one more turn in full."""
+    lines = transcript_lines(game, verbatim=TRANSCRIPT_VERBATIM + 1)
+    return f"{LAST_SCENE_HEAD}\n" + "\n".join(lines) + "\n\n" if lines else ""
+
+
 def chapter_user(game: GameState) -> str:
     used = set(game.used_surprise_ids)
     npcs = [
@@ -1924,6 +1939,7 @@ def chapter_user(game: GameState) -> str:
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
         f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
+        f"{last_scene(game)}"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
