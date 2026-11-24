@@ -8,7 +8,7 @@ from agentic_tavern.models import MilestoneWeight
 from .enums import ArcState, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
-from .state import NPCRuntime
+from .state import NPCRuntime, PendingRecord
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -369,10 +369,55 @@ def carry(game: GameState, item: CarriedItem, *, assumed: bool = False) -> str:
     return f"~ carried: {item_label(old)} → {item_label(new)}{marks}"
 
 
-def settle_items(game: GameState) -> str:
-    """Put away what the player held a moment ago (the location or time moved on): clears every item's state.
-    Returns a change note."""
-    held = [i for i in game.inventory if i.state]
-    for i in held:
+# a state of holding goes with the player when they move (TASK-004.4, EXP-034.F3): "in hand", "under her arm", "held
+# to his ear", "worn"; a state of being put somewhere ("open on the desk") stays behind
+_HOLDING = re.compile(
+    r"\b(?:hands?|held|holds?|holding|grip(?:ped|s)?|clutch(?:ed|es|ing)?|clasp(?:ed|s)?|arms?|carr(?:y|ied|ying)|"
+    r"worn|wear(?:s|ing)?|shoulder|lap|ears?|fingers?|fist|palm)\b",
+    re.IGNORECASE,
+)
+
+
+def holding(state: str) -> bool:
+    """The item's state is one of the player holding or wearing it."""
+    return bool(_HOLDING.search(state))
+
+
+def settle_items(game: GameState, *, keep_held: bool = False) -> str:
+    """Put away what the player held a moment ago: clears every item's state, or with ``keep_held`` (a move or a new
+    scene with no time let pass) every state but one of holding it, which goes with the player (TASK-004.4). Returns a
+    change note."""
+    settled = [i for i in game.inventory if i.state and not (keep_held and holding(i.state))]
+    for i in settled:
         i.state = ""
-    return f"carried items put away: {'; '.join(i.name for i in held)}" if held else ""
+    return f"carried items put away: {'; '.join(i.name for i in settled)}" if settled else ""
+
+
+# --- TASK-004: the player's open acts ---
+PENDING_TURNS = 4  # an open act lapses this many turns after it was put
+
+
+def open_acts(game: GameState, *, before: int | None = None) -> list[PendingRecord]:
+    """The player's open acts still in time; ``before``: only those put before that turn."""
+    return [
+        a
+        for a in game.pending_acts
+        if game.turn - a.turn < PENDING_TURNS and (before is None or a.turn < before)
+    ]
+
+
+def set_pending(game: GameState, action: PlayerAction) -> None:
+    """The interpreter's list of open acts becomes the state's: an act already open keeps the turn it was put, a new
+    one gets this turn, one past ``PENDING_TURNS`` lapses."""
+    since = {a.act.strip().casefold(): a.turn for a in game.pending_acts}
+    acts = [
+        PendingRecord(
+            act=a.act.strip(),
+            kind=a.kind,
+            condition=a.condition.strip(),
+            turn=since.get(a.act.strip().casefold(), game.turn),
+        )
+        for a in action.pending_acts
+        if a.act.strip()
+    ]
+    game.pending_acts = [a for a in acts if game.turn - a.turn < PENDING_TURNS]

@@ -245,7 +245,15 @@ def test_a_carried_item_changes_by_id_and_is_put_away_when_the_scene_moves_on(ga
     # arriving somewhere with it out: this turn's state survives the move
     turn(SceneUpdate(location="the overlook", player_gains=[phone("in hand")]))
     assert game.inventory[0].state == "in hand"
+    # a new scene puts away what is set somewhere, but what he holds stays in hand (TASK-004.4)
+    turn(
+        SceneUpdate(player_gains=[CarriedItem(id="i2", name="a wallet", state="open on the bench")])
+    )
     commit(game, {}, Adjudication(scene_closed=True, scene_summary="They watched the river."))
+    assert [i.state for i in game.inventory[:2]] == ["in hand", ""]
+    turn(SceneUpdate(location="the car park"))
+    assert game.inventory[0].state == "in hand"
+    turn(SceneUpdate(time="Late evening"))
     assert game.inventory[0].state == ""
     # new items get fresh ids; losses go by id
     turn(SceneUpdate(player_gains=[CarriedItem(name="a river stone")]))

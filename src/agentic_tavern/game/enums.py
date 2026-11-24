@@ -139,6 +139,16 @@ class AskStatus(StrEnum):
     OPEN = "open"  # none of these yet
 
 
+class PendingKind(StrEnum):
+    """How the player put an act they have not done (``llm_schemas.PendingAct``, TASK-004)."""
+
+    ANNOUNCED = "announced"  # they say they will do it ("I'll check the safe")
+    CONDITIONAL = "conditional"  # they will do it if something happens ("if he lies, I leave")
+    PROPOSED = "proposed"  # they propose it to others ("shall we look at the door?", "let's wait")
+    ASKED = "asked"  # they ask leave for it ("may I hold it?")
+    OFFERED = "offered"  # they offer it ("I can pay you tomorrow")
+
+
 class BeatKind(StrEnum):
     ADVANCE = "advance"
     COMPLICATE = "complicate"

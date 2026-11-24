@@ -34,7 +34,7 @@ from .enums import (
     StepStatus,
     ThreadStatus,
 )
-from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead
+from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
 VERSION = "0.4.12"
@@ -70,6 +70,12 @@ class AskItem(BaseModel):
     times_since: int = 0  # how many more times it was put since
     status: AskStatus = AskStatus.OPEN
     outcome: str = ""
+
+
+class PendingRecord(PendingAct):
+    """TASK-004: an open act of the player's, kept from the turn it was put (``GameWorld.pending_acts``)."""
+
+    turn: int = 0
 
 
 class StepInfo(BaseModel):
@@ -235,6 +241,9 @@ class GameWorld(BaseModel):
     ] = {}  # character id -> items, the most recent or most pressed first
     asks_turn: int = -1  # the turn the list was last built at (-1: never)
     asks_failed_turn: int = -1  # the turn its last build failed (-1: never)
+    # --- TASK-004: what the player announced, made conditional, proposed, asked or offered and has not done; the
+    # adjudicator may not carry it out for them (set by the interpreter, cleared when the scene closes) ---
+    pending_acts: list[PendingRecord] = []
 
     @property
     def scene_turns(self) -> int:

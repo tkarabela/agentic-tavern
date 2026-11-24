@@ -21,6 +21,7 @@ from .enums import (
     FinaleMove,
     MilestoneStatus,
     OOCRequest,
+    PendingKind,
 )
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, clock_due, name_of
@@ -30,8 +31,10 @@ from .world import (
     behind_budget,
     climax,
     climax_resolved,
+    find_item,
     held,
     may_restage,
+    open_acts,
     player_moves_on,
     required_milestones,
     slows_down,
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
         ActorProposal,
         Adjudication,
         BeatCandidate,
+        CarriedItem,
         ChapterOutcome,
         DirectorTurn,
         FinaleRead,
@@ -362,6 +366,8 @@ def adjudication_problems(
                     "scene_update.add_present_ids if they arrive in this beat, else drop the moment"
                 )
     problems += _clock_problems(game, res, action)
+    problems += _player_act_problems(game, res, action)
+    problems += _belongings_problems(game, res, action)
     return (
         problems  # lines for an actor who made no proposal: ``fix_silent_lines``, without a retry
     )
@@ -396,6 +402,139 @@ def _clock_problems(game: GameState, res: Adjudication, action: PlayerAction | N
             "player's own doings have taken it"
         )
     ]
+
+
+# --- TASK-004: the player's acts are the player's ---
+_ACT_SHARE = (
+    0.6  # an event or outcome that carries this share of an act's content words is that act
+)
+_ACT_MIN_WORDS = 2  # ... and at least this many of them (one shared word is any answer to the act)
+_SUFFIXES = ("ing", "ed", "es", "s")
+# the player's own stated act takes them somewhere (EXP-062: "climbs the stoop", "boards the lift", "enters the room"
+# with leaves_scene false)
+_GOES = re.compile(
+    r"\b(?:enter(?:s|ing)?|board(?:s|ing)?|leav(?:es|ing)|exit(?:s|ing)?|"
+    r"(?:go(?:es|ing)?|went|walks?|walking|heads?|heading|steps?|stepping|climbs?|climbing|slips?|ducks?|follows?|"
+    r"following)\s+(?:in|into|inside|out|outside|through|back to|over to|across to))\b",
+    re.IGNORECASE,
+)
+# a text that names the act only to answer it, ask it or put it off does not carry it out
+_NOT_DONE = re.compile(
+    r"\b(?:not|never|no|nor|refuses?|refused|declines?|declined|forbids?|won't|doesn't|didn't|can't|cannot|asks?|"
+    r"asked|wants?|offers?|offered|proposes?|proposed|suggests?|whether|if|until|before|lets?|allows?|permits?)\b",
+    re.IGNORECASE,
+)
+_PUT = {
+    PendingKind.ANNOUNCED: "announced",
+    PendingKind.CONDITIONAL: "made conditional",
+    PendingKind.PROPOSED: "proposed",
+    PendingKind.ASKED: "asked leave for",
+    PendingKind.OFFERED: "offered",
+}
+
+
+def _stems(text: str) -> set[str]:
+    """Content words with a plain ending cut, so "opens" and "opened" are "open" and "shoes" is "shoe"."""
+    out = set()
+    for w in _words(text):
+        for s in _SUFFIXES:
+            if w.endswith(s) and len(w) - len(s) >= _WORD_CHARS:
+                w = w[: -len(s)]  # noqa: PLW2901 - the word, stemmed
+                break
+        out.add(w)
+    return out - {"you", "your", "yours", "player"}
+
+
+def does_act(act: str, text: str) -> bool:
+    """``text`` (an event, the outcome, a moment) carries most of the act's content words: it plays the act out."""
+    if _NOT_DONE.search(text):
+        return False
+    words = _stems(act)
+    shared = words & _stems(text)
+    return len(shared) >= _ACT_MIN_WORDS and len(shared) >= _ACT_SHARE * len(words)
+
+
+def _player_act_problems(
+    game: GameState, res: Adjudication, action: PlayerAction | None
+) -> list[str]:
+    """The player's open acts stay undone and the player is not moved (an NPC doing the player's act is left to the
+    prompt's rule: EXP-062 found no word-overlap test that tells it from an NPC's answer)
+    (TASK-004.1, TASK-004.3; EXP-034.F1: on 21 % of turns the adjudicator acted for the player, mainly by moving them
+    and by carrying out what they only announced or asked)."""
+    if action is None:
+        return []
+    problems = []
+    for a in open_acts(game):
+        done = [
+            f"accepted_events[{i}]"
+            for i, ev in enumerate(res.accepted_events)
+            if does_act(a.act, ev.description)
+        ]
+        if does_act(a.act, res.beat_sheet.outcome):
+            done.append("beat_sheet.outcome")
+        if done:
+            problems.append(
+                f'{" and ".join(done)} carry out "{a.act}", which the player only {_PUT[a.kind]} (OPEN ACTS): it stays '
+                "undone in this beat, by the player and by anyone else. Say how the others answer it (allow, refuse, "
+                "wait), and leave the act to the player's next input"
+            )
+    new = res.scene_update.location.strip()
+    if (
+        new
+        and game.scene.location
+        and new != game.scene.location
+        and not player_moves_on(action)
+        and not _skip_is_players(game, action)
+        and not any(_GOES.search(a) for a in action.physical_actions)
+    ):
+        problems.append(
+            f"scene_update.location moves the player to '{new}', but the player has not left: they go only where "
+            "they choose. Keep the location, unless the player's own act this turn takes them there; someone may "
+            "ask them to come along, or go without them"
+        )
+    return problems
+
+
+def _mentioned(name: str, action: PlayerAction) -> bool:
+    said = " ".join(
+        [action.summary, action.speech, action.private_speech, *action.physical_actions]
+    )
+    return bool(_stems(name) & _stems(said))
+
+
+def _unstated_losses(
+    game: GameState, res: Adjudication, action: PlayerAction | None
+) -> list[tuple[str, CarriedItem]]:
+    """The entries of player_loses, with their items, that the player's input does not mention (TASK-004.2)."""
+    if action is None:
+        return []
+    return [
+        (ref, item)
+        for ref in res.scene_update.player_loses
+        if (item := find_item(game.inventory, ref)) is not None
+        and not _mentioned(item.name, action)
+    ]
+
+
+def _belongings_problems(
+    game: GameState, res: Adjudication, action: PlayerAction | None
+) -> list[str]:
+    return [
+        f"scene_update.player_loses takes '{item.name}' ({ref}) from the player, "
+        "who did not give, drop or use it this turn: what they carry changes only by their own stated act. Keep "
+        "it (someone may ask for it)"
+        for ref, item in _unstated_losses(game, res, action)
+    ]
+
+
+def fix_belongings(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
+    """After the retry: a carried item the player did not part with stays carried (TASK-004.2; the state sides with
+    the player, as on what they state about their own character)."""
+    kept = [ref for ref, _ in _unstated_losses(game, res, action)]
+    if not kept:
+        return []
+    res.scene_update.player_loses = [r for r in res.scene_update.player_loses if r not in kept]
+    return [f"kept carried: {', '.join(kept)} (the player did not part with it)"]
 
 
 _WEEKDAY = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)day\b", re.IGNORECASE)

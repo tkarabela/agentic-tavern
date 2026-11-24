@@ -2648,6 +2648,14 @@
             "title": "Ooc Scene Notes",
             "type": "array"
           },
+          "pending_acts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PendingRecord"
+            },
+            "title": "Pending Acts",
+            "type": "array"
+          },
           "pending_ooc": {
             "default": "",
             "title": "Pending Ooc",
@@ -2837,7 +2845,8 @@
           "time_places",
           "asks",
           "asks_turn",
-          "asks_failed_turn"
+          "asks_failed_turn",
+          "pending_acts"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -3059,6 +3068,14 @@
             "default": "none",
             "description": "What the OOC remark asks for: end_chapter = finish the chapter/arc here; end_scene = wrap up this scene; skip_time = jump ahead in time; steer = any other wish about the story; none = no OOC remark"
           },
+          "pending_acts": {
+            "description": "Acts the player only announces, makes conditional, proposes, asks leave for or offers, and does not do in this input ('I'll check the safe', 'if he lies, I leave', 'shall we go up?', 'may I hold it?'), with the OPEN ACTS still pending (drop one the player now does, drops or that no longer applies). Not what they do now: that is physical_actions. Empty if none.",
+            "items": {
+              "$ref": "#/components/schemas/PendingAct"
+            },
+            "title": "Pending Acts",
+            "type": "array"
+          },
           "physical_actions": {
             "description": "Actions the player attempts, as stated",
             "items": {
@@ -3127,6 +3144,7 @@
           "target_ids",
           "new_people",
           "proposed_events",
+          "pending_acts",
           "bluffs",
           "materiality",
           "leaves_scene",
@@ -4020,6 +4038,82 @@
           "provisional"
         ],
         "title": "OutcomeStep",
+        "type": "object"
+      },
+      "PendingAct": {
+        "description": "TASK-004: an act the player put but has not done; nobody carries it out for them.",
+        "properties": {
+          "act": {
+            "default": "",
+            "description": "The act, in a few words, as the player put it ('open the case', 'climb to the fourth floor')",
+            "title": "Act",
+            "type": "string"
+          },
+          "condition": {
+            "default": "",
+            "description": "With conditional: what it waits on ('if he lies'); else empty",
+            "title": "Condition",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PendingKind",
+            "default": "announced",
+            "description": "announced = they say they will do it; conditional = they will if something happens; proposed = they propose it to others ('shall we', 'let's'); asked = they ask leave for it ('may I'); offered = they offer it"
+          }
+        },
+        "required": [
+          "act",
+          "kind",
+          "condition"
+        ],
+        "title": "PendingAct",
+        "type": "object"
+      },
+      "PendingKind": {
+        "description": "How the player put an act they have not done (``llm_schemas.PendingAct``, TASK-004).",
+        "enum": [
+          "announced",
+          "conditional",
+          "proposed",
+          "asked",
+          "offered"
+        ],
+        "title": "PendingKind",
+        "type": "string"
+      },
+      "PendingRecord": {
+        "description": "TASK-004: an open act of the player's, kept from the turn it was put (``GameWorld.pending_acts``).",
+        "properties": {
+          "act": {
+            "default": "",
+            "description": "The act, in a few words, as the player put it ('open the case', 'climb to the fourth floor')",
+            "title": "Act",
+            "type": "string"
+          },
+          "condition": {
+            "default": "",
+            "description": "With conditional: what it waits on ('if he lies'); else empty",
+            "title": "Condition",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PendingKind",
+            "default": "announced",
+            "description": "announced = they say they will do it; conditional = they will if something happens; proposed = they propose it to others ('shall we', 'let's'); asked = they ask leave for it ('may I'); offered = they offer it"
+          },
+          "turn": {
+            "default": 0,
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "act",
+          "kind",
+          "condition",
+          "turn"
+        ],
+        "title": "PendingRecord",
         "type": "object"
       },
       "PlayerDeleted": {
