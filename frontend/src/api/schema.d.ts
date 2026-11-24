@@ -2166,7 +2166,7 @@ export interface components {
       used_surprise_ids: string[];
       /**
        * Version
-       * @default 0.4.11
+       * @default 0.4.12
        */
       version: string;
     };
