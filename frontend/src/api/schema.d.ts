@@ -1561,11 +1561,6 @@ export interface components {
        */
       finale_ending: string;
       /**
-       * Finale Question Changes
-       * @default false
-       */
-      finale_question_changes: boolean;
-      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */

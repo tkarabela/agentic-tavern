@@ -926,28 +926,6 @@ def _unseen_problems(game: GameState, condition: str, answers: list[str]) -> lis
     ]
 
 
-def _changed_problems(game: GameState, d: DirectorTurn, action: PlayerAction | None) -> list[str]:
-    """TASK-013.2: a beat the director says changes the decision (``finale_question_changes``) restates it, so the
-    question on record is the one the story asks (EXP-063, Katya ch. 2 t40 on Gemma: the Colonel's new demand in an
-    opposition beat, the question restated in none of the samples with only the note's rule)."""
-    if (
-        not d.finale_question_changes
-        or game.arc_state != ArcState.FINALE
-        or not game.finale_staged
-        or climax(game) is None
-        or climax_resolved(game, d.milestone_updates)
-        or may_change_question(game, d.finale_climax, d.finale_answers, action)
-    ):
-        return []
-    return [
-        (
-            "finale_question_changes says the chosen beat changes the decision the player faces, but the question "
-            "is not restated: give the decision as it now stands in finale_climax, with its 2-3 answers in "
-            "finale_answers, and have someone present put it (finale_move question, finale_asker_id)"
-        )
-    ]
-
-
 def _asker_problems(game: GameState, d: DirectorTurn, chosen: BeatCandidate | None) -> list[str]:
     """TASK-002.1: the beat that puts the question has someone present say it with its answers (EXP-028: Leo ch. 2's
     and Thistle ch. 2's answers were never voiced, and Thistle's finale ran 14 turns)."""
@@ -1077,7 +1055,6 @@ def director_problems(
                 "opposition or stakes). If the beat changes the decision itself, restate it (finale_climax, "
                 "finale_answers)"
             )
-    problems += _changed_problems(game, d, action)
     problems += _asker_problems(game, d, chosen)
     problems += _player_time_problems(game, d, chosen, action)
     problems += _reached_problems(game, d, action)

@@ -152,22 +152,6 @@ def test_the_director_is_told_to_restate_a_decision_its_beat_changes(game):
     assert "the question on record must change with it" in note
 
 
-def test_a_beat_said_to_change_the_decision_must_restate_it(game):
-    """Katya ch. 2 t40 on Gemma (EXP-063): the Colonel's new demand in an opposition beat, nothing restated."""
-    _staged(game)
-    silent = _beat("opposition", finale_question_changes=True)
-    assert any("not restated" in p for p in PC.director_problems(game, silent))
-    restated = _beat(
-        "question",
-        finale_question_changes=True,
-        finale_climax=SECRETS,
-        finale_answers=SECRETS_ANSWERS,
-        finale_asker_id="lucy",
-    )
-    assert not any("not restated" in p for p in PC.director_problems(game, restated))
-    assert not any("not restated" in p for p in PC.director_problems(game, _beat("opposition")))
-
-
 # --- the read runs against the question the player heard -----------------------------------------------------------
 
 
