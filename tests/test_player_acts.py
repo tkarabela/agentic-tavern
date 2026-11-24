@@ -108,6 +108,36 @@ def test_an_open_act_carried_out_is_a_problem(game):
     assert PC.adjudication_problems(game, {}, answered, action) == []
 
 
+def test_an_npc_doing_the_players_act_is_a_problem(game):
+    # Leo g31c t25: she looks at his cuffs and shoes; the event had Hollis check them
+    action = PlayerAction(
+        summary="Kael examines the body",
+        physical_actions=["look at his hands, his cuffs and the soles of his shoes"],
+    )
+    res = Adjudication(
+        accepted_events=[
+            AcceptedEvent(
+                description="Lucy checks the soles of the corpse's shoes and the cuffs",
+                actor_ids=["lucy"],
+            ),
+            # her line is her own
+            AcceptedEvent(
+                description="Maine tells Kael to check the soles of the shoes and the cuffs",
+                actor_ids=["maine"],
+            ),
+        ],
+    )
+    problems = PC.adjudication_problems(game, {}, res, action)
+    assert len(problems) == 1
+    assert "accepted_events[0] give the player's own act" in problems[0]
+    # an act aimed at Lucy: what she does with it is her answer (EXP-062: a phone handed back and taken)
+    handed = PlayerAction(summary="x", physical_actions=["hands the shard back to Lucy"])
+    takes = Adjudication(
+        accepted_events=[AcceptedEvent(description="Lucy takes the shard back", actor_ids=["lucy"])]
+    )
+    assert PC.adjudication_problems(game, {}, takes, handed) == []
+
+
 def test_moving_a_player_who_stays_is_a_problem(game):
     # Leo g31c t26: she asked for an address; the group left the morgue
     stays = PlayerAction(summary="Kael asks where Doyle lodged", speech="Where did he lodge?")
@@ -120,11 +150,16 @@ def test_moving_a_player_who_stays_is_a_problem(game):
     changes = PlayerAction(summary="Kael goes", materiality=Materiality.SCENE_CHANGE)
     assert PC.adjudication_problems(game, {}, res, changes) == []
     assert PC.adjudication_problems(game, {}, Adjudication(), stays) == []
-    # their own stated act takes them there (EXP-062, Leo g31c t28: "climbs the stoop", leaves_scene false)
-    climbs = PlayerAction(
-        summary="Kael climbs the stoop", physical_actions=["climbs the stoop and knocks"]
+    # their own stated act takes them there (EXP-062, Thistle g31 t9: "enters the room", leaves_scene false)
+    enters = PlayerAction(
+        summary="Kael goes", physical_actions=["enters the room and looks at the desk"]
     )
-    assert PC.adjudication_problems(game, {}, res, climbs) == []
+    assert PC.adjudication_problems(game, {}, res, enters) == []
+    # ... but a step on the stairs is not leaving (EXP-062, Katya pbase t35, Leo g31c t28)
+    steps = PlayerAction(
+        summary="x", physical_actions=["takes the first step down", "climbs the stoop"]
+    )
+    assert len(PC.adjudication_problems(game, {}, res, steps)) == 1
 
 
 def test_a_loss_the_player_did_not_state_is_a_problem_and_is_undone(game):

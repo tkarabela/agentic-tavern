@@ -1120,7 +1120,7 @@ police officer"), never as a fact: the truth listed with the bluff stands, and a
 player_gains as concealed. NPCs believe the bluff or not by what they know and perceive; decide uncertain outcomes \
 as usual — the truth may come out (a search finds the hidden phone).
 - What the player's own pockets, bags and person hold is theirs to say: when they look in them for something not \
-listed, never rule it absent — leave what they find to them, or give them what they plausibly have.
+listed, never rule it absent: they find what someone like them would plausibly carry (add it to player_gains).
 - The player's OPEN ACTS (announced, conditional, proposed, asked or offered, and not done) stay undone in this \
 beat: never have the player do one in accepted_events or the outcome, never have an NPC do it for them, and never \
 move the story on as if it were done. NPCs may answer, allow, refuse or wait; the player does it, or not, in their \
