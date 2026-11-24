@@ -410,7 +410,14 @@ _ACT_SHARE = (
 )
 _ACT_MIN_WORDS = 2  # ... and at least this many of them (one shared word is any answer to the act)
 _SUFFIXES = ("ing", "ed", "es", "s")
-_ADDRESSES_PLAYER = re.compile(r"\b(?:you|your|yours|yourself|the player)\b", re.IGNORECASE)
+# the player's own stated act takes them somewhere (EXP-062: "climbs the stoop", "boards the lift", "enters the room"
+# with leaves_scene false)
+_GOES = re.compile(
+    r"\b(?:go(?:es|ing)?|went|walks?|walking|steps?|stepping|climbs?|climbing|enters?|entering|boards?|boarding|"
+    r"crosses|cross|heads?|heading|follows?|following|descends?|ascends?|leaves?|leaving|exits?|rides?|drives?|"
+    r"slips? (?:out|in|through)|ducks? (?:out|in|through))\b",
+    re.IGNORECASE,
+)
 # a text that names the act only to answer it, ask it or put it off does not carry it out
 _NOT_DONE = re.compile(
     r"\b(?:not|never|no|nor|refuses?|refused|declines?|declined|forbids?|won't|doesn't|didn't|can't|cannot|asks?|"
@@ -447,14 +454,10 @@ def does_act(act: str, text: str) -> bool:
     return len(shared) >= _ACT_MIN_WORDS and len(shared) >= _ACT_SHARE * len(words)
 
 
-def _about_player(game: GameState, text: str) -> bool:
-    return bool(_ADDRESSES_PLAYER.search(text) or names_player(text, game.player.name))
-
-
 def _player_act_problems(
     game: GameState, res: Adjudication, action: PlayerAction | None
 ) -> list[str]:
-    """The player's open acts stay undone, nobody else does what the player does, and the player is not moved
+    """The player's open acts stay undone and the player is not moved
     (TASK-004.1, TASK-004.3; EXP-034.F1: on 21 % of turns the adjudicator acted for the player, mainly by moving them
     and by carrying out what they only announced or asked)."""
     if action is None:
@@ -474,28 +477,6 @@ def _player_act_problems(
                 "undone in this beat, by the player and by anyone else. Say how the others answer it (allow, refuse, "
                 "wait), and leave the act to the player's next input"
             )
-    for act in action.physical_actions:
-        npc = [
-            f"accepted_events[{i}]"
-            for i, ev in enumerate(res.accepted_events)
-            if (actors := resolve(game, ev.actor_ids))
-            and PLAYER_ID not in actors
-            and not _about_player(game, ev.description)
-            and does_act(act, ev.description)
-        ]
-        npc += [
-            f"beat_sheet.moments[{i}]"
-            for i, m in enumerate(res.beat_sheet.moments)
-            if m.who.strip()
-            and resolve_one(game, m.who, allow_player=True) != PLAYER_ID
-            and not _about_player(game, m.does)
-            and does_act(act, m.does)
-        ]
-        if npc:
-            problems.append(
-                f'{" and ".join(npc)} give the player\'s own act "{act}" to someone else: the player does it, and '
-                "the outcome says how it goes; others may watch, help when asked, or object"
-            )
     new = res.scene_update.location.strip()
     if (
         new
@@ -503,6 +484,7 @@ def _player_act_problems(
         and new != game.scene.location
         and not player_moves_on(action)
         and not _skip_is_players(game, action)
+        and not any(_GOES.search(a) for a in action.physical_actions)
     ):
         problems.append(
             f"scene_update.location moves the player to '{new}', but the player has not left: they go only where "
