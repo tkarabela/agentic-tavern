@@ -48,6 +48,7 @@ from .world import (
     held,
     item_label,
     may_restage,
+    open_acts,
     slows_down,
     stale_milestones,
 )
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, FinaleRead, PlayerAction
-    from .state import AskItem, Entry, EventRecord, GameState
+    from .state import AskItem, Entry, EventRecord, GameState, PendingRecord
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
 TRANSCRIPT_VERBATIM = 3
@@ -588,6 +589,10 @@ the player moves on.
 - When a HELD MOMENT is shown, set releases_hold if this input moves on from it: the player starts something new, \
 asks what happens next, goes somewhere, or says to go on. Talking on, looking around or lingering in the moment is \
 staying in it.
+- An act the player only announces, makes conditional, proposes to others, asks leave for or offers ("I'll open it", \
+"if he lies, I leave", "shall we go up?", "may I hold it?") is not done: it goes to pending_acts, not to \
+physical_actions. When OPEN ACTS are shown, keep in pending_acts those still pending, and leave out one this input \
+does, drops or makes moot.
 - Use character ids exactly as listed.
 {NEWCOMERS_RULE} A person the player only mentions, or talks about, is new_people too."""
 
@@ -598,10 +603,23 @@ def interpreter_user(game: GameState, text: str) -> str:
         if game.ooc_hold
         else ""
     )
+    earlier = open_acts(game, before=game.turn)
+    acts = (
+        "OPEN ACTS (the player put them and has not done them):\n"
+        + "".join(f"- {pending_line(a)}\n" for a in earlier)
+        + "\n"
+        if earlier
+        else ""
+    )
     return (
-        f"SCENE:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n{held_now}"
+        f"SCENE:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n{held_now}{acts}"
         f"PLAYER INPUT (turn {game.turn}):\n{text}"
     )
+
+
+def pending_line(a: PendingRecord) -> str:
+    """One open act of the player's, as the interpreter and the adjudicator see it (TASK-004)."""
+    return f"{a.act} ({a.kind}" + (f": {a.condition}" if a.condition else "") + f", turn {a.turn})"
 
 
 # --- director --------------------------------------------------------------------------
@@ -1101,6 +1119,14 @@ a real bluffer claimed as something they said ("the player claims to be a \
 police officer"), never as a fact: the truth listed with the bluff stands, and an item they hide this turn goes to \
 player_gains as concealed. NPCs believe the bluff or not by what they know and perceive; decide uncertain outcomes \
 as usual — the truth may come out (a search finds the hidden phone).
+- What the player's own pockets, bags and person hold is theirs to say: when they look in them for something not \
+listed, never rule it absent — leave what they find to them, or give them what they plausibly have.
+- The player's OPEN ACTS (announced, conditional, proposed, asked or offered, and not done) stay undone in this \
+beat: never have the player do one in accepted_events or the outcome, never have an NPC do it for them, and never \
+move the story on as if it were done. NPCs may answer, allow, refuse or wait; the player does it, or not, in their \
+own input. Nor does an NPC do what the player is doing this turn: the outcome says how the player's attempt goes.
+- The player goes only where they choose: unless their action leaves the scene or lets time pass, the location \
+stays and the player stays in it. An NPC may ask them along or leave without them, never take them.
 - Accept, modify or reject each NPC proposal; reject a proposal that contradicts established state. NPC proposals \
 conflict? Resolve once, fairly.
 - An NPC's reveals are proposals too, and what you accept becomes something the recipients know. Reject a reveal \
@@ -1128,7 +1154,8 @@ the scene goal is resolved, or — once the scene has run long — at the first 
 - Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
 When that changes (or the location changes), give the complete new list in scene_update.objects.
 - What the player carries is listed with ids ([i2]). What they take, are given or buy goes to player_gains (id \
-empty); what they give away, drop or use up goes to player_loses (its id). An item's name says what it is, with \
+empty); what they give away, drop or use up goes to player_loses (its id) — only by the player's own stated act, never \
+because an NPC wants it; when they give or use part of an item, give the rest in player_gains with its id. An item's name says what it is, with \
 lasting properties ('the incident report, signed'); how it is right now ('in hand', 'held to his ear') goes in its \
 state, never in its name. When a carried item changes (its state, a lasting property, or whether it is concealed on \
 the player), give it in player_gains with its id: it replaces that item, so never gain an item already carried \
@@ -1377,8 +1404,16 @@ def adjudicator_user(
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
-                f"PLAYER ({PLAYER_ID}) THIS TURN:\n{action.model_dump_json(indent=1, exclude={'materiality'})}\n\n"
-                f"NPC PROPOSALS:\n{_json(props) if props else '(no NPC acts this beat)'}"
+                f"PLAYER ({PLAYER_ID}) THIS TURN:\n"
+                f"{action.model_dump_json(indent=1, exclude={'materiality', 'pending_acts'})}\n\n"
+                + (
+                    "THE PLAYER'S OPEN ACTS (put, not done: nobody carries them out in this beat):\n"
+                    + "".join(f"- {pending_line(a)}\n" for a in acts)
+                    + "\n"
+                    if (acts := open_acts(game))
+                    else ""
+                )
+                + f"NPC PROPOSALS:\n{_json(props) if props else '(no NPC acts this beat)'}"
                 + (
                     f"\n\nNPC MEMORY (what the proposing NPCs know that bears on their proposals):\n{memory}"
                     if memory

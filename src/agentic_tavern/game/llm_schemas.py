@@ -28,6 +28,7 @@ from .enums import (
     Materiality,
     MilestoneStatus,
     OOCRequest,
+    PendingKind,
     Pressure,
     ProseLength,
     ThreadStatus,
@@ -108,6 +109,20 @@ class Promotion(CharacterExtraction):
     )
 
 
+class PendingAct(BaseModel):
+    """TASK-004: an act the player put but has not done; nobody carries it out for them."""
+
+    act: str = _f(
+        "The act, in a few words, as the player put it ('open the case', 'climb to the fourth floor')"
+    )
+    kind: PendingKind = _f(
+        "announced = they say they will do it; conditional = they will if something happens; proposed = they "
+        "propose it to others ('shall we', 'let's'); asked = they ask leave for it ('may I'); offered = they offer it",
+        PendingKind.ANNOUNCED,
+    )
+    condition: str = _f("With conditional: what it waits on ('if he lies'); else empty", "")
+
+
 class PlayerAction(BaseModel):
     summary: str = _f("One-sentence neutral summary of what the player does/says")
     speech: str = _f(
@@ -132,6 +147,13 @@ class PlayerAction(BaseModel):
     )
     proposed_events: list[ProposedEvent] = _f(
         "World changes the player attempts, each judged for feasibility", []
+    )
+    pending_acts: list[PendingAct] = _f(
+        "Acts the player only announces, makes conditional, proposes, asks leave for or offers, and does not do in "
+        "this input ('I'll check the safe', 'if he lies, I leave', 'shall we go up?', 'may I hold it?'), with the "
+        "OPEN ACTS still pending (drop one the player now does, drops or that no longer applies). Not what they do "
+        "now: that is physical_actions. Empty if none.",
+        [],
     )
     bluffs: list[str] = _f(
         "Claims the player makes in their spoken words about their own character (what they carry, who they are, "

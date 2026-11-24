@@ -2077,6 +2077,11 @@ export interface components {
        */
       ooc_scene_notes: string[];
       /**
+       * Pending Acts
+       * @default []
+       */
+      pending_acts: components["schemas"]["PendingRecord"][];
+      /**
        * Pending Ooc
        * @default
        */
@@ -2290,6 +2295,11 @@ export interface components {
        * @default none
        */
       ooc_request: components["schemas"]["OOCRequest"];
+      /**
+       * Pending Acts
+       * @description Acts the player only announces, makes conditional, proposes, asks leave for or offers, and does not do in this input ('I'll check the safe', 'if he lies, I leave', 'shall we go up?', 'may I hold it?'), with the OPEN ACTS still pending (drop one the player now does, drops or that no longer applies). Not what they do now: that is physical_actions. Empty if none.
+       */
+      pending_acts: components["schemas"]["PendingAct"][];
       /**
        * Physical Actions
        * @description Actions the player attempts, as stated
@@ -2852,6 +2862,63 @@ export interface components {
        * @default
        */
       provisional: string;
+    };
+    /**
+     * PendingAct
+     * @description TASK-004: an act the player put but has not done; nobody carries it out for them.
+     */
+    PendingAct: {
+      /**
+       * Act
+       * @description The act, in a few words, as the player put it ('open the case', 'climb to the fourth floor')
+       * @default
+       */
+      act: string;
+      /**
+       * Condition
+       * @description With conditional: what it waits on ('if he lies'); else empty
+       * @default
+       */
+      condition: string;
+      /**
+       * @description announced = they say they will do it; conditional = they will if something happens; proposed = they propose it to others ('shall we', 'let's'); asked = they ask leave for it ('may I'); offered = they offer it
+       * @default announced
+       */
+      kind: components["schemas"]["PendingKind"];
+    };
+    /**
+     * PendingKind
+     * @description How the player put an act they have not done (``llm_schemas.PendingAct``, TASK-004).
+     * @enum {string}
+     */
+    PendingKind: "announced" | "conditional" | "proposed" | "asked" | "offered";
+    /**
+     * PendingRecord
+     * @description TASK-004: an open act of the player's, kept from the turn it was put (``GameWorld.pending_acts``).
+     */
+    PendingRecord: {
+      /**
+       * Act
+       * @description The act, in a few words, as the player put it ('open the case', 'climb to the fourth floor')
+       * @default
+       */
+      act: string;
+      /**
+       * Condition
+       * @description With conditional: what it waits on ('if he lies'); else empty
+       * @default
+       */
+      condition: string;
+      /**
+       * @description announced = they say they will do it; conditional = they will if something happens; proposed = they propose it to others ('shall we', 'let's'); asked = they ask leave for it ('may I'); offered = they offer it
+       * @default announced
+       */
+      kind: components["schemas"]["PendingKind"];
+      /**
+       * Turn
+       * @default 0
+       */
+      turn: number;
     };
     /** PlayerDeleted */
     PlayerDeleted: {

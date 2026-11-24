@@ -9,6 +9,7 @@ from agentic_tavern.game.enums import ArcState, FinaleAnswer, StepKind
 from agentic_tavern.game.llm_schemas import Adjudication, FinaleRead
 from agentic_tavern.game.planner_checks import (
     adjudication_problems,
+    fix_belongings,
     fix_early_climax,
     fix_finale,
     fix_objects,
@@ -104,6 +105,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             + fix_witnesses(game, res)
             + fix_early_climax(game, res.milestone_updates)
             + fix_finale(game, res, turn.action, read)
+            + fix_belongings(game, res, turn.action)
         )
         st.summary = (
             (f"answer {read.answer} · " if read is not None else "")

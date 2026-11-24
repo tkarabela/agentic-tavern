@@ -228,9 +228,10 @@ def commit(
     elif moved and game.scene.notable_objects:
         game.scene.notable_objects = []
         scene_changes.append("objects cleared (new location)")
-    # what the player carries goes with them, but what they held a moment ago is put away when the scene moves on
-    # (before this turn's changes, which may have them take something out again)
-    if (moved or elapsed) and (note := settle_items(game)):
+    # what the player carries goes with them, but what they held a moment ago is put away when the time moves on
+    # (before this turn's changes, which may have them take something out again); on a move or a new scene only what
+    # they do not hold is (TASK-004.4, EXP-034.F3: readers counted the rule as putting the player's things away)
+    if (moved or elapsed) and (note := settle_items(game, keep_held=not elapsed)):
         scene_changes.append(note)
     # losses first, so "lose the old version + gain the new" replaces it
     for item in su.player_loses:
@@ -239,8 +240,10 @@ def commit(
             game.inventory.remove(found)
             scene_changes.append(f"− carried: {found.name}")  # noqa: RUF001 - deliberate minus sign in UI text
     scene_changes += [note for gained in su.player_gains if (note := carry(game, gained))]
-    if res.scene_closed and (note := settle_items(game)):  # a new scene starts with nothing in hand
-        scene_changes.append(note)
+    if res.scene_closed and (note := settle_items(game, keep_held=not elapsed)):
+        scene_changes.append(
+            note
+        )  # a new scene starts with nothing in hand but what the player holds
 
     thread_changes = []
     for u in res.thread_updates:
@@ -319,6 +322,7 @@ def commit(
         game.scene_start_turn = game.turn
         game.force_director = True
         game.ooc_scene_notes = []  # remarks about the moment that just ended
+        game.pending_acts = []  # TASK-004: what the player put in it lapses with it
         if ooc in (OOCRequest.END_SCENE, OOCRequest.SKIP_TIME):
             game.pending_ooc = CLOSING_REQUESTS[ooc]
 

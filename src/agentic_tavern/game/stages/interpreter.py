@@ -10,7 +10,7 @@ from agentic_tavern.game.ids import register_all, resolve
 from agentic_tavern.game.knowledge import perceived_by
 from agentic_tavern.game.llm_schemas import PlayerAction
 from agentic_tavern.game.transcript import step, touch
-from agentic_tavern.game.world import releases_hold
+from agentic_tavern.game.world import releases_hold, set_pending
 from agentic_tavern.models import PLAYER_ID
 
 if TYPE_CHECKING:
@@ -60,6 +60,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             action.ooc_note = (
                 " ".join(m.group(0) for m in W.OOC_PATTERN.finditer(turn.text)) or turn.text
             )
+        set_pending(game, action)  # TASK-004: the player's open acts
         released = releases_hold(game, action)
         if released:
             game.ooc_hold, game.ooc_hold_turn = "", 0
@@ -83,6 +84,8 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             st.summary += " · the moment is held"
         elif released:
             st.summary += " · the held moment is released"
+        if game.pending_acts:
+            st.summary += f" · open acts: {len(game.pending_acts)}"
         if introduced:
             st.summary += f" · introduced: {', '.join(P.name_of(game, c) for c in introduced)}"
         st.data = action.model_dump()
