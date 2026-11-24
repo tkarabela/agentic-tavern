@@ -13,6 +13,7 @@ from agentic_tavern.game.planner_checks import (
     fix_early_climax,
     fix_finale,
     fix_objects,
+    fix_read,
     fix_silent_lines,
     fix_witnesses,
 )
@@ -62,8 +63,6 @@ async def read_answer(
         )
     except Exception:  # noqa: BLE001 - the call is in the step's trace; the adjudicator labels it as before
         return None
-    if read.answer != FinaleAnswer.NONE:
-        game.finale_reads[game.turn] = read
     return read
 
 
@@ -91,6 +90,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     )
     async with step(game, StepKind.ADJUDICATOR) as st:
         read = await read_answer(game, ctx, turn, st.calls)
+        read_fixed = fix_read(read) if read is not None else []
+        if read is not None and read.answer != FinaleAnswer.NONE:
+            game.finale_reads[game.turn] = read
         system = P.system(game, P.ADJUDICATOR_SYSTEM)
         res = await ctx.planner.structured(
             stage="adjudicator",
@@ -114,7 +116,8 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             session=game.game_id,
         )
         fixed = (
-            fix_silent_lines(game, turn.proposals, res)
+            read_fixed
+            + fix_silent_lines(game, turn.proposals, res)
             + fix_objects(res)
             + fix_witnesses(game, res)
             + fix_early_climax(game, res.milestone_updates)

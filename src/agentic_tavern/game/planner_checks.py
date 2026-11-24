@@ -1248,6 +1248,33 @@ def _cut_after_act(d: DirectorTurn) -> list[str]:
     return [f"cut what follows the act from staged answers: {'; '.join(cut)}"] if cut else []
 
 
+# TASK-013 (EXP-063): the player's words, as the read quotes them, only agree to hear, talk or come in
+_HEARING_OUT = re.compile(
+    r"^(?:(?:yes|well|all right|alright|fine|very well|ok(?:ay)?)[,.!]?\s+)?"
+    r"(?:i(?:'d| would| will|'ll)?\s+(?:be\s+(?:glad|happy|willing)\s+to\s+|like\s+to\s+)?|let(?:'s| me| us)\s+)"
+    r"(?:hear|listen|talk|discuss|sit|come\s+in|go\s+in|step\s+in|meet)\b",
+    re.IGNORECASE,
+)
+_REFUSING = re.compile(r"\bbut\b|\bno\b|\bnot\b|n't\b|\brefuse", re.IGNORECASE)
+
+
+def fix_read(read: FinaleRead) -> list[str]:
+    """A read of "decided" whose quoted words only agree to hear someone out, talk or come in is no answer: a step
+    towards the decision is none (EXP-063, Katya ch. 2 t40 on Gemma: "I'd be glad to hear what you'd like to say"
+    read as "Agree to stay with the colonel", a false answer that settled the climax, in 3 of 6 samples; EXP-032.R1:
+    "I'll come in and listen"). Words that also refuse are left to the read. On the 88 reads recorded in EXP-028,
+    EXP-031 and EXP-032 it changes none."""
+    words = read.words.strip().strip("\"'“”" + chr(0x2018) + chr(0x2019)).strip()
+    if (
+        read.answer != FinaleAnswer.DECIDED
+        or not _HEARING_OUT.search(words)
+        or _REFUSING.search(words)
+    ):
+        return []
+    read.answer, read.matches = FinaleAnswer.NONE, ""
+    return [f"the read's decision is a step (“{words[:80]}”): read as none"]
+
+
 def outcome_problems(game: GameState, res: ChapterOutcome) -> list[str]:
     """The outcome of a chapter whose question was settled does not say it was left open (EXP-032: Gemma wrote "The
     question was left open." though its prompt marked the settled turn and gave the player's refusal)."""

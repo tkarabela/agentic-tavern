@@ -250,3 +250,41 @@ def test_what_follows_the_act_is_cut_from_a_staged_answer(game):
         "Take the cold from Bessie's fingers and settle it on Adelaide instead.",
     ]
     assert fixed and "let him write it in the file" in fixed[-1]
+
+
+# --- a read whose words only agree to hear someone out is no answer -------------------------------------------------
+
+
+def test_a_decision_that_only_agrees_to_listen_is_read_as_none():
+    """Katya ch. 2 t40 on Gemma (EXP-063): "I'd be glad to hear what you'd like to say" read as a decision."""
+    for words in [
+        "I'd be glad to hear what you'd like to say",
+        "I'll come in and listen",
+        "Let's talk.",
+    ]:
+        read = FinaleRead(answer="decided", matches="Agree to stay with the colonel", words=words)
+        assert PC.fix_read(read) and read.answer == "none" and not read.matches
+    for read in [
+        FinaleRead(answer="decided", words="I'll hear you out, but I'm getting on that boat"),
+        FinaleRead(answer="refused", words="I'll listen, and then no."),
+        FinaleRead(answer="decided", words="I board the boat."),
+    ]:
+        before = read.answer
+        assert not PC.fix_read(read) and read.answer == before
+
+
+def test_the_adjudicator_stage_files_no_answer_for_a_step(game):
+    _staged(game)
+    turn = _turn(game, "I'd be glad to hear what you'd like to say.")
+    planner = FakeLLM(
+        {
+            "answer": [
+                FinaleRead(answer="decided", words="I'd be glad to hear what you'd like to say")
+            ],
+            "adjudicator": [Adjudication(beat_sheet=sheet())],
+        }
+    )
+    asyncio.run(adjudicator.run(game, models(planner), turn))
+    assert game.turn not in game.finale_reads
+    step = next(e.step for e in reversed(game.transcript) if e.kind == "step")
+    assert "read as none" in step.summary
