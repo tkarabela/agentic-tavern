@@ -49,7 +49,8 @@ def test_director_reason_triggers(game):
     assert director_reason(game, PlayerAction(summary="x")) == "previous beat landed"
     game.beat_status = "in_progress"
     game.turn = 4
-    assert director_reason(game, PlayerAction(summary="x")).startswith("story idling")
+    # TASK-033: nothing consequential for 3 turns no longer calls the director (the idling trigger is gone)
+    assert director_reason(game, PlayerAction(summary="x")) == ""
     game.last_advance_turn = 4
     assert (
         director_reason(game, PlayerAction(summary="x", leaves_scene=True))
@@ -73,13 +74,14 @@ def test_director_records_beat_history_and_surprises(game):
     assert "Recent beats, kind/pressure (oldest first): surprise/medium" in P.pacing(game)
 
 
-def test_pacing_flags_long_scenes_and_stalls(game):
+def test_pacing_flags_long_scenes_but_not_stalls(game):
     game.turn, game.last_advance_turn = P.SCENE_SOFT_TURNS, 0
     text = P.pacing(game)
-    assert "SCENE HAS RUN LONG" in text and "IDLING" in text
+    assert "SCENE HAS RUN LONG" in text and "IDLING" not in text  # TASK-033: the alarm is gone
+    assert f"Turns since anything consequential happened: {P.SCENE_SOFT_TURNS}" in text
 
 
-def test_idle_and_drift_clocks(game):
+def test_drift_clock(game):
     game.force_director = False
     game.turn, game.last_director_turn = 7, 6
     game.last_advance_turn = 7  # the story moves (the player's own business) ...

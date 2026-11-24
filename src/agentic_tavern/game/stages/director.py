@@ -46,10 +46,8 @@ if TYPE_CHECKING:
 
 DIRECTOR_PERIOD = 6
 MIN_BEAT_TURNS = 2  # a landed beat brings in the director only after it has had this many turns
-STALL_DIRECTOR_GAP = 2  # min turns since the director last ran before a stall re-triggers it
 FINALE_DIRECTOR_PERIOD = 2  # in a finale with its climax open the director runs at least this often
 DRIFT_DIRECTOR_GAP = 3  # same, for arc drift
-STALL_TURNS = P.STALL_TURNS
 ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 
 
@@ -83,12 +81,6 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         return "the finale's climax is still open — what changes now?"
     if game.turn - game.last_director_turn >= DIRECTOR_PERIOD:
         return "periodic check"
-    if (
-        not hold
-        and game.turn - game.last_advance_turn >= STALL_TURNS
-        and game.turn - game.last_director_turn >= STALL_DIRECTOR_GAP
-    ):
-        return f"story idling ({game.turn - game.last_advance_turn} turns without a consequential change)"
     if (
         game.arc_state == ArcState.ACTIVE
         and not hold

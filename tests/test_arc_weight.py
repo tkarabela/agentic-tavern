@@ -183,7 +183,7 @@ def test_a_held_finale_is_neither_staged_nor_pressed(game):
     _weighted(game, MAIN, MAIN, MAIN)
     game.arc_state, game.finale_staged = "finale", False
     game.force_director = False
-    game.turn = game.last_director_turn = game.last_advance_turn = 3  # no periodic or idling call
+    game.turn = game.last_director_turn = game.last_advance_turn = 3  # no periodic call
     action = PlayerAction(summary="x", ooc_request="steer", ooc_note="slow down", ooc_hold=True)
     _hold(game, "slow down")
     assert director_reason(game, action) == "player's out-of-character request"
@@ -225,9 +225,7 @@ def test_a_held_moment_silences_the_arc_s_alarms(game):
     assert director_reason(game, PlayerAction(summary="x"), 20) != ""
     _hold(game)
     quiet = P.pacing(game, 20)
-    assert not any(
-        w in quiet for w in ("BEHIND ITS BUDGET", "HAS BEEN IN VIEW", "RUN LONG", "IDLING")
-    )
+    assert not any(w in quiet for w in ("BEHIND ITS BUDGET", "HAS BEEN IN VIEW", "RUN LONG"))
     assert director_reason(game, PlayerAction(summary="x"), 20) == ""
 
 

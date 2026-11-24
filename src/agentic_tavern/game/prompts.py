@@ -426,7 +426,6 @@ def thread_list(game: GameState) -> list[dict]:
     ]
 
 
-STALL_TURNS = 3  # turns in which nothing consequential happened
 ARC_DRIFT_TURNS = 6  # turns the story has moved without touching the arc
 
 
@@ -480,9 +479,7 @@ def chapter_pacing(game: GameState, chapter_turns: int, *, slow: bool = False) -
 def pacing(game: GameState, chapter_turns: int = 0, *, slow: bool = False) -> str:
     stalled = game.turn - game.last_advance_turn
     drift = game.turn - game.last_arc_turn
-    hold = held(
-        game
-    )  # a held moment: no finale pressure, no cut for length, no idling alarm (TASK-020)
+    hold = held(game)  # a held moment: no finale pressure, no cut for length (TASK-020)
     finale = game.arc_state == ArcState.FINALE and not hold
     lines = [
         f"Turns in this scene: {game.scene_turns}"
@@ -516,12 +513,7 @@ def pacing(game: GameState, chapter_turns: int = 0, *, slow: bool = False) -> st
         lines.append(
             "THE SCENE HAS RUN LONG: look for a natural exit (a cut, a departure, an interruption, a time skip)."
         )
-    if stalled >= STALL_TURNS and not hold:
-        lines.append(
-            "THE STORY IS IDLING: something should change — news, an arrival, a shift in someone's mood or plan. "
-            "It need not be a confrontation or a dilemma."
-        )
-    elif drift >= ARC_DRIFT_TURNS and not finale:
+    if drift >= ARC_DRIFT_TURNS and not finale:
         lines.append(
             "THE PLAYER IS FOLLOWING THEIR OWN PATH: build on it. Adapt the arc to it (new threads or a "
             "revision) rather than pulling them back."
