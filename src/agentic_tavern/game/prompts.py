@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 
     from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, FinaleRead, PlayerAction
     from .state import AskItem, Entry, EventRecord, GameState, PendingRecord
+    from .world import Question
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
 TRANSCRIPT_VERBATIM = 3
@@ -753,7 +754,10 @@ question has been put: this beat raises its price (finale_move consequence, oppo
 stakes beats in a row; no surprise, no discovery, nothing new to examine. What do the people with a stake do now \
 that it has not been settled? What that they threatened now happens? If the player has already given their answer \
 in plain words or by what they did — in whatever form, an option of their own or a plain refusal included — the \
-beat is that answer taking effect: it may cost them, it is never void, and the question is not put again."""
+beat is that answer taking effect: it may cost them, it is never void, and the question is not put again. If the \
+beat you choose changes the decision itself (someone now asks the player for something else, or one of the answers is \
+gone or replaced), the question on record must change with it: restate it in this beat (finale_climax, \
+finale_answers) and have someone present put it (finale_move question, finale_asker_id)."""
 
 FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION ELSEWHERE (a new scene or a new place). If the \
 climax's condition is tied to what they left behind (a place, a thing, a person no longer here, a moment that has \
@@ -808,6 +812,30 @@ def finale_answers_so_far(game: GameState, before: int | None = None) -> str:
     )
 
 
+FINALE_PLAYER_WORDS_NOTE = """WHAT THE PLAYER HAS SAID IN THIS SCENE (their own inputs, the latest last): the \
+question and its answers presume no aim, intent or part of the player character's beyond what these and the story \
+show, and never one they have denied:"""
+PLAYER_WORDS_TURNS = 6  # the player's latest inputs in the scene shown beside the finale's question
+PLAYER_WORDS_CHARS = 240
+
+
+def players_words(game: GameState) -> str:
+    """TASK-013.5: the player's own inputs in this scene, one line each, beside the finale's question (EXP-031: both
+    Leo chapters staged a question resting on a part or an intent Evelyn had never claimed, one she had disclaimed)."""
+    said = [
+        e
+        for e in game.transcript
+        if e.kind == EntryKind.PLAYER and e.turn > game.scene_start_turn and e.text.strip()
+    ][-PLAYER_WORDS_TURNS:]
+    lines = []
+    for e in said:
+        text = " ".join(e.text.split())
+        if len(text) > PLAYER_WORDS_CHARS:
+            text = text[:PLAYER_WORDS_CHARS].rstrip() + "…"
+        lines.append(f"- turn {e.turn}: “{text}”")
+    return "\n".join(lines)
+
+
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     """The director's note in the finale: how to stage it, and after that, where the open climax stands. None while
     a held moment stands: the finale waits for the player to move on (TASK-020)."""
@@ -819,6 +847,8 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
     if settled := reached_milestones(game):
         note += f"\n{FINALE_SETTLED_NOTE}\n{settled}"
+    if said := players_words(game):
+        note += f"\n{FINALE_PLAYER_WORDS_NOTE}\n{said}"
     if not game.finale_staged:
         return f"\n\n{note}"
     note += "\n" + FINALE_OPEN_NOTE.format(condition=_condition(game))
@@ -1826,14 +1856,15 @@ ANSWER_READ_PROSE_CHARS = 1500  # the end of the last passage the player read
 ANSWER_READ_INPUT_CHARS = 1500
 
 
-def answer_read_user(game: GameState, action: PlayerAction, text: str) -> str:
-    """The open question, its answers, the passage the player answered, and their input this turn."""
+def answer_read_user(
+    game: GameState, action: PlayerAction, text: str, asked: Question | None = None
+) -> str:
+    """The open question, its answers, the passage the player answered, and their input this turn. ``asked``: the
+    question as the player heard it (TASK-013.2), which a beat restaging it this turn has replaced; else as it is."""
     top = climax(game)
-    question = top.completion_condition if top else ""
-    answers = (
-        "\n".join(f"- {a}" for a in game.climax_answers)
-        or "(not listed: any answer that settles it)"
-    )
+    question = asked.condition if asked is not None else top.completion_condition if top else ""
+    put = asked.answers if asked is not None else game.climax_answers
+    answers = "\n".join(f"- {a}" for a in put) or "(not listed: any answer that settles it)"
     last = next(
         (e.text for e in reversed(game.transcript) if e.kind in PROSE_KINDS and e.turn < game.turn),
         "",

@@ -1,6 +1,7 @@
 """Changes to the story world that several stages make: threads, the arc's milestones, NPC moods, carried items."""
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agentic_tavern.models import MilestoneWeight
@@ -203,6 +204,83 @@ def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
         # (devel/docs/experiments/0.4.x-chapter-pacing-live.md, fourth run, Thistle ch. 2)
         or bool(game.climax_location and game.scene.location != game.climax_location)
     )
+
+
+@dataclass(frozen=True)
+class Question:
+    """The finale's question as the player last heard it: the climax's condition and the answers it was put with."""
+
+    condition: str
+    answers: tuple[str, ...] = ()
+
+
+def reads_answer(game: GameState) -> bool:
+    """The finale's question is open and was put to the player before this turn: their input may answer it. A turn
+    on which the player moves on is read too (the sixth finale run: The Orison ch. 2 refused and walked out in one
+    input, and the re-frame for the move skipped the read)."""
+    return (
+        game.arc_state == ArcState.FINALE
+        and game.finale_staged
+        and climax(game) is not None
+        and not climax_resolved(game)
+        and game.climax_put_turn != game.turn
+    )
+
+
+def question_put(game: GameState) -> Question | None:
+    """The question the player's input this turn may answer (``reads_answer``), as it stands before the director
+    changes it this turn; None when there is none. TASK-013.2: a beat that changes the decision restages it this
+    turn, but the player answered the question they had heard."""
+    top = climax(game)
+    if top is None or not reads_answer(game):
+        return None
+    return Question(top.completion_condition, tuple(game.climax_answers))
+
+
+QUESTION_CHANGED = 1 / 3  # a restated question with this share of its words new is a new decision
+MIN_CHANGED_ANSWERS = 2  # a new decision in the same scene comes with this many answers
+
+
+def question_changed(game: GameState, condition: str, answers: Iterable[str] = ()) -> bool:
+    """A restated question is another decision than the one put: at least ``QUESTION_CHANGED`` of its content words
+    (condition and answers) are not in the question as it stands. A copy, or the same question reworded a little, is
+    not (EXP-032.R6, Katya ch. 2 on Gemma: the move at turn 47 copied the old question word for word)."""
+    top = climax(game)
+    if top is None or not condition.strip():
+        return False
+    new = _content_words(" ".join([condition, *answers]))
+    old = _content_words(" ".join([top.completion_condition, *game.climax_answers]))
+    return bool(new) and len(new - old) / len(new) >= QUESTION_CHANGED
+
+
+def may_change_question(
+    game: GameState, condition: str, answers: Iterable[str] = (), action: PlayerAction | None = None
+) -> bool:
+    """The director may restage the climax with ``condition``: where ``may_restage`` allows it, and, once the question
+    has been put, in the same scene when the restated question is a new decision (TASK-013.2: Katya ch. 2's stakes
+    beat had the Colonel demand the secrets instead, and the stored question stayed the boat for 12 turns)."""
+    if not condition.strip():
+        return False
+    if may_restage(game, action):
+        return True
+    answers = [a for a in answers if a.strip()]
+    return (
+        game.arc_state == ArcState.FINALE
+        and game.finale_staged
+        and climax(game) is not None
+        and not climax_resolved(game)
+        and len(answers)
+        >= MIN_CHANGED_ANSWERS  # a bare condition is goalposts moved, not a question put
+        and question_changed(game, condition, answers)
+    )
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        w
+        for w in re.findall(r"[a-z0-9']+", text.lower())
+        if len(w) >= 3 and w not in _ITEM_FILLER  # noqa: PLR2004 - words of three letters or more
+    }
 
 
 def reset_finale(game: GameState) -> None:

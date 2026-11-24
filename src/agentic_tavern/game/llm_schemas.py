@@ -272,7 +272,8 @@ class DirectorTurn(BaseModel):
         [],
     )
     finale_climax: str = _f(
-        "Only in the finale, when staging it or when the finale note says the question may be re-framed, and only "
+        "Only in the finale: when the chosen beat changes the decision itself (the question is restated with it), "
+        "or when staging it or when the finale note says the question may be re-framed, and then only "
         "if the climax as it stands is not the chapter's central question as a decision the player can make where "
         "and when they are now (it was planned for another time or place, as a discovery, as something the player "
         "character cannot do, or as a smaller step toward the question): its completion condition restated as "

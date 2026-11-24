@@ -20,6 +20,7 @@ from agentic_tavern.game.stages import Turn, adjudicator
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import apply_director
 from agentic_tavern.game.transcript import add
+from agentic_tavern.game.world import reads_answer
 from tests.fakes import FakeLLM, models, sheet
 from tests.test_director import _four_milestones, _in_finale
 
@@ -44,15 +45,15 @@ def _put(game):
 
 def test_the_answer_is_read_only_while_the_question_is_open_and_put(game):
     _in_finale(game)
-    assert not adjudicator.reads_answer(game)  # staged this turn: the player has not heard it yet
+    assert not reads_answer(game)  # staged this turn: the player has not heard it yet
     commit(game, {}, Adjudication())
     game.turn += 1
-    assert adjudicator.reads_answer(game)
+    assert reads_answer(game)
     # the player answers and walks out in one input: the director re-frames for the move, the answer is still read
     # (sixth finale run, The Orison ch. 2)
     leaving = PlayerAction(summary="refuses and leaves", leaves_scene=True)
     apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="the climb")]), leaving)
-    assert adjudicator.reads_answer(game)
+    assert reads_answer(game)
     restaged = DirectorTurn(
         candidates=[BeatCandidate(description="on the landing")],
         finale_climax="Does Ines sell the ledger or burn it, here on the landing?",
@@ -60,10 +61,10 @@ def test_the_answer_is_read_only_while_the_question_is_open_and_put(game):
     )
     game.turn += 1
     apply_director(game, restaged, leaving)  # a new question put this turn: nothing to read yet
-    assert game.climax_put_turn == game.turn and not adjudicator.reads_answer(game)
+    assert game.climax_put_turn == game.turn and not reads_answer(game)
     game.turn += 1
     game.milestone_status["m4"] = "reached"
-    assert not adjudicator.reads_answer(game)
+    assert not reads_answer(game)
 
 
 def test_the_reader_is_told_that_not_knowing_and_stepping_in_are_not_answers():

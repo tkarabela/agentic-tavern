@@ -33,6 +33,7 @@ from .world import (
     climax_resolved,
     find_item,
     held,
+    may_change_question,
     may_restage,
     open_acts,
     player_moves_on,
@@ -76,6 +77,17 @@ _STEP_ANSWER = re.compile(
     r"|(?:tr(?:y|ies)\s+to\s+)?(?:negotiates?|bargains?|haggles?)\b|(?:makes?|offers?)\s+a\s+counter"
     r"|asks?\s+for\s+(?:more\s+)?(?:time|terms)\b"
     r"|(?:guides?|leads?|shows?)\s+(?:them|her|him|the\s+way)\s+(?:to|towards?|into|where)\b)",
+    re.IGNORECASE,
+)
+# TASK-013.4: what a staged answer says comes after the player's act (EXP-031.F1: The Orison's reproducer, "refuse
+# her: tell her the crew is going down to the core"; Leo ch. 1, "…, and let him write it in the file")
+_AFTER_ACT = re.compile(
+    r",\s*and\s+that\b"
+    r"|,?\s+and\s+let(?:s|ting)?\s+(?!(?:it|them|things)\s+(?:be|go|lie|stand|ride)\b)(?:\S+\s+){1,3}?\w+"
+    r"|,?\s+(?:so\s+that|after\s+which|which\s+(?:means|leaves|lets|sends|ends))\b"
+    r"|\s*[:;,]\s*(?:and\s+)?tells?\s+(?:\S+\s+){1,2}?(?:that\s+)?the\s+\w+\s+"
+    r"(?:(?:is|are)\s+\w+ing|will|would|gets?|goes?)\b"
+    r"|\s*[,;]\s*and\s+the\s+\w+\s+(?:(?:is|are)\s+\w+ing|will|would|gets?|goes?)\b",
     re.IGNORECASE,
 )
 # an answer that hands the decision to someone else (EXP-028: "let the colonel settle it", the Orison's purge that is
@@ -796,7 +808,7 @@ def _restaging_problems(game: GameState, d: DirectorTurn, action: PlayerAction |
     was already giving never fired in the fifth run and was dropped: the director is shown the answers read so far
     (``prompts.finale_note``) instead."""
     condition = d.finale_climax.strip()
-    if not condition or not may_restage(game, action):
+    if not may_change_question(game, condition, d.finale_answers, action):
         return []
     problems = []
     answers = [a.strip() for a in d.finale_answers if a.strip()]
@@ -995,7 +1007,15 @@ def director_problems(
         and not game.pending_ooc  # a scene the player asked for opens gently
         and not held(game)  # nor is the finale pressed while a standing wish holds it (TASK-020)
     ):
-        if (
+        if not game.finale_staged and chosen.finale_move != FinaleMove.QUESTION:
+            # TASK-013.1: only a beat that puts the question stages the finale
+            problems.append(
+                "the chapter has come to its finale and its question has not been put yet: the chosen beat puts it "
+                "to the player now (finale_move question), said by someone present (finale_asker_id) with every "
+                "answer named; restage the climax (finale_climax, finale_answers) if it is not yet a decision the "
+                "player can make here"
+            )
+        elif (
             game.finale_staged
             and chosen.kind == BeatKind.SURPRISE
             and chosen.finale_move != FinaleMove.QUESTION
@@ -1024,11 +1044,16 @@ def director_problems(
                 "threatened happens or a deadline runs out (consequence), or someone with a stake acts without "
                 "waiting for the player (opposition)"
             )
-        elif chosen.finale_move == FinaleMove.QUESTION and not may_restage(game, action):
+        elif (
+            chosen.finale_move == FinaleMove.QUESTION
+            and not may_restage(game, action)
+            and not may_change_question(game, d.finale_climax, d.finale_answers, action)
+        ):  # TASK-013.2: a new decision may be put in the same scene, the same one not again
             problems.append(
                 "the chosen beat puts the chapter's question to the player (finale_move question), but it has "
                 "already been put in this scene: choose a beat that changes something instead (consequence, "
-                "opposition or stakes)"
+                "opposition or stakes). If the beat changes the decision itself, restate it (finale_climax, "
+                "finale_answers)"
             )
     problems += _asker_problems(game, d, chosen)
     problems += _player_time_problems(game, d, chosen, action)
@@ -1180,6 +1205,26 @@ def _drop_step_answers(d: DirectorTurn) -> list[str]:
     return [f"dropped staged answers that are steps: {'; '.join(steps)}"]
 
 
+def _cut_after_act(d: DirectorTurn) -> list[str]:
+    """TASK-013.4: a staged answer names the player's act and nothing after it; what others do in reply is the beats'
+    job. A clause after the act (", and let him write it in the file", ": tell her the crew is going down to the
+    core", ", and that …") is cut, with no call: on the 59 staged answers on record it would have sent half the
+    stagings back for a retry, and the act before it stands on its own. An answer that would be left empty is
+    kept."""
+    cut = []
+    answers = []
+    for a in d.finale_answers:
+        m = _AFTER_ACT.search(a)
+        act = a[: m.start()].rstrip(" ,;:-") if m else a
+        if m and _words(act):
+            cut.append(a[m.start() :].strip(" ,;:"))
+            answers.append(act)
+        else:
+            answers.append(a)
+    d.finale_answers = answers
+    return [f"cut what follows the act from staged answers: {'; '.join(cut)}"] if cut else []
+
+
 def outcome_problems(game: GameState, res: ChapterOutcome) -> list[str]:
     """The outcome of a chapter whose question was settled does not say it was left open (EXP-032: Gemma wrote "The
     question was left open." though its prompt marked the settled turn and gave the player's refusal)."""
@@ -1200,7 +1245,7 @@ def outcome_problems(game: GameState, res: ChapterOutcome) -> list[str]:
 def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
     """Drop directions and urgency for characters who are neither present nor entering, and milestone ids that are
     not open milestones."""
-    fixed = fix_early_climax(game, d.milestone_updates) + _drop_step_answers(d)
+    fixed = fix_early_climax(game, d.milestone_updates) + _drop_step_answers(d) + _cut_after_act(d)
     open_ids = _open_milestones(game)
     bad = [
         c.milestone_id for c in d.candidates if c.milestone_id and c.milestone_id not in open_ids

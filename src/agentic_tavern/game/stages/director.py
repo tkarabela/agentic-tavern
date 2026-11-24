@@ -23,6 +23,7 @@ from agentic_tavern.game.steps import DirectorStep
 from agentic_tavern.game.transcript import step
 from agentic_tavern.game.world import (
     CLOSING_REQUESTS,
+    DONE_MILESTONES,
     add_threads,
     apply_milestone_updates,
     behind_budget,
@@ -31,7 +32,9 @@ from agentic_tavern.game.world import (
     climax,
     climax_resolved,
     held,
+    may_change_question,
     may_restage,
+    question_put,
     reset_finale,
     stale_milestones,
 )
@@ -39,7 +42,7 @@ from agentic_tavern.models import PLAYER_ID
 
 if TYPE_CHECKING:
     from agentic_tavern.game.context import TurnContext
-    from agentic_tavern.game.llm_schemas import PlayerAction
+    from agentic_tavern.game.llm_schemas import BeatCandidate, PlayerAction
     from agentic_tavern.game.state import GameState
 
     from . import Turn
@@ -107,9 +110,27 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
 
 
 def restages_climax(game: GameState, d: DirectorTurn, action: PlayerAction | None = None) -> bool:
-    """The director restages the climax: when it stages the finale, and again when the player has carried the
-    question into a new scene (``may_restage``), only while the climax is open."""
-    return bool(d.finale_climax.strip()) and may_restage(game, action)
+    """The director restages the climax: when it stages the finale, again when the player has carried the question
+    into a new scene (``may_restage``), and in the same scene when its beat changes the decision (TASK-013.2), only
+    while the climax is open."""
+    return may_change_question(game, d.finale_climax, d.finale_answers, action)
+
+
+def chosen_beat(d: DirectorTurn) -> BeatCandidate | None:
+    return (
+        d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))] if d.candidates else None
+    )
+
+
+def puts_question(game: GameState, d: DirectorTurn, action: PlayerAction | None = None) -> bool:
+    """TASK-013.1: the director's beat puts the chapter's question to the player: a question beat, or a restage. Only
+    such a beat stages the finale; another first beat leaves it unstaged, so the answer is not read and the next
+    director call is asked to stage it (EXP-032.R6, Thistle ch. 2 on Gemma: an opposition beat that put nothing
+    counted as the question put, and the director's real question four turns later was refused as put already)."""
+    chosen = chosen_beat(d)
+    return (chosen is not None and chosen.finale_move == FinaleMove.QUESTION) or restages_climax(
+        game, d, action
+    )
 
 
 def _voice_question(game: GameState, d: DirectorTurn) -> str:
@@ -169,11 +190,13 @@ def apply_director(
     # (TASK-020; EXP-040 rung 2, Katya: a breather during the hold marked the finale staged, so it was never put)
     if game.arc_state == ArcState.FINALE and not held(game):
         offered = may_restage(game, action)
-        if not game.finale_staged or restages_climax(game, d, action):
+        restaged = restages_climax(game, d, action)
+        puts = puts_question(game, d, action)
+        if (puts and not game.finale_staged) or restaged:
             game.climax_put_turn = (
                 game.turn
             )  # the question reaches the player in this beat: no answer yet
-        if restages_climax(game, d, action):
+        if restaged:
             # a climax planned for another time or place comes to the player instead: its condition is restaged
             game.arc.milestones[-1].completion_condition = d.finale_climax.strip()
             game.climax_answers = [a.strip() for a in d.finale_answers if a.strip()]
@@ -182,7 +205,7 @@ def apply_director(
             offered
         ):  # staged or re-framed (or left as it stands) here: commit records where "here" ends up
             game.climax_location = ""
-        game.finale_staged = True
+        game.finale_staged = game.finale_staged or puts
     game.actor_directions = {}
     for ad in d.actor_directions:
         cid = resolve_one(game, ad.character_id, allow_player=False)
@@ -240,10 +263,30 @@ def apply_director(
     return urgent, exits, revision, threads
 
 
+def _hold_climax_mark(game: GameState, d: DirectorTurn, turn: Turn) -> list[str]:
+    """TASK-013.3: on a turn whose input may answer the question, the director's mark of the climax (reached or
+    abandoned) waits for the answer read: the adjudicator stage applies it after the read (EXP-031, The Orison ch. 1:
+    the director marked the climax reached on the answer turn, so the read never ran)."""
+    top = climax(game)
+    if top is None:
+        return []
+    held_marks = [
+        u for u in d.milestone_updates if u.milestone_id == top.id and u.status in DONE_MILESTONES
+    ]
+    if not held_marks:
+        return []
+    d.milestone_updates = [u for u in d.milestone_updates if u not in held_marks]
+    turn.held_marks = held_marks
+    return [f"the climax mark ({top.id} {held_marks[-1].status}) waits for the answer read"]
+
+
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     action = turn.action
     budget = ctx.game.chapter_turns
     reason = director_reason(game, action, budget)
+    turn.asked = question_put(
+        game
+    )  # what the player's input answers, before this beat changes it (TASK-013.2)
     async with step(game, StepKind.DIRECTOR) as st:
         if action.ooc_request in CLOSING_REQUESTS:
             st.status = StepStatus.SKIPPED
@@ -275,6 +318,8 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 session=game.game_id,
             )
             fixed = fix_director(game, direction)
+            if turn.asked is not None and ctx.game.finale_answer_read:
+                fixed += _hold_climax_mark(game, direction, turn)
             restaged = restages_climax(game, direction, action)
             turn.urgent, turn.exits, revision, threads = apply_director(game, direction, action)
             beat = game.current_beat
