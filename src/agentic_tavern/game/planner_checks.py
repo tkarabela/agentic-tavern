@@ -25,7 +25,7 @@ from .enums import (
 )
 from .ids import is_adhoc, resolve, resolve_one
 from .prompts import characters, clock_due, name_of
-from .prose_checks import MIN_NAME_PART, _name_parts, names_player
+from .prose_checks import MIN_NAME_PART, names_player
 from .world import (
     DONE_MILESTONES,
     behind_budget,
@@ -418,12 +418,6 @@ _GOES = re.compile(
     r"following)\s+(?:in|into|inside|out|outside|through|back to|over to|across to))\b",
     re.IGNORECASE,
 )
-# an NPC's line is its own, even when it names the player's act ("tells the party lamps go on")
-_NPC_SPEECH = re.compile(
-    r"\b(?:says?|said|tells?|told|asks?|asked|answers?|answered|orders?|ordered|calls?|states?|stated|replies|"
-    r"replied|warns?|promises?|offers?|apologi[sz]es)\b",
-    re.IGNORECASE,
-)
 # a text that names the act only to answer it, ask it or put it off does not carry it out
 _NOT_DONE = re.compile(
     r"\b(?:not|never|no|nor|refuses?|refused|declines?|declined|forbids?|won't|doesn't|didn't|can't|cannot|asks?|"
@@ -463,7 +457,8 @@ def does_act(act: str, text: str) -> bool:
 def _player_act_problems(
     game: GameState, res: Adjudication, action: PlayerAction | None
 ) -> list[str]:
-    """The player's open acts stay undone, nobody else does what the player does, and the player is not moved
+    """The player's open acts stay undone and the player is not moved (an NPC doing the player's act is left to the
+    prompt's rule: EXP-062 found no word-overlap test that tells it from an NPC's answer)
     (TASK-004.1, TASK-004.3; EXP-034.F1: on 21 % of turns the adjudicator acted for the player, mainly by moving them
     and by carrying out what they only announced or asked)."""
     if action is None:
@@ -483,7 +478,6 @@ def _player_act_problems(
                 "undone in this beat, by the player and by anyone else. Say how the others answer it (allow, refuse, "
                 "wait), and leave the act to the player's next input"
             )
-    problems += _npc_act_problems(game, res, action)
     new = res.scene_update.location.strip()
     if (
         new
@@ -498,51 +492,6 @@ def _player_act_problems(
             "they choose. Keep the location, unless the player's own act this turn takes them there; someone may "
             "ask them to come along, or go without them"
         )
-    return problems
-
-
-def _npc_act_problems(game: GameState, res: Adjudication, action: PlayerAction) -> list[str]:
-    """An NPC's event or moment that plays out what the player is doing this turn (EXP-034: Leo g31c t25, Hollis
-    checked the shoes she bent over to look at). Not one by an NPC the act names or is aimed at, whose answer it is (a
-    bow returned, a phone handed back and taken), nor an NPC's line (EXP-062: 7 false alarms on 24 clean turns before
-    these two exceptions)."""
-    chars = characters(game)
-    problems = []
-    for act in action.physical_actions:
-        named = {
-            cid
-            for cid, c in chars.items()
-            if any(
-                re.search(rf"(?<!\w){re.escape(part)}(?!\w)", act, re.IGNORECASE)
-                for part in _name_parts(c.name)
-            )
-        }
-
-        def others(actors: list[str], text: str, named: set[str] = named) -> bool:
-            return (
-                bool(actors)
-                and PLAYER_ID not in actors
-                and not set(actors) & named
-                and not _NPC_SPEECH.search(text)
-            )
-
-        npc = [
-            f"accepted_events[{i}]"
-            for i, ev in enumerate(res.accepted_events)
-            if others(resolve(game, ev.actor_ids), ev.description) and does_act(act, ev.description)
-        ]
-        npc += [
-            f"beat_sheet.moments[{i}]"
-            for i, m in enumerate(res.beat_sheet.moments)
-            if m.who.strip()
-            and others([resolve_one(game, m.who, allow_player=True) or m.who], m.does)
-            and does_act(act, m.does)
-        ]
-        if npc:
-            problems.append(
-                f'{" and ".join(npc)} give the player\'s own act "{act}" to someone else: the player does it, and '
-                "the outcome says how it goes; others may watch, help when asked, or object"
-            )
     return problems
 
 
