@@ -13,11 +13,12 @@ from agentic_tavern.game.planner_checks import (
     fix_early_climax,
     fix_finale,
     fix_objects,
+    fix_read,
     fix_silent_lines,
     fix_witnesses,
 )
 from agentic_tavern.game.transcript import step
-from agentic_tavern.game.world import climax, climax_resolved
+from agentic_tavern.game.world import climax, climax_resolved, question_put
 
 from .actors import recall
 
@@ -29,33 +30,31 @@ if TYPE_CHECKING:
     from . import Turn
 
 
-def reads_answer(game: GameState) -> bool:
-    """The finale's question is open and was put to the player before this turn: their input may answer it. A turn
-    on which the player moves on is read too (the sixth finale run: The Orison ch. 2 refused and walked out in one
-    input, and the re-frame for the move skipped the read)."""
-    return (
-        game.arc_state == ArcState.FINALE
-        and game.finale_staged
-        and climax(game) is not None
-        and not climax_resolved(game)
-        and game.climax_put_turn != game.turn
-    )
-
-
 async def read_answer(
     game: GameState, ctx: TurnContext, turn: Turn, calls: list[LLMCall]
 ) -> FinaleRead | None:
     """What the player did with the finale's open question this turn, read in a small call of its own (0.4.x finale
     play-through, fifth run: as one line of the adjudicator's prompt a plain refusal was labelled none in 5 of 11
-    games). None when there is no open question, or the call fails (the adjudicator's own label stands)."""
-    if not ctx.game.finale_answer_read or not reads_answer(game):
+    games). None when there is no open question, or the call fails (the adjudicator's own label stands).
+
+    The input is read against the question the player had heard (``turn.asked``, kept by the director stage before
+    it ran): a beat that restages the question this turn does not hide the player's answer to it (TASK-013.2)."""
+    asked = turn.asked or question_put(game)
+    if (
+        not ctx.game.finale_answer_read
+        or asked is None
+        or game.arc_state
+        != ArcState.FINALE  # the director revised the arc: there is no question now
+        or climax(game) is None
+        or climax_resolved(game)
+    ):
         return None
     try:
         read = await ctx.planner.structured(
             stage="answer",
             label="read the finale answer",
             system=P.system(game, P.ANSWER_READ_SYSTEM),
-            user=P.answer_read_user(game, turn.action, turn.text),
+            user=P.answer_read_user(game, turn.action, turn.text, asked),
             output=FinaleRead,
             trace=calls,
             temperature=0.2,
@@ -64,9 +63,23 @@ async def read_answer(
         )
     except Exception:  # noqa: BLE001 - the call is in the step's trace; the adjudicator labels it as before
         return None
-    if read.answer != FinaleAnswer.NONE:
-        game.finale_reads[game.turn] = read
     return read
+
+
+def _held_marks(game: GameState, turn: Turn, res: Adjudication) -> list[str]:
+    """TASK-013.3: the director's mark of the climax on a turn whose input may answer it waited for the read; it
+    is applied now, after the read, unless the adjudicator has marked the climax itself (EXP-031, The Orison ch. 1:
+    the director marked the climax reached on the answer turn, and the read never ran)."""
+    top = climax(game)
+    if top is None or game.arc_state != ArcState.FINALE:
+        return []
+    marks = [
+        u for u in turn.held_marks if u.milestone_id == top.id
+    ]  # not one of an arc revised since
+    if not marks or any(u.milestone_id == top.id for u in res.milestone_updates):
+        return []
+    res.milestone_updates.extend(marks)
+    return [f"applied the director's mark of the climax ({top.id}) after the answer read"]
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
@@ -77,6 +90,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     )
     async with step(game, StepKind.ADJUDICATOR) as st:
         read = await read_answer(game, ctx, turn, st.calls)
+        read_fixed = fix_read(read) if read is not None else []
+        if read is not None and read.answer != FinaleAnswer.NONE:
+            game.finale_reads[game.turn] = read
         system = P.system(game, P.ADJUDICATOR_SYSTEM)
         res = await ctx.planner.structured(
             stage="adjudicator",
@@ -100,10 +116,12 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             session=game.game_id,
         )
         fixed = (
-            fix_silent_lines(game, turn.proposals, res)
+            read_fixed
+            + fix_silent_lines(game, turn.proposals, res)
             + fix_objects(res)
             + fix_witnesses(game, res)
             + fix_early_climax(game, res.milestone_updates)
+            + _held_marks(game, turn, res)
             + fix_finale(game, res, turn.action, read)
             + fix_belongings(game, res, turn.action)
         )

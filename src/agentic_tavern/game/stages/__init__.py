@@ -6,8 +6,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agentic_tavern.game.llm_schemas import ActorProposal, Adjudication, PlayerAction
+from agentic_tavern.game.llm_schemas import (
+    ActorProposal,
+    Adjudication,
+    MilestoneUpdate,
+    PlayerAction,
+)
 from agentic_tavern.game.state import Entry, GameState
+from agentic_tavern.game.world import Question
 
 if TYPE_CHECKING:
     from agentic_tavern.game.context import TurnContext
@@ -23,6 +29,14 @@ class Turn:
     action: PlayerAction = field(default_factory=PlayerAction)  # interpreter
     urgent: set[str] = field(default_factory=set)  # director: NPCs it wants to act now
     exits: list[str] = field(default_factory=list)  # director: NPCs it wants to leave
+    asked: Question | None = (
+        None  # director: the finale's question as the player heard it (TASK-013.2)
+    )
+    held_marks: list[MilestoneUpdate] = (
+        field(  # director: its climax mark, waiting for the answer read (TASK-013.3)
+            default_factory=list
+        )
+    )
     picked: list[str] = field(default_factory=list)  # scheduler
     proposals: dict[str, ActorProposal] = field(default_factory=dict)  # actors
     res: Adjudication = field(default_factory=Adjudication)  # adjudicator

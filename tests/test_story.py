@@ -53,7 +53,8 @@ def test_arc_completion_finale_and_choice(game):
         game.milestone_status["m2"] == "active"
     )  # the climax settled before the finale: the finale stages it
     assert "finale" in director_reason(game, PlayerAction(summary="x"))
-    apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="showdown")]))
+    showdown = BeatCandidate(description="showdown", finale_move="question")
+    apply_director(game, DirectorTurn(candidates=[showdown]))
     assert game.finale_staged and not game.finale_ending and not game.force_director
     game.turn = 4
     reached = [MilestoneUpdate(milestone_id="m2", status="reached")]
@@ -99,7 +100,8 @@ def test_taking_the_offer_ends_the_chapter_with_its_outcome_from_the_record(game
         MilestoneUpdate(milestone_id="m2", status="abandoned"),
     ]
     commit(game, {}, Adjudication(milestone_updates=done))
-    apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="showdown")]))
+    showdown = BeatCandidate(description="showdown", finale_move="question")
+    apply_director(game, DirectorTurn(candidates=[showdown]))
     top = game.arc.milestones[-1].id
     game.turn = 4
     add(game, EntryKind.PLAYER, text="I tear the letter up.")

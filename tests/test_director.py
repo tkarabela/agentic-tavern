@@ -297,7 +297,10 @@ def _in_finale(game, turn=10):
     commit(game, {}, Adjudication(milestone_updates=updates))
     assert game.arc_state == "finale" and not game.finale_staged
     game.turn += 1
-    apply_director(game, DirectorTurn(candidates=[BeatCandidate(description="it comes to a head")]))
+    staging = BeatCandidate(description="it comes to a head", finale_move="question")
+    apply_director(
+        game, DirectorTurn(candidates=[staging])
+    )  # a beat that puts the question (TASK-013.1)
     assert game.finale_staged
 
 
