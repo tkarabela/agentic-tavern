@@ -812,30 +812,6 @@ def finale_answers_so_far(game: GameState, before: int | None = None) -> str:
     )
 
 
-FINALE_PLAYER_WORDS_NOTE = """WHAT THE PLAYER HAS SAID IN THIS SCENE (their own inputs, the latest last): the \
-question and its answers presume no aim, intent or part of the player character's beyond what these and the story \
-show, and never one they have denied:"""
-PLAYER_WORDS_TURNS = 6  # the player's latest inputs in the scene shown beside the finale's question
-PLAYER_WORDS_CHARS = 240
-
-
-def players_words(game: GameState) -> str:
-    """TASK-013.5: the player's own inputs in this scene, one line each, beside the finale's question (EXP-031: both
-    Leo chapters staged a question resting on a part or an intent Evelyn had never claimed, one she had disclaimed)."""
-    said = [
-        e
-        for e in game.transcript
-        if e.kind == EntryKind.PLAYER and e.turn > game.scene_start_turn and e.text.strip()
-    ][-PLAYER_WORDS_TURNS:]
-    lines = []
-    for e in said:
-        text = " ".join(e.text.split())
-        if len(text) > PLAYER_WORDS_CHARS:
-            text = text[:PLAYER_WORDS_CHARS].rstrip() + "…"
-        lines.append(f"- turn {e.turn}: “{text}”")
-    return "\n".join(lines)
-
-
 def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     """The director's note in the finale: how to stage it, and after that, where the open climax stands. None while
     a held moment stands: the finale waits for the player to move on (TASK-020)."""
@@ -847,8 +823,6 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     note = FINALE_NOTE.format(climax=f"{top.id} '{top.title}'")
     if settled := reached_milestones(game):
         note += f"\n{FINALE_SETTLED_NOTE}\n{settled}"
-    if said := players_words(game):
-        note += f"\n{FINALE_PLAYER_WORDS_NOTE}\n{said}"
     if not game.finale_staged:
         return f"\n\n{note}"
     note += "\n" + FINALE_OPEN_NOTE.format(condition=_condition(game))
