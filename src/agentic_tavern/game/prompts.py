@@ -756,8 +756,8 @@ that it has not been settled? What that they threatened now happens? If the play
 in plain words or by what they did — in whatever form, an option of their own or a plain refusal included — the \
 beat is that answer taking effect: it may cost them, it is never void, and the question is not put again. If the \
 beat you choose changes the decision itself (someone now asks the player for something else, or one of the answers is \
-gone or replaced), the question on record must change with it: restate it in this beat (finale_climax, \
-finale_answers) and have someone present put it (finale_move question, finale_asker_id)."""
+gone or replaced), the question on record must change with it: say so (finale_question_changes), restate it in \
+this beat (finale_climax, finale_answers) and have someone present put it (finale_move question, finale_asker_id)."""
 
 FINALE_REFRAME_NOTE = """THE PLAYER HAS CARRIED THE QUESTION ELSEWHERE (a new scene or a new place). If the \
 climax's condition is tied to what they left behind (a place, a thing, a person no longer here, a moment that has \

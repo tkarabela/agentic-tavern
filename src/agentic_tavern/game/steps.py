@@ -97,6 +97,9 @@ class DirectorStep(BaseModel):
     arc_revision_reason: str = ""
     new_milestones: list[Milestone] = []
     new_threads: list[Thread] = []
+    finale_question_changes: bool = (
+        False  # TASK-013.2: the beat changes the decision, so it is restated
+    )
     finale_climax: str = ""
     finale_answers: list[str] = []
     finale_asker_id: str = ""  # TASK-002: who puts the question to the player in the staging beat

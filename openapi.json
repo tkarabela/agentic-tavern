@@ -1789,6 +1789,11 @@
             "title": "Finale Ending",
             "type": "string"
           },
+          "finale_question_changes": {
+            "default": false,
+            "title": "Finale Question Changes",
+            "type": "boolean"
+          },
           "kind": {
             "const": "director",
             "default": "director",
@@ -1858,6 +1863,7 @@
           "arc_revision_reason",
           "new_milestones",
           "new_threads",
+          "finale_question_changes",
           "finale_climax",
           "finale_answers",
           "finale_asker_id",

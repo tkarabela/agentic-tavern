@@ -271,6 +271,13 @@ class DirectorTurn(BaseModel):
         "Only when the player has started something of their own worth following: 1-2 new threads (new ids)",
         [],
     )
+    finale_question_changes: bool = _f(
+        "Only in the finale, once its question has been put: true when the chosen beat changes the decision the "
+        "player faces (someone now asks them for something else, or one of the answers is gone or replaced), so "
+        "the question must be restated in finale_climax and finale_answers; false when it raises the price of the "
+        "same decision",
+        default=False,
+    )
     finale_climax: str = _f(
         "Only in the finale: when the chosen beat changes the decision itself (the question is restated with it), "
         "or when staging it or when the finale note says the question may be re-framed, and then only "
