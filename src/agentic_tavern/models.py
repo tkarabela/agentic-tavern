@@ -220,8 +220,8 @@ class LayoutPlace(BaseModel):
 
 class LayoutRuling(BaseModel):
     ruling: str = _f(
-        "One short sentence that settles it, naming the places ('Deck 1 is the top deck and Deck 7 the bottom: the "
-        "decks are numbered downward')"
+        "One short sentence that settles it, naming the places ('The Mill is at the river end of Mill Lane, the "
+        "Square at the other end')"
     )
     places: list[str] = _f("The listed places it is about, by their names as listed in places", [])
 

@@ -3880,7 +3880,7 @@
           },
           "ruling": {
             "default": "",
-            "description": "One short sentence that settles it, naming the places ('Deck 1 is the top deck and Deck 7 the bottom: the decks are numbered downward')",
+            "description": "One short sentence that settles it, naming the places ('The Mill is at the river end of Mill Lane, the Square at the other end')",
             "title": "Ruling",
             "type": "string"
           }
