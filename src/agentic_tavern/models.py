@@ -189,6 +189,64 @@ class NamedEntity(BaseModel):
     )
 
 
+class LayoutWay(BaseModel):
+    to: str = _f("The other place's name, as listed in places")
+    how: str = _f(
+        "The card's words for the way, if it names one ('the spine ladder'); else empty", ""
+    )
+
+
+class LayoutPlace(BaseModel):
+    name: str = _f("The place's name exactly as the card writes it ('Deck 2', 'the Galley')")
+    inside: str = _f(
+        "The name of the listed place it is part of, when the card puts it in one (the Galley is on Deck 2); else "
+        "empty",
+        "",
+    )
+    contents: str = _f(
+        "The card's own words on what is there, copied word for word ('Galley, mess hall and crew quarters.'); "
+        "else empty",
+        "",
+    )
+    note: str = _f(
+        "The card's own words about the place that the player does not know at the start (a secret, a hidden "
+        "truth), copied word for word; else empty",
+        "",
+    )
+    ways: list[LayoutWay] = _f(
+        "The ways the card gives from it to other listed places; else empty", []
+    )
+
+
+class LayoutRuling(BaseModel):
+    ruling: str = _f(
+        "One short sentence that settles it, naming the places ('The Mill is at the river end of Mill Lane, the "
+        "Square at the other end')"
+    )
+    places: list[str] = _f("The listed places it is about, by their names as listed in places", [])
+
+
+class CardLayout(BaseModel):
+    """TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states
+    them; and TASK-037.8's rulings, settled once where it leaves open how they sit."""
+
+    places: list[LayoutPlace] = _f(
+        "Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a "
+        "town's streets and addresses): every such place, in the card's order. Empty when it names places without "
+        "laying them out",
+        [],
+    )
+    opening_in: str = _f(
+        "The listed place the card's opening scene is in or part of, by its name; else empty", ""
+    )
+    rulings: list[LayoutRuling] = _f(
+        "Only with listed places: where the card leaves open how they sit to each other and play will need it "
+        "(which deck is the top), the most plausible reading of the card, settled once; at most 4. Empty when "
+        "nothing needs settling",
+        [],
+    )
+
+
 class CardAnalysis(BaseModel):
     card_kind: CardKind = _f(
         "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person",
@@ -229,6 +287,8 @@ class CardAnalysis(BaseModel):
     # TASK-034: filled by a call of its own after the analysis (``ingest``), never by the analysis call itself.
     # None: not extracted (an analysis cached before it); a calendar without days: the card states none
     calendar: SkipJsonSchema[CardCalendar | None] = None
+    # TASK-037.4: the same for the card's layout. None: not extracted; a layout without places: the card states none
+    layout: SkipJsonSchema[CardLayout | None] = None
 
 
 # --- stage 3: per-character records ------------------------------------------

@@ -210,11 +210,11 @@ def test_the_list_is_bounded_and_keeps_the_scene_and_what_the_turn_names(game):
 
 
 def test_carried_items_are_registered_and_an_id_is_never_given_twice(game):
-    _go(game, player_gains=[CarriedItem(name="a brass key")])
-    assert _get(game, "i1").kind == EntityKind.ITEM
-    _go(game, player_loses=["i1"])
+    _go(game, player_gains=[CarriedItem(name="a brass key")])  # i1 is the shard in the scene
+    assert _get(game, "i2").kind == EntityKind.ITEM
+    _go(game, player_loses=["i2"])
     _go(game, player_gains=[CarriedItem(name="a silver key")])
-    assert [i.id for i in game.inventory] == ["i2"] and E.name(game, "i1") == "a brass key"
+    assert [i.id for i in game.inventory] == ["i3"] and E.name(game, "i2") == "a brass key"
 
 
 # --- seeding and old saves (TASK-035.7, TASK-035.5) ------------------------------------------------------------------
@@ -255,6 +255,7 @@ def test_an_old_save_gets_a_place_for_each_location_string(game):
             "The kitchen at Larkmoor House — the range fire banked high",
         ),  # whole: no split at the dash
         ("i1", "a lamp"),
+        ("i2", "a shard"),  # the scene's object, a thing of its place (TASK-037)
     ]
     assert (old.scene.place_id, old.time_places, old.climax_location) == ("p2", ["p1", "p2"], "p1")
     assert old.ledger[0].place_id == "p1"

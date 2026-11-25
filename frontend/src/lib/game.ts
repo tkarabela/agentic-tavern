@@ -34,11 +34,13 @@ export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string
   return [
     su.place_id && `place → ${su.place_id}`,
     su.location && `location → ${su.location}`,
+    su.inside && `inside → ${su.inside}`,
     su.time && `time → ${su.time}`,
     su.atmosphere && `atmosphere → ${su.atmosphere}`,
     ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`),
     ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`),
     su.objects.length ? `things here → ${su.objects.join("; ")}` : "",
+    ...su.ways.map((w) => `way → ${w.to} (${w.state}${w.how ? `, ${w.how}` : ""})`),
     ...su.player_gains.map((o) => (o.id ? `~ carried: [${o.id}] ` : "+ carried: ") + itemLabel(o)),
     ...su.player_loses.map((o) => `− carried: ${o}`),
   ].filter(Boolean);

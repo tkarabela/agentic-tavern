@@ -32,6 +32,7 @@ from .enums import (
     EntitySource,
     EntryKind,
     EventSource,
+    LinkState,
     MilestoneStatus,
     Pressure,
     StepStatus,
@@ -41,6 +42,14 @@ from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
 VERSION = "0.4.18"
+
+
+class PlaceLink(BaseModel):
+    """TASK-037: a way from a place to another, and how it stands."""
+
+    to: str  # the other place's id
+    state: LinkState = LinkState.OPEN
+    how: str = ""  # 'the ladder up', 'the inner hatch'; empty: plain
 
 
 class Entity(BaseModel):
@@ -59,6 +68,19 @@ class Entity(BaseModel):
     last_turn: int = (
         0  # the last turn it was named or the scene was in it (the prompts list the recent ones)
     )
+    # --- TASK-037: a place's record (empty for the other kinds) ---
+    parent_id: str = ""  # the place it is part of (the galley is on Deck 2)
+    note: str = ""  # what the planners alone are told of it (the card's secret about it)
+    links: list[
+        PlaceLink
+    ] = []  # the ways from it to other places; a parent and its parts need none
+    thing_ids: list[str] = []  # the things in it, in their order: each item is in one place at most
+    visited_turn: int = -1  # the last turn the scene was in it (-1: never)
+    previous_visit: int = (
+        -1
+    )  # the last turn it was played before the scene's present stay in it (-1: none)
+    # --- TASK-037: a thing's end; it is in a place (``thing_ids``), carried (``GameWorld.inventory``) or gone ---
+    gone: str = ""  # why it is in no place and not carried: 'left out at turn 12', 'used up'
 
 
 class EventRecord(BaseModel):
@@ -273,6 +295,9 @@ class GameWorld(BaseModel):
     # merged into another (old id -> the id it became), so an id a model saw before the merge still resolves ---
     entities: list[Entity] = []
     entity_merges: dict[str, str] = {}
+    # --- TASK-037: where each character was last in the scene (character id -> place id), so one added elsewhere
+    # comes in by an entrance and the planners are shown who was left in a place ---
+    last_seen: dict[str, str] = {}
 
     @property
     def scene_turns(self) -> int:

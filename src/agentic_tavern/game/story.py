@@ -8,6 +8,7 @@ from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, Session
 from agentic_tavern.util import local_time
 
 from . import card_calendar as cal
+from . import places as PL
 from . import prompts as P
 from .entities import place_of, seed, set_place
 from .enums import (
@@ -92,6 +93,12 @@ def apply_base(game: GameState, base: SessionState) -> None:
     cal.start(game, base.analysis.calendar if base.analysis else None)  # TASK-034
     game.entities, game.entity_merges = [], {}
     seed(game)
+    PL.seed_layout(game)  # TASK-037.4
+    game.last_seen = {}
+    # TASK-037: the opening scene's objects are the things of its place
+    PL.add_things(game, game.scene.place_id, game.scene.notable_objects)
+    PL.arrive(game, game.scene.place_id)
+    PL.sync(game)
     game.time_set_turn, game.time_places = 0, [game.scene.place_id]
     game.npc_state = {
         c.id: NPCRuntime(
@@ -283,9 +290,18 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     if PLAYER_ID not in scene.present_character_ids:
         scene.present_character_ids.append(PLAYER_ID)
     scene.notable_objects, _ = strip_triggers(scene.notable_objects)
+    came_from = game.scene.place_id
     game.scene = scene
     opened = cal.open_day(game)  # TASK-034: today, or the next day once today's events are played
     set_place(game, place_of(game, scene.location))
+    # TASK-037: a chapter opening in a known place finds what was left there; its own list adds to it
+    PL.enter(game, game.scene.place_id, came_from)
+    known = PL.arrive(game, game.scene.place_id) >= 0
+    if known:
+        PL.set_things(game, scene.notable_objects, arriving=True)
+    else:
+        PL.add_things(game, game.scene.place_id, scene.notable_objects)
+        PL.sync(game)
     game.time_set_turn, game.time_places = game.turn, [scene.place_id]
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn

@@ -262,3 +262,33 @@ nothing; never summarise or reword.
 
 def calendar_user(card: NormalizedCard) -> str:
     return card_text(card)
+
+
+LAYOUT_SYSTEM = f"""You read a character card for an interactive-fiction engine and extract its layout, if it \
+states one. A layout is the card setting out places and where they are: the decks of a ship and what is on each, \
+the floors and rooms of a house, a list of a town's places each with what is there (a diner, a speakeasy behind a \
+florist's, City Hall), streets and addresses. Most cards have none: a card that names a place or two in passing \
+states no layout. When it states none, answer with empty lists.
+
+When it states one:
+- places: every place it lays out, in the card's order, each under the name the card uses, word for word; also any \
+other place the card describes with what is there or where it is (a character's office on a named street), and the \
+place the opening scene is in when the card names it (an opening's status line counts). A place the card puts inside \
+another (a galley on a deck, a room in a house, an airlock on a docking ring of the ship) names that one in inside; \
+the whole (the ship, the house, the town) is a place too when the card names it.
+- contents: the card's own words on what is in the place, copied word for word; never summarise or reword.
+- note: the card's own words on what the player does not know about the place at the start (who is really there, \
+what it hides), copied word for word; else empty.
+- ways: only the ways the card itself gives between listed places (a ladder, a hatch, a street); never invent one.
+- opening_in: the listed place the card's opening scene is in, or part of, if the card says so.
+- rulings: the one part that is not the card's words. Where the card lays out places but leaves open how they sit \
+to each other, and play will need it, settle it once with the most plausible reading of the card: which of the \
+numbered decks or floors is the top and which the bottom, so which way is up; which floor is the ground floor; which \
+way a street runs. One short sentence each, naming the listed places it is about in places; at most four, and most \
+layouts need none or one. Never contradict the card, and never rule on what it states (that goes in the fields \
+above). No rulings without listed places.
+{_PLACEHOLDER_NOTE}"""
+
+
+def layout_user(card: NormalizedCard) -> str:
+    return card_text(card)

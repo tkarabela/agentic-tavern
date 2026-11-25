@@ -25,6 +25,7 @@ from pydantic import TypeAdapter, ValidationError
 from agentic_tavern.llm.status import ModelsInfo
 
 from .entities import ensure_places
+from .places import ensure_things
 from .state import GameState
 
 if TYPE_CHECKING:
@@ -164,6 +165,7 @@ def load_game(data: Raw) -> GameState:
     (``entities.ensure_places``: needs no version, it does nothing for a game that has them)."""
     game = GameState.model_validate(upgrade_game(data))
     ensure_places(game)
+    ensure_things(game)  # TASK-037: the scene's objects become its place's things
     return game
 
 

@@ -9,6 +9,7 @@ from agentic_tavern import nlp
 from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import PLAYER_ID
 
+from . import places as PL
 from . import prompts as P
 from . import prose_checks as C
 from . import writer as W
@@ -57,7 +58,8 @@ async def plan_narration(
             # sort the opening scene's objects into "here" and "carried"
             objects, _ = strip_triggers([o.strip() for o in plan.scene_objects if o.strip()])
             if objects:
-                game.scene.notable_objects = list(dict.fromkeys(objects))
+                # the things of the scene's place (TASK-037): on a chapter opening in a known place, added to them
+                PL.set_things(game, objects, arriving=purpose == Purpose.CHAPTER)
             for item in plan.player_carries:
                 carry(game, item, assumed=item.assumed)
         st.summary = (

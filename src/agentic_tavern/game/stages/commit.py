@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern import nlp
 from agentic_tavern.game import card_calendar as cal
+from agentic_tavern.game import places as PL
 from agentic_tavern.game import prompts as P
-from agentic_tavern.game.entities import find, merge, place_of, set_place
+from agentic_tavern.game.entities import find, key, label, merge, place_of, set_place
 from agentic_tavern.game.enums import (
     OPEN_MILESTONES,
     ArcState,
@@ -237,10 +238,44 @@ def commit(
             unknown.append(pid)
     if not place and su.location.strip():
         place = place_of(game, su.location)
-    moved = bool(place) and place != game.scene.place_id
+    came_from = game.scene.place_id
+    moved = bool(place) and place != came_from
+    new_place = False
+    places: list[str] = []  # TASK-037: what changed in the places' records
     if moved:
+        PL.arrive(
+            game, came_from, entering=False
+        )  # the turn the scene leaves it is played there too
+        new_place = (p := PL.place(game, place)) is not None and p.visited_turn < 0
+        if new_place and (inside := su.inside.strip()):
+            parent = find(game, EntityKind.PLACE, inside) or ""
+            if parent and parent != place and (note := PL.set_parent(game, place, parent)):
+                places.append(note)
+            elif not parent:
+                unknown.append(inside)
         set_place(game, place)
+        places += PL.enter(game, place, came_from)
+        last = PL.arrive(game, place)
         scene_changes.append(f"location → {game.scene.location}")
+        # leaving writes, entering restores (TASK-037.2): what was left in a known place is there again
+        game.scene.notable_objects = []
+        PL.sync(game)
+        if last >= 0:
+            restored = game.scene.notable_objects
+            scene_changes.append(
+                f"back in a place last played at turn {last}"
+                + (f"; objects restored: {'; '.join(restored)}" if restored else "")
+            )
+    else:
+        PL.arrive(game, game.scene.place_id, entering=False)
+    for w in su.ways:  # TASK-037.5: merged into what is known, never replaced
+        to = find(game, EntityKind.PLACE, w.to) if w.to.strip() else None
+        if to is None:
+            if w.to.strip():
+                unknown.append(w.to)
+            continue
+        if note := PL.link(game, game.scene.place_id, to, state=w.state, how=w.how):
+            places.append(note)
     elapsed = False
     for field in ("time", "atmosphere"):
         value = getattr(su, field).strip()
@@ -266,14 +301,33 @@ def commit(
         if cid in game.scene.present_character_ids:
             game.scene.present_character_ids.remove(cid)
             scene_changes.append(f"− {P.name_of(game, cid)}")  # noqa: RUF001 - deliberate minus sign in UI text
-    # notable things belong to the place: a new complete list replaces the old one, a new place starts empty
+    # TASK-037.7: where each character was last in the scene. One left behind on a move stays where the scene was;
+    # one who leaves while the scene stays is gone to somewhere unknown
+    for cid in present_before - set(game.scene.present_character_ids):
+        if moved and came_from:
+            game.last_seen[cid] = came_from
+        else:
+            game.last_seen.pop(cid, None)
+    for cid in game.scene.present_character_ids:
+        if cid != PLAYER_ID and game.scene.place_id:
+            game.last_seen[cid] = game.scene.place_id
+    # notable things belong to the place (TASK-037): a new complete list is what is here now, each thing by its id;
+    # on a move into a known place the list was written before its things were shown, so it only adds to them
     objects = list(dict.fromkeys(o.strip() for o in su.objects if o.strip()))
-    if objects and objects != game.scene.notable_objects:
-        game.scene.notable_objects = objects
-        scene_changes.append(f"objects → {'; '.join(objects)}")
-    elif moved and game.scene.notable_objects:
-        game.scene.notable_objects = []
-        scene_changes.append("objects cleared (new location)")
+    parted = {
+        found.id for ref in su.player_loses if (found := find_item(game.inventory, ref)) is not None
+    }
+    if objects:
+        before_objects = list(game.scene.notable_objects)
+        places += PL.set_things(
+            game,
+            objects,
+            arriving=moved and not new_place,
+            put_down=parted,
+            left=came_from if moved else "",
+        )
+        if game.scene.notable_objects != before_objects:
+            scene_changes.append(f"objects → {'; '.join(game.scene.notable_objects)}")
     # what the player carries goes with them, but what they held a moment ago is put away when the time moves on
     # (before this turn's changes, which may have them take something out again); on a move or a new scene only what
     # they do not hold is (TASK-004.4, EXP-034.F3: readers counted the rule as putting the player's things away)
@@ -293,8 +347,35 @@ def commit(
             scene_changes.pop(scene_changes.index(f"− carried: {old.name}"))  # noqa: RUF001 - as above
             game.inventory.append(old)
             gained.id = old.id
+        # TASK-037.3: what the player takes leaves its place: by its id, or by the exact name of a thing here
+        if (
+            not gained.id.strip()
+            # a carried item of that name is the one meant (the model lists held things among the scene's too)
+            and find_item(game.inventory, gained.name) is None
+        ) and (
+            t := next(
+                (
+                    x
+                    for x in PL.things(game, game.scene.place_id)
+                    if key(x.name) == key(gained.name)
+                ),
+                None,
+            )
+        ):
+            gained.id = t.id
+        tid = gained.id.strip().strip("[]").lower()
+        if tid and (was := PL.where(game, tid)) not in (PL.CARRIED, PL.GONE, ""):
+            PL.take(game, tid)
+            places.append(f"taken from {label(game, was)}: [{tid}]")
         if note := carry(game, gained):
             scene_changes.append(note)
+    # one home (TASK-037.3): what is carried is in no place; what the player parted with and put nowhere is gone
+    for i in game.inventory:
+        PL.take(game, i.id)
+    for item in lost:
+        if PL.where(game, item.id) == PL.GONE:
+            PL.lose(game, item.id, f"the player parted with it at turn {game.turn}")
+    PL.sync(game)
     if res.scene_closed and (note := settle_items(game, keep_held=not elapsed)):
         scene_changes.append(
             note
@@ -453,6 +534,7 @@ def commit(
         scene_closed=closed,
         arc=arc,
         calendar=calendar,
+        places=places,
     )
 
 

@@ -159,6 +159,7 @@ class CommitStep(BaseModel):
     scene_closed: str = ""  # the closed scene's summary
     arc: str = ""  # how the arc state changed
     calendar: list[str] = []  # TASK-034: the calendar's events played, and the day turning
+    places: list[str] = []  # TASK-037: what changed in the places' records (things, links, parents)
     nlp_names: dict[str, Any] = {}  # [nlp] names: the trace of the NER run over the player's speech
 
 

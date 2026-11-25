@@ -81,9 +81,9 @@ def test_objects_belong_to_the_place_and_inventory_to_the_player(game):
         {},
         Adjudication(scene_update=SceneUpdate(player_gains=[CarriedItem(name="the shard")])),
     )
-    assert game.scene.notable_objects == ["a shard"] and game.inventory == [
+    assert game.scene.notable_objects == [] and game.inventory == [
         CarriedItem(id="i1", name="the shard")
-    ]  # no list given: unchanged
+    ]  # no list given: the shard here is the one taken, and it leaves the place (TASK-037.3)
     commit(game, {}, Adjudication(scene_update=SceneUpdate(objects=["an empty glass"])))
     assert game.scene.notable_objects == ["an empty glass"]
     commit(game, {}, Adjudication(scene_update=SceneUpdate(location="Kael's flat")))
@@ -189,7 +189,7 @@ def test_carried_items_are_deduplicated_and_replaced(game):
     carry("a brass key")  # a different key
     assert len(game.inventory) == 4
     carry("a brass key", loses=("brass key",), concealed=True)  # hidden in a boot
-    assert game.inventory[-1] == CarriedItem(id="i5", name="a brass key", concealed=True)
+    assert game.inventory[-1] == CarriedItem(id="i6", name="a brass key", concealed=True)
 
 
 def test_assumed_items_are_not_established(game):
@@ -213,7 +213,7 @@ def test_the_player_confirms_or_denies_assumed_items(game):
     ]
     su = SceneUpdate(player_loses=["a phone"], player_gains=[CarriedItem(name="a wallet")])
     changes = commit(game, {}, Adjudication(scene_update=su))
-    assert game.inventory == [CarriedItem(id="i1", name="a wallet")]
+    assert game.inventory == [CarriedItem(id="i2", name="a wallet")]  # i1: the shard in the scene
     assert "✓ carried: a wallet (confirmed)" in str(changes)
 
 

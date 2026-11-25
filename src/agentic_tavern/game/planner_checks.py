@@ -14,6 +14,7 @@ from agentic_tavern.util import slugify
 
 from . import card_calendar as cal
 from . import entities as E
+from . import places as PL
 from .clock import NEXT_DAY, WEEKDAY, day_part
 from .enums import (
     OPEN_MILESTONES,
@@ -423,6 +424,75 @@ def unknown_id_problems(game: GameState, res: Adjudication) -> list[str]:
     return problems
 
 
+def _destination(game: GameState, res: Adjudication) -> str:
+    """The place the scene is in after this answer: a listed id it moves to, a known place it names, else here
+    ('' for a new place)."""
+    su = res.scene_update
+    if su.place_id.strip() and (pid := E.find(game, EntityKind.PLACE, su.place_id)):
+        return pid
+    if su.location.strip():
+        return E.find(game, EntityKind.PLACE, su.location) or ""
+    return game.scene.place_id
+
+
+def place_problems(game: GameState, res: Adjudication) -> list[str]:
+    """TASK-037: one home for a thing (TASK-037.3), the ids of the ways and of the place a new one is part of
+    (TASK-037.5), and an entrance for a character brought in from where they were last seen (TASK-037.7)."""
+    su = res.scene_update
+    problems: list[str] = []
+    dest = _destination(game, res)
+    parted = {
+        found.id for ref in su.player_loses if (found := find_item(game.inventory, ref)) is not None
+    }
+    for i, line in enumerate(su.objects):
+        tid, _ = PL.split_id(line)
+        if not tid:
+            continue
+        t = E.get(game, tid)
+        if t is None or t.kind != EntityKind.ITEM:
+            continue  # an id nothing has: a new thing (``places.set_things``); not worth a retry (EXP-075)
+        was = PL.where(game, t.id)
+        if was == PL.CARRIED and t.id not in parted:
+            problems.append(
+                f"scene_update.objects[{i}] lists [{t.id}] '{t.name}', which the player carries: list it here only "
+                "if the player puts it down in this beat, and then also in player_loses; else leave it out"
+            )
+        elif (
+            was not in (PL.CARRIED, PL.GONE, "", dest)
+            and not (dest != game.scene.place_id and was == game.scene.place_id)
+        ):  # on a move, a thing of the place left stays there (``places.set_things``): no retry for it
+            problems.append(
+                f"scene_update.objects[{i}] lists [{t.id}] '{t.name}', which is in {E.title(game, was)} [{was}]: a "
+                "thing is in one place. Leave it out of this list, unless someone brings it here in this beat"
+            )
+    for i, w in enumerate(su.ways):
+        if w.to.strip() and E.find(game, EntityKind.PLACE, w.to) is None:
+            problems.append(
+                f"scene_update.ways[{i}].to is '{w.to}', which is no listed place: give a listed place's id, or "
+                "leave the way out"
+            )
+    if (inside := su.inside.strip()) and E.find(game, EntityKind.PLACE, inside) is None:
+        problems.append(
+            f"scene_update.inside is '{inside}', which is no listed place: give the listed place the new one is "
+            "part of, or leave it empty"
+        )
+    present = set(game.scene.present_character_ids)
+    chars = characters(game)
+    for cid in resolve(game, su.add_present_ids, allow_player=False):
+        seen = game.last_seen.get(cid, "")
+        if cid in present or not seen or seen == dest or E.get(game, seen) is None:
+            continue
+        if any(resolve_one(game, m.who, allow_player=True) == cid for m in res.beat_sheet.moments):
+            continue
+        who = chars[cid].name if cid in chars else cid
+        problems.append(
+            f"scene_update.add_present_ids brings in {who} ({cid}), who was last seen in "
+            f"{E.title(game, seen)}: give them an entrance in the beat (a moment where {who} arrives), or leave "
+            "them out of add_present_ids"
+        )
+    return problems
+
+
 def adjudication_problems(
     game: GameState,
     proposals: dict[str, ActorProposal],
@@ -464,6 +534,7 @@ def adjudication_problems(
                     "scene_update.add_present_ids if they arrive in this beat, else drop the moment"
                 )
     problems += unknown_id_problems(game, res)
+    problems += place_problems(game, res)
     problems += _clock_problems(game, res, action)
     problems += _player_act_problems(game, res, action)
     problems += _belongings_problems(game, res, action)

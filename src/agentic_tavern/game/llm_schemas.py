@@ -28,6 +28,7 @@ from .enums import (
     FinaleAnswer,
     FinaleMove,
     IssueKind,
+    LinkState,
     Materiality,
     MilestoneStatus,
     OOCRequest,
@@ -355,6 +356,19 @@ class SameAs(BaseModel):
     same_as: str = _f("The listed id it is (e.g. 'p2')")
 
 
+class WayUpdate(BaseModel):
+    """TASK-037.5: a way from the scene's place that changed or was found."""
+
+    to: str = _f("The listed place it leads to (its id, e.g. 'p7')")
+    state: LinkState = _f(
+        "open = passable; blocked = locked, sealed or jammed; hidden = only the planners know of it",
+        LinkState.OPEN,
+    )
+    how: str = _f(
+        "What the way is, a few words ('the inner hatch', 'the back stairs'); else empty", ""
+    )
+
+
 class SceneUpdate(BaseModel):
     place_id: str = _f(
         "Only if the player is now in another place: its id, if it is one of the listed PLACES (also when they are "
@@ -372,9 +386,20 @@ class SceneUpdate(BaseModel):
     add_present_ids: list[str] = []
     remove_present_ids: list[str] = []
     objects: list[str] = _f(
-        "Only if the notable objects in this place changed: the complete new list of what is here now, with its state "
-        "(e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was "
-        "used up. Empty = unchanged.",
+        "Only if the notable objects in this place changed: the complete new list of what is here now, each with its "
+        "state. Keep the id in front of a thing already listed, in its new state ('[i4] the planner, closed'); a new "
+        "thing has none ('a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone "
+        "or was used up. Empty = unchanged.",
+        [],
+    )
+    inside: str = _f(
+        "Only with a new location: the id of the listed place it is part of, if it is one (a room in a listed "
+        "house, a galley on a listed deck). Else empty",
+        "",
+    )
+    ways: list[WayUpdate] = _f(
+        "Only if a way from this place to another changed or was found this beat (a hatch locked or forced, a "
+        "passage found). Empty = unchanged.",
         [],
     )
     player_gains: list[CarriedItem] = _f(

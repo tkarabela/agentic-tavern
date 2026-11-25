@@ -14,12 +14,14 @@ from typing import TYPE_CHECKING
 from . import defaults, prompts
 from .cards import NormalizedCard, load_cards
 from .game.card_calendar import clean, extraction_problems, fix_plan, plan_problems
+from .game.card_layout import clean_layout, layout_problems
 from .llm.client import LLMClient
 from .models import (
     PLAYER_ID,
     CardAnalysis,
     CardCalendar,
     CardKind,
+    CardLayout,
     CastRole,
     CharacterExtraction,
     CharacterRecord,
@@ -202,6 +204,23 @@ async def _calendar(state: SessionState, card: NormalizedCard, llm: LLMClient) -
     return clean(extracted, text)
 
 
+async def _layout(state: SessionState, card: NormalizedCard, llm: LLMClient) -> CardLayout:
+    """TASK-037.4: the card's layout (no places: it states none), from a call of its own; what is not word for word
+    from the card is left out (``card_layout.clean_layout``), but for TASK-037.8's rulings on what it leaves open."""
+    text = prompts.card_text(card)
+    extracted = await llm.structured(
+        stage="analyze",  # player-independent: cached with the analysis
+        label="card layout",
+        system=prompts.LAYOUT_SYSTEM,
+        user=prompts.layout_user(card),
+        output=CardLayout,
+        trace=state.trace,
+        check=lambda lay: layout_problems(lay, text),
+        session=state.run_id,
+    )
+    return clean_layout(extracted, text)
+
+
 async def _player_independent_stages(
     state: SessionState,
     card: NormalizedCard,
@@ -217,12 +236,17 @@ async def _player_independent_stages(
         for name in CACHED_STAGES:
             state.stages[name].status = IngestStatus.CACHED
             state.stages[name].detail = "loaded from cache"
+        stale = False
         if (
             analysis.calendar is None
         ):  # cached before TASK-034: the calendar alone is extracted, and kept
-            analysis.calendar = await _calendar(state, card, llm)
-            if cache is not None:
-                cache.save(card.card_id, analysis, characters, state.trace)
+            analysis.calendar, stale = await _calendar(state, card, llm), True
+        if (
+            analysis.layout is None
+        ):  # cached before TASK-037: the layout alone is extracted, and kept
+            analysis.layout, stale = await _layout(state, card, llm), True
+        if stale and cache is not None:
+            cache.save(card.card_id, analysis, characters, state.trace)
         return analysis, characters
 
     async with _stage(state, IngestStage.ANALYZE) as stage:
@@ -237,6 +261,7 @@ async def _player_independent_stages(
             session=state.run_id,
         )
         analysis.calendar = await _calendar(state, card, llm)
+        analysis.layout = await _layout(state, card, llm)
         # the entity registry's seeds (TASK-035.7), each as the card writes it
         stage.detail = "; ".join(
             f"{label}: {', '.join(n.name for n in named) or 'none'}"
@@ -244,7 +269,10 @@ async def _player_independent_stages(
                 ("places", analysis.places),
                 ("things", analysis.things),
                 ("factions", analysis.factions),
+                ("layout", analysis.layout.places if analysis.layout else []),
             )
+        ) + "".join(
+            f"; ruled: {r.ruling}" for r in (analysis.layout.rulings if analysis.layout else [])
         )
     state.analysis = analysis
 
