@@ -1,6 +1,7 @@
 """Engine replay: re-run a saved game through the engine with its recorded LLM answers, and no model.
 
-    python -m agentic_tavern.replay GAME_DIR [--config tavern.toml] [--until N] [--save DIR] [--keep-going]
+    python -m agentic_tavern.replay GAME_DIR [--config tavern.toml] [--from DIR] [--until N] [--save DIR]
+                                    [--keep-going]
 
 The player's actions are read back from the game's transcript (the opening, each turn's input, chapter choices, "Make
 actor" requests) and replayed in order on a new game built from the same ingested base; every LLM request is answered
@@ -8,12 +9,18 @@ from the game's trace files (``llm.replay``). A game recorded by this engine rep
 engine change the replay lists where the requests drifted (``Divergence``) and how the resulting state differs.
 
 What a replay cannot reproduce is masked when states are compared: wall-clock times (``created_at``, step
-``seconds``, call ``latency_s`` and ``first_token_s``), the change counters (``seq``, ``epoch``) and the trace keys
+``seconds``, call ``latency_s`` and ``first_token_s``, the ``ms`` of the [nlp] stages' traces), the change counters (``seq``, ``epoch``) and the trace keys
 built from them, and the swipe and busy flags. The settings matter: replay with the ``tavern.toml`` the game was
 played with (its per-stage parameters are part of each request), else every call shows a ``params`` divergence.
 
 ``--until N --save DIR`` stops after turn N and saves the state there: a game can then be forked at any turn, however
 long ago its undo snapshots were pruned (the fork-and-probe benchmark builds its saves this way).
+
+``--from DIR`` starts from such a saved state (a game's folder: ``state.json`` and ``traces/``) instead of the opening:
+only the actions after its turn are replayed, against the recorded calls of those turns, and the end state is compared
+with the recording's. A game that was played by different engines in turn is replayed leg by leg, each leg with the
+engine that recorded it. A game that changed model or provider part-way replays with the recorded model name on each
+call, and says so once (a note, not a divergence).
 """
 
 import argparse
@@ -137,10 +144,15 @@ class Replay:
     cassette: Cassette
     actions: list[Action]
     done: int = 0  # actions replayed
+    start_turn: int = 0  # the turn of the saved state it started from (0: from the opening)
 
     @property
     def divergences(self) -> list[Divergence]:
         return self.cassette.divergences
+
+    @property
+    def notes(self) -> list[str]:
+        return self.cassette.notes
 
 
 def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object, object, None]:
@@ -182,23 +194,37 @@ async def replay(
     calls: Callable[[Entry], list[LLMCall]],
     settings: Settings,
     *,
+    start: GameState | None = None,
     until_turn: int | None = None,
     stop_at_divergence: bool = False,
     after: Callable[[GameState, Action], None] | None = None,
 ) -> Replay:
     """Replay ``recorded`` (``calls``: a step entry's recorded calls) up to ``until_turn`` (default: the end).
 
-    ``stop_at_divergence``: stop after the first action whose requests differ from the recording. ``after``: called
-    with the game after each action (e.g. to save the state at chosen turns)."""
-    cassette = Cassette(recorded_calls(recorded, calls))
-    game = new_game(
-        recorded.base, recorded.card_first_mes, recorded.greeting, game_id=recorded.game_id
-    )
-    game.created_at = recorded.created_at
+    ``start``: a saved state of the same game to begin from (default: a new game, which replays the opening); only the
+    actions after its turn are replayed, and only the calls of those turns are served (ValueError for another game's
+    state). ``stop_at_divergence``: stop after the first action whose requests differ from the recording. ``after``:
+    called with the game after each action (e.g. to save the state at chosen turns)."""
+    if start is None:
+        first = -1  # the opening (turn 0) is replayed too
+        game = new_game(
+            recorded.base, recorded.card_first_mes, recorded.greeting, game_id=recorded.game_id
+        )
+        game.created_at = recorded.created_at
+    else:
+        if start.game_id != recorded.game_id:
+            msg = f"the saved state is of game {start.game_id}, not of {recorded.game_id}"
+            raise ValueError(msg)
+        first, game = start.turn, start
+    cassette = Cassette([(t, c) for t, c in recorded_calls(recorded, calls) if t > first])
     cassette.bind(lambda: game.turn)
     ctx = TurnContext(replay_models(settings, cassette, recorded), settings)
-    todo = [a for a in actions(recorded) if until_turn is None or a.turn <= until_turn]
-    result = Replay(game, cassette, todo)
+    todo = [
+        a
+        for a in actions(recorded)
+        if a.turn > first and (until_turn is None or a.turn <= until_turn)
+    ]
+    result = Replay(game, cassette, todo, start_turn=max(first, 0))
     for action in todo:
         await _play(game, ctx, action)
         result.done += 1
@@ -222,6 +248,20 @@ STEP_MASK = frozenset({"trace", "call_count", "seconds"})
 CALL_MASK: frozenset[str] = frozenset({"replayed"})
 
 
+def _mask_timings(data: object) -> None:
+    """Drop the wall-clock ``ms`` of the [nlp] stages' traces from a step's data (an actor's ``memory``, the commit's
+    ``nlp_names``, the editor's ``nlp``): the time a model took is not part of the game's state."""
+    if not isinstance(data, dict):
+        return
+    nlp, names = data.get("nlp"), data.get("nlp_names")
+    found = [data.get("memory")]
+    found += list(nlp.values()) if isinstance(nlp, dict) else []
+    found += list(names.values()) if isinstance(names, dict) else []
+    for trace in found:
+        if isinstance(trace, dict):
+            trace.pop("ms", None)
+
+
 def normalized(game: GameState, calls: Callable[[Entry], list[LLMCall]] | None = None) -> dict:
     """``game`` as plain JSON with its steps' calls, without what a replay cannot reproduce (see the module doc).
 
@@ -235,6 +275,7 @@ def normalized(game: GameState, calls: Callable[[Entry], list[LLMCall]] | None =
             continue
         for key in STEP_MASK:
             step.pop(key, None)
+        _mask_timings(step.get("data"))
         found = calls(entry) if calls else entry.step.calls
         step["calls"] = [c.model_dump(mode="json", exclude=set(CALL_MASK)) for c in found]
     return data
@@ -276,6 +317,18 @@ def _load(game_dir: Path) -> tuple[GameState, Callable[[Entry], list[LLMCall]]]:
     return game, lambda entry: traces.calls(game_dir, entry)
 
 
+def _calls_from(
+    start_calls: Callable[[Entry], list[LLMCall]] | None, start_turn: int
+) -> Callable[[Entry], list[LLMCall]] | None:
+    """Where the calls of a replayed game's steps are: for the turns up to the state it started from, in that state's
+    trace files; for the others, on the steps. None: all on the steps (a replay from the opening)."""
+    if start_calls is None:
+        return None
+    return lambda entry: (
+        start_calls(entry) if entry.turn <= start_turn else (entry.step.calls if entry.step else [])
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m agentic_tavern.replay", description=__doc__.split("\n\n")[0]
@@ -285,6 +338,12 @@ def main(argv: list[str] | None = None) -> int:
         "--config",
         type=Path,
         help="the tavern.toml the game was played with (default: as the server)",
+    )
+    ap.add_argument(
+        "--from",
+        dest="start",
+        type=Path,
+        help="start from this saved game folder (state.json and traces/, as --save writes) instead of the opening",
     )
     ap.add_argument("--until", type=int, help="stop after this turn")
     ap.add_argument("--save", type=Path, help="save the replayed game into this games folder")
@@ -301,17 +360,30 @@ def main(argv: list[str] | None = None) -> int:
         paths = dataclasses.replace(paths, config=args.config)
     settings = load_settings(paths)
     recorded, calls = _load(args.game_dir)
-    result = asyncio.run(
-        replay(
-            recorded, calls, settings, until_turn=args.until, stop_at_divergence=not args.keep_going
+    start, start_calls = _load(args.start) if args.start else (None, None)
+    try:
+        result = asyncio.run(
+            replay(
+                recorded,
+                calls,
+                settings,
+                start=start,
+                until_turn=args.until,
+                stop_at_divergence=not args.keep_going,
+            )
         )
-    )
+    except ValueError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
     game, cassette = result.game, result.cassette
     out = sys.stdout
+    where = f"from turn {result.start_turn}, " if start else ""
     out.write(
-        f"{recorded.game_id}: replayed {result.done} of {len(result.actions)} actions to turn {game.turn}, "
+        f"{recorded.game_id}: {where}replayed {result.done} of {len(result.actions)} actions to turn {game.turn}, "
         f"{cassette.served} of {len(cassette)} recorded calls served\n"
     )
+    for note in result.notes:
+        out.write(f"  note: {note}\n")
     for d in result.divergences[: args.show]:
         out.write("  " + str(d).replace("\n", "\n    ") + "\n")
     if len(result.divergences) > args.show:
@@ -321,12 +393,18 @@ def main(argv: list[str] | None = None) -> int:
         args.until is None or args.until >= recorded.turn
     )  # else no recorded state to compare
     if compared:
-        diffs = differences(normalized(recorded, calls), normalized(game), limit=args.show + 1)
+        diffs = differences(
+            normalized(recorded, calls),
+            normalized(game, _calls_from(start_calls, result.start_turn)),
+            limit=args.show + 1,
+        )
         for line in diffs[: args.show]:
             out.write(f"  differs {line}\n")
         if len(diffs) > args.show:
             out.write("  ... more differences\n")
     if args.save:
+        if args.start:  # the turns before the start state keep their calls in its trace files
+            traces.copy(args.start, args.save / game.game_id, result.start_turn)
         GameStore(args.save).save(game)
         out.write(f"saved to {args.save / game.game_id}\n")
     identical = not result.divergences and not diffs

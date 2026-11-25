@@ -312,3 +312,83 @@ def test_the_recorded_latency_is_reported(game, tmp_path):
         for _, c in R.recorded_calls(result.game, lambda e: e.step.calls if e.step else [])
     ]
     assert latencies == [c.latency_s for _, c in R.recorded_calls(recorded, calls)]
+
+
+def test_the_nlp_timings_are_not_state():
+    data = {
+        "memory": {"recalled": ["e1"], "candidates": 3, "ms": 12.5},
+        "nlp": {"agency": {"hits": [], "ms": 3}, "moments": {"scores": [0.5], "ms": 4}},
+        "nlp_names": {"Lucy": {"names": ["Lucy"], "ms": 1}, "error": "model unavailable"},
+    }
+    R._mask_timings(data)
+    assert data == {
+        "memory": {"recalled": ["e1"], "candidates": 3},
+        "nlp": {"agency": {"hits": []}, "moments": {"scores": [0.5]}},
+        "nlp_names": {"Lucy": {"names": ["Lucy"]}, "error": "model unavailable"},
+    }
+    R._mask_timings(None)  # a step with no data
+    R._mask_timings({"memory": None, "nlp": "x"})
+
+
+def test_a_replay_starts_from_a_saved_state(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    opening = asyncio.run(R.replay(recorded, calls, settings, until_turn=0))
+    assert opening.game.turn == 0
+
+    rest = asyncio.run(R.replay(recorded, calls, settings, start=opening.game))
+    assert [a.kind for a in rest.actions] == ["turn"] and rest.start_turn == 0
+    assert rest.done == 1 and rest.divergences == [] and rest.notes == []
+    assert rest.cassette.served == len(rest.cassette)  # only the later turns' calls were on offer
+    assert R.differences(R.normalized(recorded, calls), R.normalized(rest.game)) == []
+
+    other = recorded.model_copy(update={"game_id": "another"})
+    with pytest.raises(ValueError, match="another"):
+        asyncio.run(R.replay(other, calls, settings, start=opening.game))
+
+
+def test_the_command_replays_from_a_saved_state(game, tmp_path, monkeypatch, capsys):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    opening = asyncio.run(R.replay(recorded, calls, settings, until_turn=0))
+    fork = tmp_path / "fork"
+    GameStore(fork).save(
+        opening.game
+    )  # its calls go to the fork's trace files, as --save leaves them
+    monkeypatch.setattr(R, "load_settings", lambda _paths: settings)
+
+    game_dir, fork_dir = tmp_path / "games" / game.game_id, fork / game.game_id
+    assert R.main([str(game_dir), "--from", str(fork_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "from turn 0, replayed 1 of 1 actions" in out and out.endswith("identical\n")
+
+    # the save of such a replay holds the whole game: the turns before the start keep their calls
+    again = tmp_path / "again"
+    assert R.main([str(game_dir), "--from", str(fork_dir), "--save", str(again)]) == 0
+    resaved = GameStore(again).load(game.game_id)
+    assert (
+        R.differences(
+            R.normalized(recorded, calls),
+            R.normalized(resaved, lambda e: GameStore(again).calls(game.game_id, e)),
+        )
+        == []
+    )
+
+
+def test_a_changed_model_name_is_a_note_not_a_divergence(game, tmp_path):
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+
+    def renamed(entry):  # as if the game had changed provider before turn 1
+        out = [c.model_copy(deep=True) for c in calls(entry)]
+        for c in out:
+            if entry.turn >= 1 and c.role == "planner":
+                c.model = "p-model-b"
+        return out
+
+    result = asyncio.run(R.replay(recorded, renamed, settings))
+    assert result.divergences == []
+    (note,) = result.notes  # once, not for each of the planner's calls
+    assert "planner" in note and "p-model-b" in note and "turn 1" in note
+    # the calls keep the recorded names, so the state is the same
+    assert R.differences(R.normalized(recorded, renamed), R.normalized(result.game)) == []
