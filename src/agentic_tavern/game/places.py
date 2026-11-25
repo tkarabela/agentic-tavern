@@ -17,6 +17,7 @@ from . import entities as E
 from .enums import EntityKind, EntitySource, LinkState
 from .ids import cast
 from .state import PlaceLink
+from .world import same_item
 
 if TYPE_CHECKING:
     from .state import Entity, GameState
@@ -25,6 +26,9 @@ if TYPE_CHECKING:
 PLACE_THINGS = 12
 # where a thing is, other than a place
 CARRIED, GONE = "player", "gone"
+
+# an unlisted line on the turn of a return is a stored thing written anew when it shares this much of its words
+ALIKE = 0.5
 
 _ID = re.compile(r"\s*\[?(i\d+)\]?(?![\w'])\W*", re.IGNORECASE)
 
@@ -148,6 +152,15 @@ def set_things(
         if t is None:
             # no id, or an id nothing has: the thing here it names exactly, else a new one
             match = next((x for x in things(game, p.id) if E.key(x.name) == E.key(text)), None)
+            if match is None and arriving:
+                # written before what was left here was shown: a line alike a stored thing is that thing imagined
+                # anew, and the stored state stands (EXP-075: alike pairs on most folded returns)
+                alike = next(
+                    (x for x in things(game, p.id) if same_item(x.name, text) >= ALIKE), None
+                )
+                if alike is not None:
+                    notes.append(f"kept as it was left: {alike.name} [{alike.id}] (not '{text}')")
+                    continue
             t = match or _free(game, text) or E.add(game, EntityKind.ITEM, text or raw)
             tid = t.id
         if tid in carried and tid not in put_down:
@@ -164,7 +177,16 @@ def set_things(
         if tid not in kept:
             kept.append(tid)
     if arriving:
-        kept = [*before, *(t for t in kept if t not in before)]
+        added = [t for t in kept if t not in before]
+        room = max(PLACE_THINGS - len(before), 0)
+        if over := added[room:]:  # the cap takes what the list adds, never what was left here
+            notes.append(
+                f"not kept (over {PLACE_THINGS}): {'; '.join(E.name(game, t) for t in over)}"
+            )
+            for tid in over:
+                if where(game, tid) == GONE:
+                    lose(game, tid, f"not kept (more than {PLACE_THINGS} things in one place)")
+        kept = [*before, *added[:room]]
     for tid in before:
         if tid not in kept:
             lose(game, tid, f"left out of the place's list at turn {game.turn}")

@@ -248,13 +248,9 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
         else ""
     )
     introduced = introduced_people(game) if viewer is None else ""
-    # planner roles see the place's id (TASK-035), its parent, ways and note (TASK-037.6); a viewer its name and the
-    # ways it can see
-    if viewer is None:
-        where = PL.planner_place(game) or sc.location
-    else:
-        ways = PL.leads_to(game, sc.place_id, viewer)
-        where = sc.location + (f"\nLeads to: {ways}" if ways else "")
+    # planner roles see the place's id (TASK-035), its parent, ways and note (TASK-037.6); a viewer its name with its
+    # parent's (the header) and the things here, never their ids
+    where = (PL.planner_place(game) or sc.location) if viewer is None else sc.location
     people = ""
     if viewer is None:  # TASK-037.7: who was left where
         if left := PL.left_here(game):

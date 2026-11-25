@@ -342,7 +342,11 @@ def commit(
             game.inventory.append(old)
             gained.id = old.id
         # TASK-037.3: what the player takes leaves its place: by its id, or by the exact name of a thing here
-        if not gained.id.strip() and (
+        if (
+            not gained.id.strip()
+            # a carried item of that name is the one meant (the model lists held things among the scene's too)
+            and find_item(game.inventory, gained.name) is None
+        ) and (
             t := next(
                 (
                     x

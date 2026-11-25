@@ -204,6 +204,7 @@ def test_every_view_takes_a_viewer(game):
             "Location: the back alley\n" in view
             and "crawlspace" not in view
             and "stash" not in view
+            and "Leads to" not in view
         )
         assert "Notable things here: a dumpster" in view and "[i" not in view
 

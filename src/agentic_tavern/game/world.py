@@ -399,7 +399,7 @@ def _item_words(name: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9']+", name.lower()) if w not in _ITEM_FILLER}
 
 
-def _same_item(a: str, b: str) -> float:
+def same_item(a: str, b: str) -> float:
     """How alike two carried-item names are: 1.0 identical, 0 unrelated (share of the shorter's content words)."""
     if a.strip().lower() == b.strip().lower():
         return 1.0
@@ -418,8 +418,8 @@ def find_item(items: list[CarriedItem], ref: str) -> CarriedItem | None:
         if by_id is not None:
             return by_id
         ref = ref[m.end() :]
-    best = max(items, key=lambda i: _same_item(i.name, ref), default=None)
-    return best if best and _same_item(best.name, ref) >= ITEM_OVERLAP else None
+    best = max(items, key=lambda i: same_item(i.name, ref), default=None)
+    return best if best and same_item(best.name, ref) >= ITEM_OVERLAP else None
 
 
 def item_label(item: CarriedItem) -> str:
@@ -451,8 +451,12 @@ def carry(game: GameState, item: CarriedItem, *, assumed: bool = False) -> str:
     )
     if taken is not None and taken.kind != EntityKind.ITEM:
         taken = None
-    if old is None and taken is None and name:
-        old = find_item(game.inventory, name)
+    if old is None and name:
+        old = find_item(
+            game.inventory, name
+        )  # a carried item of that name is the one meant, never a second
+    if old is not None:
+        taken = None
     if old is None and not name:
         if taken is None:
             return ""
