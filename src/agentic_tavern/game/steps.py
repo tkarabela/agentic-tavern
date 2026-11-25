@@ -160,6 +160,9 @@ class CommitStep(BaseModel):
     arc: str = ""  # how the arc state changed
     calendar: list[str] = []  # TASK-034: the calendar's events played, and the day turning
     places: list[str] = []  # TASK-037: what changed in the places' records (things, links, parents)
+    gauges: list[
+        str
+    ] = []  # TASK-036: the gauges' changes, each with its cause, and the thresholds crossed
     nlp_names: dict[str, Any] = {}  # [nlp] names: the trace of the NER run over the player's speech
 
 

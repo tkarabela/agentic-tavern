@@ -148,6 +148,17 @@ class MakeActorRequest(BaseModel):
     brief: str = ""  # the player's description of the person: canon (traits, past, ties); empty: from the story
 
 
+class GaugeEdit(BaseModel):
+    """TASK-036: the player's edit of one of the card's gauges."""
+
+    value: int | None = None  # the new value (clamped to the gauge's range); None: remove the gauge
+    note: str = ""  # why, for the record
+
+
+class GaugeEdited(BaseModel):
+    change: str  # what changed, as the transcript records it
+
+
 class ForkRequest(BaseModel):
     turn: int | None = None  # fork the state right after this turn (default: now)
 

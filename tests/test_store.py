@@ -542,3 +542,35 @@ def test_the_portrait_goes_with_the_player_into_runs_games_and_forks(
     plain = client.post("/api/games", json={"run_id": "run1", "card_id": "test-card"}).json()
     assert wait(client, plain["game_id"])["player_portrait"] is False
     assert client.get(f"/api/games/{plain['game_id']}/portrait").status_code == 404
+
+
+def test_a_gauge_is_edited_through_the_api_and_undo_and_forks_cut_its_log(
+    client, services, base_state
+):
+    """TASK-036: the player's edit goes through the one write path and is recorded; the state before a turn, which
+    undo and forks restore, keeps the log as it stood then."""
+    from agentic_tavern.game import gauges as G
+    from agentic_tavern.models import CardAnalysis, CardGauge, CardGauges
+
+    base_state.analysis = CardAnalysis(
+        gauges=CardGauges(gauges=[CardGauge(label="O₂", unit="%", start=100)])
+    )
+    gid = saved_game(services.storage.games, base_state)
+    r = client.post(f"/api/games/{gid}/gauges/o2", json={"value": 80, "note": "a leak"})
+    assert r.status_code == 200 and r.json() == {"change": "O₂ set to 80%"}
+    g = play(client, gid, "one")
+    assert any(e["text"] == "Gauge: O₂ set to 80% (a leak)" for e in g["entries"])
+    client.post(f"/api/games/{gid}/gauges/o2", json={"value": 20})
+    play(client, gid, "two")
+    assert client.post(f"/api/games/{gid}/gauges/fuel", json={"value": 1}).status_code == 404
+
+    def o2(game_id):
+        return G.value(services.storage.games.load(game_id), "o2")
+
+    assert o2(gid) == 20
+    fork_at_0 = client.post(f"/api/games/{gid}/fork", json={"turn": 0}).json()["game_id"]
+    assert o2(fork_at_0) == 80  # the edit after turn 1 is not in the state from before it
+    assert client.post(f"/api/games/{gid}/undo").json() == {"turn": 1}
+    assert o2(gid) == 20  # made before turn 2's snapshot
+    client.post(f"/api/games/{gid}/undo")
+    assert o2(gid) == 80

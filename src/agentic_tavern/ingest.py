@@ -15,11 +15,14 @@ from . import defaults, prompts
 from .cards import NormalizedCard, load_cards
 from .game.card_calendar import clean, extraction_problems, fix_plan, plan_problems
 from .game.card_layout import clean_layout, layout_problems
+from .game.gauges import clean as clean_gauges
+from .game.gauges import extraction_problems as gauge_problems
 from .llm.client import LLMClient
 from .models import (
     PLAYER_ID,
     CardAnalysis,
     CardCalendar,
+    CardGauges,
     CardKind,
     CardLayout,
     CastRole,
@@ -221,6 +224,27 @@ async def _layout(state: SessionState, card: NormalizedCard, llm: LLMClient) -> 
     return clean_layout(extracted, text)
 
 
+async def _gauges(state: SessionState, card: NormalizedCard, llm: LLMClient) -> CardGauges:
+    """TASK-036: the card's gauges (none: it states none). One set in the card's extension field
+    (``extensions.agentic_tavern.gauges``, in the stored form) is taken as it is; else a call of its own extracts
+    them, and what is not word for word from the card is left out (``gauges.clean``), but for what each threshold
+    changes, which is authored from the card."""
+    if card.gauges is not None:
+        return CardGauges.model_validate(card.gauges)
+    text = prompts.card_text(card)
+    extracted = await llm.structured(
+        stage="analyze",  # player-independent: cached with the analysis
+        label="card gauges",
+        system=prompts.GAUGES_SYSTEM,
+        user=prompts.gauges_user(card),
+        output=CardGauges,
+        trace=state.trace,
+        check=lambda g: gauge_problems(g, text),
+        session=state.run_id,
+    )
+    return clean_gauges(extracted, text)
+
+
 async def _player_independent_stages(
     state: SessionState,
     card: NormalizedCard,
@@ -245,6 +269,10 @@ async def _player_independent_stages(
             analysis.layout is None
         ):  # cached before TASK-037: the layout alone is extracted, and kept
             analysis.layout, stale = await _layout(state, card, llm), True
+        if (
+            analysis.gauges is None
+        ):  # cached before TASK-036: the gauges alone are extracted, and kept
+            analysis.gauges, stale = await _gauges(state, card, llm), True
         if stale and cache is not None:
             cache.save(card.card_id, analysis, characters, state.trace)
         return analysis, characters
@@ -262,17 +290,25 @@ async def _player_independent_stages(
         )
         analysis.calendar = await _calendar(state, card, llm)
         analysis.layout = await _layout(state, card, llm)
+        analysis.gauges = await _gauges(state, card, llm)
         # the entity registry's seeds (TASK-035.7), each as the card writes it
-        stage.detail = "; ".join(
-            f"{label}: {', '.join(n.name for n in named) or 'none'}"
-            for label, named in (
-                ("places", analysis.places),
-                ("things", analysis.things),
-                ("factions", analysis.factions),
-                ("layout", analysis.layout.places if analysis.layout else []),
+        stage.detail = (
+            "; ".join(
+                f"{label}: {', '.join(n.name for n in named) or 'none'}"
+                for label, named in (
+                    ("places", analysis.places),
+                    ("things", analysis.things),
+                    ("factions", analysis.factions),
+                    ("layout", analysis.layout.places if analysis.layout else []),
+                )
             )
-        ) + "".join(
-            f"; ruled: {r.ruling}" for r in (analysis.layout.rulings if analysis.layout else [])
+            + "".join(
+                f"; ruled: {r.ruling}" for r in (analysis.layout.rulings if analysis.layout else [])
+            )
+            + "".join(
+                f"; gauge: {g.label} {g.start}{g.unit}" + (f' ("{g.driver}")' if g.driver else "")
+                for g in (analysis.gauges.gauges if analysis.gauges else [])
+            )
         )
     state.analysis = analysis
 

@@ -262,5 +262,30 @@ class ReviewMode(StrEnum):
     NONE = "none"  # the final check: never
 
 
+# --- TASK-036: gauges ------------------------------------------------------------------------------------------
+
+
+class GaugeDirection(StrEnum):
+    DOWN = "down"
+    UP = "up"
+
+
+class GaugeStep(StrEnum):
+    """How big a change of a gauge is: the adjudicator labels it, the gauge's definition gives the amount."""
+
+    SMALL = "small"
+    MODERATE = "moderate"
+    MAJOR = "major"
+
+
+class GaugeSource(StrEnum):
+    """Who wrote a change of a gauge (``gauges.write``, the one write path)."""
+
+    START = "start"  # the value the game starts with (ingestion)
+    ADJUDICATOR = "adjudicator"  # a labelled step, with this turn's accepted event as its cause
+    PLAYER = "player"  # the player's edit
+    REMOVED = "removed"  # the player removed the gauge
+
+
 # The milestones the story still works towards.
 OPEN_MILESTONES = frozenset({MilestoneStatus.PENDING, MilestoneStatus.ACTIVE})

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern import nlp
 from agentic_tavern.game import card_calendar as cal
+from agentic_tavern.game import gauges as G
 from agentic_tavern.game import places as PL
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.entities import find, key, label, merge, place_of, set_place
@@ -186,6 +187,9 @@ def commit(
         else:
             source = EventSource.GM
         add_event(ev.description, actors, witnesses, public=ev.public, source=source)
+
+    # TASK-036: the gauges this beat moves, each caused by one of the accepted events just recorded (T<turn>.<n>)
+    gauges = G.apply(game, res.gauge_changes, res.accepted_events)
 
     for words, heard in _unrecorded_speech(game, action, res, names) if action else []:
         add_event(
@@ -535,6 +539,7 @@ def commit(
         arc=arc,
         calendar=calendar,
         places=places,
+        gauges=gauges,
     )
 
 

@@ -17,6 +17,7 @@ from agentic_tavern.cards import render_macros
 from agentic_tavern.models import PLAYER_ID
 
 from . import budget as B
+from . import gauges as G
 from . import prompts as P
 from .enums import STORY_KINDS, EntryKind, ProseLength, Purpose
 from .ids import is_adhoc, profiled, resolve_one
@@ -90,7 +91,13 @@ def writer_system(game: GameState) -> str:
     actors, and leave at a chapter's start once long silent (``ids.profiled``); each change misses the cache once."""
     player = game.player
     a = game.base.analysis
-    style = "\n".join(f"- {s}" for s in (a.style_directives if a else []))
+    # TASK-036: on a card with gauges the engine writes the status line, and the writer is told so
+    style = "\n".join(
+        [
+            *(f"- {s}" for s in G.directives(game, a.style_directives if a else [])),
+            *([rule] if (rule := G.writer_rule(game)) else []),
+        ]
+    )
     sheets = (
         "\n\n".join(_character_sheet(game, c.id) for c in profiled(game)) or "(no other characters)"
     )
@@ -98,7 +105,9 @@ def writer_system(game: GameState) -> str:
     if a:
         s = a.setting
         world = f"{s.name} — {s.genre}; {s.era}. {s.tone}\n{s.summary}"
-    sample = render_macros(game.card_first_mes, game.base.card_name, player.name).strip()
+    sample = G.strip(  # TASK-036: the opening's own status line is the engine's
+        game, render_macros(game.card_first_mes, game.base.card_name, player.name)
+    ).strip()
     if len(sample) > FIRST_MES_SAMPLE_CHARS:
         sample = sample[:FIRST_MES_SAMPLE_CHARS].rsplit(" ", 1)[0] + " …"
     looks = f", {player.appearance}" if player.appearance else ""
@@ -327,6 +336,7 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
     ]
     if newcomers:
         lines.append("Who they are — " + " | ".join(newcomers))
+    lines += G.writer_note(game)  # TASK-036: the conditions in force, and the readings
     if game.avoid_phrases:
         lines.append(
             "Do not reuse these recent phrases: "
@@ -437,7 +447,9 @@ def _history(game: GameState, start: int, before_turn: int) -> list[dict]:
             user = e.prompt or pending
             if user:
                 add("user", user)
-            add("assistant", e.text)
+            add(
+                "assistant", G.strip(game, e.text)
+            )  # TASK-036: the engine's line is not the writer's
             pending = ""
         else:  # 0.1.0 saves: narration / dialogue entries
             if pending:

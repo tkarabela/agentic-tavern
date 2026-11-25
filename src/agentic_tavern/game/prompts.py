@@ -24,6 +24,7 @@ from agentic_tavern.settings import GameSettings, NlpSettings
 from . import budget as B
 from . import card_calendar as cal
 from . import entities as E
+from . import gauges as G
 from . import knowledge as K
 from . import places as PL
 from .enums import (
@@ -171,7 +172,10 @@ def world_brief(game: GameState) -> str:
 def shared_context(game: GameState) -> str:
     """Identical for every planner role and every call of a game: keep it free of anything that changes."""
     a = game.base.analysis
-    style = "\n".join(f"- {s}" for s in (a.style_directives if a else [])) or "(none)"
+    # TASK-036: on a card with gauges, the card's sentences about its status line are the engine's to keep
+    style = (
+        "\n".join(f"- {s}" for s in G.directives(game, a.style_directives if a else [])) or "(none)"
+    )
     # TASK-037.4: the card's layout, when it states one (stable for the whole game, so it stays in the prefix)
     layout = PL.layout_section(game)
     places = (
@@ -274,7 +278,7 @@ def _entry_line(game: GameState, e: Entry, text: str = "") -> str:
         EntryKind.NARRATION: "Narrator",
         EntryKind.PROSE: "Narrator",
     }.get(e.kind) or name_of(game, e.speaker_id)
-    return f"[turn {e.turn}] {who}: {text or e.text}"
+    return f"[turn {e.turn}] {who}: {G.strip(game, text or e.text)}"  # TASK-036: without the engine's line
 
 
 def transcript(
@@ -949,6 +953,9 @@ def director_user(
                 f"CURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
                 f"SCENE:\n{public_scene(game)}\n\n"
                 + (f"{calendar}\n\n" if (calendar := cal.turn_section(game)) else "")  # TASK-034
+                + (  # TASK-036
+                    f"{gauges}\n\n" if (gauges := G.planner_section(game, director=True)) else ""
+                )
                 + f"PACING:\n{pacing(game, chapter_turns, slow=slows_down(action))}\n\n"
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
@@ -1121,7 +1128,14 @@ def actor_user(
             ),  # append-only: grows at the end
             B.Section(f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\n"),
             transcript_section(game, "WHAT YOU HAVE WITNESSED RECENTLY:\n", viewer=cid),
-            B.Section(f"YOUR CURRENT STATE:\n{state}\n\n"),
+            B.Section(
+                f"YOUR CURRENT STATE:\n{state}\n\n"
+                + (  # TASK-036: the readings this character can see, and the conditions in force
+                    f"WHAT YOU SENSE:\n{sensed}\n\n"
+                    if (sensed := G.actor_section(game, cid))
+                    else ""
+                )
+            ),
             B.Section(  # after the stable prefix: this list changes every beat
                 "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n",
                 [f"- [{e.id}] {e.description}" for e in recalled or ()],
@@ -1449,6 +1463,9 @@ def adjudicator_user(
                     f"{calendar}\n\n"
                     if (calendar := cal.turn_section(game, adjudicator=True))
                     else ""
+                )
+                + (  # TASK-036
+                    f"{gauges}\n\n" if (gauges := G.planner_section(game, adjudicator=True)) else ""
                 )
                 + (
                     f"PLACES (ids for scene_update.place_id):\n{places}\n\n"

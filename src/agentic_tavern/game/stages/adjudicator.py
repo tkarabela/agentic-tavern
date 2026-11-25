@@ -4,10 +4,11 @@ writer narrates."""
 from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
+from agentic_tavern.game import gauges as G
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import ArcState, FinaleAnswer, StepKind
-from agentic_tavern.game.llm_schemas import Adjudication, DatedAdjudication, FinaleRead
+from agentic_tavern.game.llm_schemas import Adjudication, FinaleRead, adjudication_output
 from agentic_tavern.game.planner_checks import (
     adjudication_problems,
     fix_belongings,
@@ -105,7 +106,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         if read is not None and read.answer != FinaleAnswer.NONE:
             game.finale_reads[game.turn] = read
         system = P.system(game, P.ADJUDICATOR_SYSTEM)
-        output = Adjudication if cal.active(game) is None else DatedAdjudication  # TASK-034
+        output = adjudication_output(  # TASK-034, TASK-036
+            dated=cal.active(game) is not None, gauged=G.active(game) is not None
+        )
         res = await ctx.planner.structured(
             stage="adjudicator",
             label="adjudicate beat",
@@ -137,6 +140,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             + fix_finale(game, res, turn.action, read)
             + fix_belongings(game, res, turn.action)
             + _fix_calendar(game, turn, res)
+            + G.fix_changes(game, res)  # TASK-036
         )
         st.summary = (
             (f"answer {read.answer} · " if read is not None else "")

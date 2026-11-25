@@ -4,6 +4,7 @@ revises the arc when the player has gone their own way."""
 from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
+from agentic_tavern.game import gauges as G
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import (
@@ -72,6 +73,8 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         return "player changes the scene"
     if action.lets_time_pass and game.arc_state == ArcState.FINALE and not climax_resolved(game):
         return "the player waits — time passes, and what was due comes due"
+    if gauge := G.director_reason(game):  # TASK-036: a threshold crossed, or a gauge at its floor
+        return gauge
     if game.beat_status == BeatStatus.BLOCKED or (
         game.beat_status == BeatStatus.LANDED and game.turn - game.beat_turn >= MIN_BEAT_TURNS
     ):  # beats span turns: a beat that "landed" on its first turn still gets a turn to unfold
@@ -252,6 +255,7 @@ def apply_director(
         game.last_arc_turn = game.turn  # the arc has adapted to the player's path
 
     game.last_director_turn = game.turn
+    G.director_ran(game)  # TASK-036: it has seen the crossings
     game.force_director = False
     game.pending_ooc = ""
     urgent = set(resolve(game, d.urgent_character_ids, allow_player=False)) | set(entering)

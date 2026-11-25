@@ -67,6 +67,8 @@ class NormalizedCard(BaseModel):
     # TASK-034: the card's calendar as its author set it (``extensions.agentic_tavern.calendar``, in the form of
     # ``models.CardCalendar``); ingestion takes it in place of extracting one. None: not set
     calendar: dict[str, Any] | None = None
+    # TASK-036: the same for its gauges (``extensions.agentic_tavern.gauges``, in the form of ``models.CardGauges``)
+    gauges: dict[str, Any] | None = None
 
     @property
     def greetings(self) -> list[str]:
@@ -191,6 +193,7 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
     depth_prompt = _str(depth_prompt.get("prompt")) if isinstance(depth_prompt, dict) else ""
     ours = extensions.get(EXTENSION)
     calendar = ours.get("calendar") if isinstance(ours, dict) else None
+    gauges = ours.get("gauges") if isinstance(ours, dict) else None
 
     digest = hashlib.sha256(card_json.encode("utf-8")).hexdigest()[:10]
     return NormalizedCard(
@@ -212,6 +215,7 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
         character_book=_lore_entries(data.get("character_book")),
         depth_prompt=depth_prompt,
         calendar=calendar if isinstance(calendar, dict) else None,
+        gauges=gauges if isinstance(gauges, dict) else None,
     )
 
 

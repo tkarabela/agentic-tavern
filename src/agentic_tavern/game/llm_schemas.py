@@ -27,6 +27,8 @@ from .enums import (
     Feasibility,
     FinaleAnswer,
     FinaleMove,
+    GaugeDirection,
+    GaugeStep,
     IssueKind,
     LinkState,
     Materiality,
@@ -461,6 +463,39 @@ class BeatSheet(BaseModel):
     length: ProseLength = _f("short = 1 paragraph, medium = 2-3, long = 4-5", ProseLength.MEDIUM)
 
 
+class GaugeChangeRequest(BaseModel):
+    """TASK-036: a change of one of the card's gauges, labelled by the adjudicator; the engine gives the amount."""
+
+    id: str = _f("The gauge's id, as listed under GAUGES (e.g. 'o2')")
+    direction: GaugeDirection = _f("down or up", GaugeDirection.DOWN)
+    step: GaugeStep = _f(
+        "small = a slight change; moderate = a clear one; major = a sharp one (a single cause at its worst)",
+        GaugeStep.SMALL,
+    )
+    event: str = _f(
+        "The accepted event of this beat that causes it, copied word for word from accepted_events above"
+    )
+
+
+class GaugeRuleCheck(BaseModel):
+    """TASK-036 (EXP-079): the adjudicator's verdict on one gauge's rule this beat; the engine makes the step."""
+
+    id: str = _f("The gauge's id, as listed under GAUGES (e.g. 'o2')")
+    happened: bool = _f(
+        "Does the rule's cause happen in this beat? Judge it as the rule's subject would take what is said and done "
+        "in this beat, not by whether the prose already shows the gauge move"
+    )
+    event: str = _f(
+        "If it happened: the accepted event of this beat that shows the cause, copied word for word from "
+        "accepted_events above. Empty if not",
+        "",
+    )
+    step: GaugeStep = _f(
+        "If it happened: small = slightly; moderate = clearly; major = the cause at its worst",
+        GaugeStep.SMALL,
+    )
+
+
 class Adjudication(BaseModel):
     new_people: list[NewPerson] = _f(
         "Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by "
@@ -483,6 +518,9 @@ class Adjudication(BaseModel):
     milestone_updates: list[MilestoneUpdate] = []
     # TASK-034: the calendar's events this beat plays; asked for only on a card with a calendar (``DatedAdjudication``)
     calendar_played: SkipJsonSchema[list[str]] = []
+    # TASK-036: the gauges this beat moves; asked for only on a card with gauges (``GaugedAdjudication``)
+    gauge_rules: SkipJsonSchema[list[GaugeRuleCheck]] = []
+    gauge_changes: SkipJsonSchema[list[GaugeChangeRequest]] = []
     npc_updates: list[NPCUpdate] = []
     beat_status: BeatStatus = _f(
         "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress",
@@ -632,6 +670,34 @@ class DatedAdjudication(Adjudication):
         "due), never an event of a later day. Empty if none",
         [],
     )
+
+
+GAUGE_RULES = (
+    "One verdict for each gauge that has a rule under GAUGES, every beat: whether the rule's cause happens in this "
+    "beat, with the accepted event that shows it. The engine moves the gauge by the rule"
+)
+GAUGE_CHANGES = (
+    "Only changes the rules above do not make (GAUGES): a gauge with no rule, or one moving against its rule, once "
+    "each, with the accepted event of this beat that moves it; with none, leave it out. Empty if nothing else moves one"
+)
+
+
+class GaugedAdjudication(Adjudication):
+    gauge_rules: list[GaugeRuleCheck] = _f(GAUGE_RULES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as gauge_changes
+    gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - the field asked for on a card with gauges; the engine reads it as the parent's
+
+
+class DatedGaugedAdjudication(DatedAdjudication):
+    gauge_rules: list[GaugeRuleCheck] = _f(GAUGE_RULES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as gauge_changes
+    gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as above
+
+
+def adjudication_output(*, dated: bool, gauged: bool) -> type[Adjudication]:
+    """The adjudicator's schema: the calendar's field on a card with a calendar (TASK-034), the gauges' on a card
+    with gauges (TASK-036); on a card with neither it is ``Adjudication``, as before."""
+    if gauged:
+        return DatedGaugedAdjudication if dated else GaugedAdjudication
+    return DatedAdjudication if dated else Adjudication
 
 
 class DatedChapterPlan(ChapterPlan):

@@ -14,6 +14,7 @@ from agentic_tavern.util import slugify
 
 from . import card_calendar as cal
 from . import entities as E
+from . import gauges as G
 from . import places as PL
 from .clock import NEXT_DAY, WEEKDAY, day_part
 from .enums import (
@@ -542,6 +543,9 @@ def adjudication_problems(
     problems += cal.time_problems(game, res.scene_update.time, action)
     problems += cal.update_problems(game, res.milestone_updates)
     problems += cal.played_problems(game, res.calendar_played)
+    problems += G.change_problems(
+        game, res
+    )  # TASK-036: the card's gauges (none on a card without them)
     return (
         problems  # lines for an actor who made no proposal: ``fix_silent_lines``, without a retry
     )
