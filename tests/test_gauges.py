@@ -23,6 +23,7 @@ from agentic_tavern.game.llm_schemas import (
     DirectorTurn,
     GaugeChangeRequest,
     GaugedAdjudication,
+    GaugeRuleCheck,
     PlayerAction,
     adjudication_output,
 )
@@ -32,7 +33,14 @@ from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.stages.director import director_reason
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.llm.client import json_schema, schema_hint
-from agentic_tavern.models import CardAnalysis, CardGauge, CardGauges, GaugeThreshold, SessionState
+from agentic_tavern.models import (
+    CardAnalysis,
+    CardGauge,
+    CardGauges,
+    CharacterRecord,
+    GaugeThreshold,
+    SessionState,
+)
 from tests.fakes import FakeLLM, last_prose, models, sheet
 
 RULE = "Oxygen falls when MARGUERITE is displeased."
@@ -95,6 +103,16 @@ def displeased(
             AcceptedEvent(
                 description="MARGUERITE, displeased, throttles the vents on Deck 2.",
                 actor_ids=["lucy"],
+            )
+        ],
+        gauge_rules=[
+            GaugeRuleCheck(
+                id="o2",
+                happened=direction == GaugeDirection.DOWN,
+                event="MARGUERITE, displeased, throttles the vents on Deck 2."
+                if direction == GaugeDirection.DOWN
+                else "",
+                step=step,
             )
         ],
         gauge_changes=[
@@ -213,6 +231,7 @@ def test_a_saved_game_keeps_its_gauges_and_log(gauged):
 def test_a_change_without_a_cause_is_refused_and_fed_back(gauged):
     res = displeased(gauged)
     assert G.change_problems(gauged, res) == []
+    res.gauge_rules = [res.gauge_rules[0].model_copy(update={"happened": False, "event": ""})]
     res.gauge_changes[0].event = "She is displeased."  # no accepted event says so
     problems = adjudication_problems(gauged, {}, res, PlayerAction(summary="talks"))
     assert any("gauge_changes[0]: o2 has no cause" in p for p in problems)
@@ -264,7 +283,8 @@ def test_a_rise_needs_a_cause_of_its_own(gauged):
 def test_a_card_without_gauges_refuses_any_change(game):
     res = displeased(game)
     assert G.change_problems(game, res) == [
-        "gauge_changes[0]: this card keeps no gauges: leave gauge_changes empty"
+        "gauge_rules[0]: this card keeps no gauges: leave gauge_rules empty",
+        "gauge_changes[0]: this card keeps no gauges: leave gauge_changes empty",
     ]
 
 
@@ -320,9 +340,7 @@ def test_the_planners_see_values_rules_last_causes_and_thresholds(gauged):
     assert "Steps: small 3, moderate 7, major 12." in text
     assert "Last changes: turn 3 -7 (T3.1: MARGUERITE, displeased" in text
     assert "Ahead: at 50%: the air is thin" in text and "[hull] Hull: 98%" in text
-    assert (
-        "No rule of its own" in text and "In gauge_changes, move a gauge only for a cause" in text
-    )
+    assert "No rule of its own" in text and "give your verdict in gauge_rules" in text
     assert "GAUGES" in P.adjudicator_user(gauged, PlayerAction(summary="x"), {})
     assert "GAUGES" in P.director_user(gauged, PlayerAction(summary="x"), "periodic check")
 
@@ -495,3 +513,70 @@ def test_the_planners_transcript_leaves_the_engine_s_line_out(gauged):
     assert "[O₂" in gauged.transcript[-1].text
     assert P.transcript(gauged).endswith("Narrator: The vents sigh.")
     assert P.transcript(gauged, viewer="lucy").endswith("Narrator: The vents sigh.")
+
+
+def test_a_verdict_alone_moves_the_ruled_gauge_by_its_rule(gauged):
+    """EXP-079: the adjudicator says whether the rule's cause happened; the engine makes the step."""
+    res = displeased(gauged)
+    res.gauge_changes = []
+    assert G.change_problems(gauged, res) == []
+    assert G.fix_changes(gauged, res) == []
+    assert [(c.id, c.direction, c.step) for c in res.gauge_changes] == [
+        ("o2", GaugeDirection.DOWN, GaugeStep.MODERATE)
+    ]
+    G.apply(gauged, res.gauge_changes, res.accepted_events)
+    assert G.value(gauged, "o2") == 93
+
+
+def test_a_verdict_and_a_change_of_the_same_gauge_move_it_once(gauged):
+    res = displeased(gauged)
+    G.fix_changes(gauged, res)
+    assert len([c for c in res.gauge_changes if c.id == "o2"]) == 1
+
+
+def test_a_missing_verdict_is_fed_back_and_the_gauge_holds(gauged):
+    res = displeased(gauged)
+    res.gauge_rules, res.gauge_changes = [], []
+    assert any("no verdict for o2" in p for p in G.change_problems(gauged, res))
+    assert G.fix_changes(gauged, res) == ["gauge verdict missing (o2): the gauge holds"]
+    assert res.gauge_changes == []
+
+
+def test_a_verdict_without_its_event_is_refused(gauged):
+    res = displeased(gauged)
+    res.gauge_changes = []
+    res.gauge_rules[0].event = "She is cross."
+    assert any(p.startswith("gauge_rules[0]") for p in G.change_problems(gauged, res))
+    G.fix_changes(gauged, res)
+    assert res.gauge_changes == []
+
+
+def test_a_verdict_that_nothing_happened_holds_the_gauge(gauged):
+    res = displeased(gauged)
+    res.gauge_changes = []
+    res.gauge_rules[0].happened = False
+    assert G.change_problems(gauged, res) == []
+    G.fix_changes(gauged, res)
+    assert res.gauge_changes == []
+
+
+def test_a_verdict_citing_an_event_without_the_rules_subject_is_refused(gauged):
+    """EXP-079: the cause of "Oxygen falls when MARGUERITE is displeased." is shown by what MARGUERITE does."""
+    o2, hull = G.get(gauged, "o2"), G.get(gauged, "hull")
+    assert o2 is not None and hull is not None
+    gauged.base.characters.append(
+        CharacterRecord(id="marguerite", name="MARGUERITE", source_card_id="test-card")
+    )
+    assert G._subjects(gauged, hull) == []
+    assert [sid for sid, _ in G._subjects(gauged, o2)]
+    res = displeased(gauged)
+    res.gauge_changes = []
+    res.accepted_events.append(
+        AcceptedEvent(description="Abara orders the crew back to the airlock.", actor_ids=["abara"])
+    )
+    res.gauge_rules[0].event = "Abara orders the crew back to the airlock."
+    problems = G.change_problems(gauged, res)
+    assert any("does nothing in it" in p for p in problems)
+    G.fix_changes(gauged, res)
+    assert res.gauge_changes == []
+    assert G.change_problems(gauged, displeased(gauged)) == []  # her own act shows the cause

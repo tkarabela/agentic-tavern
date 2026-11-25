@@ -2669,6 +2669,35 @@ export interface components {
       change: string;
     };
     /**
+     * GaugeRuleCheck
+     * @description TASK-036 (EXP-079): the adjudicator's verdict on one gauge's rule this beat; the engine makes the step.
+     */
+    GaugeRuleCheck: {
+      /**
+       * Event
+       * @description If it happened: the accepted event of this beat in which the rule's subject shows it (what they do about it), copied word for word from accepted_events above. Empty if not
+       * @default
+       */
+      event: string;
+      /**
+       * Happened
+       * @description Does the rule's cause happen in this beat? Judge it as the rule's subject would take what is said and done in this beat, not by whether the prose already shows the gauge move
+       * @default
+       */
+      happened: boolean;
+      /**
+       * Id
+       * @description The gauge's id, as listed under GAUGES (e.g. 'o2')
+       * @default
+       */
+      id: string;
+      /**
+       * @description If it happened: small = slightly; moderate = clearly; major = the cause at its worst
+       * @default small
+       */
+      step: components["schemas"]["GaugeStep"];
+    };
+    /**
      * GaugeSource
      * @description Who wrote a change of a gauge (``gauges.write``, the one write path).
      * @enum {string}

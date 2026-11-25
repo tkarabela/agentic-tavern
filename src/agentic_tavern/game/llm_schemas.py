@@ -477,6 +477,25 @@ class GaugeChangeRequest(BaseModel):
     )
 
 
+class GaugeRuleCheck(BaseModel):
+    """TASK-036 (EXP-079): the adjudicator's verdict on one gauge's rule this beat; the engine makes the step."""
+
+    id: str = _f("The gauge's id, as listed under GAUGES (e.g. 'o2')")
+    happened: bool = _f(
+        "Does the rule's cause happen in this beat? Judge it as the rule's subject would take what is said and done "
+        "in this beat, not by whether the prose already shows the gauge move"
+    )
+    event: str = _f(
+        "If it happened: the accepted event of this beat in which the rule's subject shows it (what they do about "
+        "it), copied word for word from accepted_events above. Empty if not",
+        "",
+    )
+    step: GaugeStep = _f(
+        "If it happened: small = slightly; moderate = clearly; major = the cause at its worst",
+        GaugeStep.SMALL,
+    )
+
+
 class Adjudication(BaseModel):
     new_people: list[NewPerson] = _f(
         "Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by "
@@ -500,6 +519,7 @@ class Adjudication(BaseModel):
     # TASK-034: the calendar's events this beat plays; asked for only on a card with a calendar (``DatedAdjudication``)
     calendar_played: SkipJsonSchema[list[str]] = []
     # TASK-036: the gauges this beat moves; asked for only on a card with gauges (``GaugedAdjudication``)
+    gauge_rules: SkipJsonSchema[list[GaugeRuleCheck]] = []
     gauge_changes: SkipJsonSchema[list[GaugeChangeRequest]] = []
     npc_updates: list[NPCUpdate] = []
     beat_status: BeatStatus = _f(
@@ -652,18 +672,23 @@ class DatedAdjudication(Adjudication):
     )
 
 
+GAUGE_RULES = (
+    "One verdict for each gauge that has a rule under GAUGES, every beat: whether the rule's cause happens in this "
+    "beat, with the accepted event that shows it. The engine moves the gauge by the rule"
+)
 GAUGE_CHANGES = (
-    "Only for a cause in this beat (GAUGES): each gauge this beat moves, once, with the accepted event that moves "
-    "it. A gauge moves only when one of this beat's accepted events causes it; with none, leave it out. Empty if "
-    "nothing moves one"
+    "Only changes the rules above do not make (GAUGES): a gauge with no rule, or one moving against its rule, once "
+    "each, with the accepted event of this beat that moves it; with none, leave it out. Empty if nothing else moves one"
 )
 
 
 class GaugedAdjudication(Adjudication):
+    gauge_rules: list[GaugeRuleCheck] = _f(GAUGE_RULES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as gauge_changes
     gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - the field asked for on a card with gauges; the engine reads it as the parent's
 
 
 class DatedGaugedAdjudication(DatedAdjudication):
+    gauge_rules: list[GaugeRuleCheck] = _f(GAUGE_RULES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as gauge_changes
     gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as above
 
 

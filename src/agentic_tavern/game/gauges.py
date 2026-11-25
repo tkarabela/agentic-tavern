@@ -29,7 +29,7 @@ from agentic_tavern.models import CardGauge, CardGauges, GaugeThreshold
 
 from . import entities as E
 from .enums import GaugeDirection, GaugeSource, GaugeStep
-from .ids import resolve
+from .ids import cast, resolve
 from .state import GaugeChange, GaugeDef, Gauges
 
 if TYPE_CHECKING:
@@ -47,6 +47,7 @@ FLOOR_DIRECTOR_PERIOD = (
     2  # at its floor a gauge's meaning is played: the director runs at least this often
 )
 MIN_CAUSE_MATCH = 12  # a cause quoted in part must be at least this long to match an accepted event
+MIN_SUBJECT_NAME = 3  # a shorter alias of the rule's subject would match ordinary words
 _PLACE_FIELDS = {"location", "place", "where", "area", "room", "position"}
 _TIME_FIELDS = {"time", "date", "clock", "day"}
 _SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
@@ -523,22 +524,126 @@ def _refusals(game: GameState, res: Adjudication) -> list[tuple[int, str]]:
     return out
 
 
+def _subjects(game: GameState, d: GaugeDef) -> list[tuple[str, set[str]]]:
+    """EXP-079: the cast members the rule's sentence names (its subject), each with the keys its name is matched by
+    (the full name, and the first name when nobody else shares it); none for a rule that names nobody."""
+    words = f" {E.key(d.driver or '')} "
+    people = cast(game)
+    firsts = [E.key(c.name).split()[0] for c in people if E.key(c.name)]
+    out = []
+    for c in people:
+        full = E.key(c.name)
+        if not full:
+            continue
+        keys = {full} | ({full.split()[0]} if firsts.count(full.split()[0]) == 1 else set())
+        keys = {k for k in keys if len(k) >= MIN_SUBJECT_NAME}
+        if any(f" {k} " in words for k in keys):
+            out.append((c.id, keys))
+    return out
+
+
+def _shows_subject(game: GameState, d: GaugeDef, event: AcceptedEvent) -> bool:
+    """Whether the event shows the rule's subject: it acts in it or the event names it (True for a rule with none)."""
+    subjects = _subjects(game, d)
+    if not subjects:
+        return True
+    actors = set(resolve(game, event.actor_ids))
+    text = f" {E.key(event.description)} "
+    return any(sid in actors or any(f" {k} " in text for k in keys) for sid, keys in subjects)
+
+
+def _rule_refusals(game: GameState, res: Adjudication) -> tuple[list[tuple[int, str]], list[str]]:
+    """EXP-079: the verdicts on the rules refused, by index, with why; and the ruled gauges with no verdict."""
+    out: list[tuple[int, str]] = []
+    if active(game) is None:
+        return [
+            (i, "this card keeps no gauges: leave gauge_rules empty")
+            for i in range(len(res.gauge_rules))
+        ], []
+    ruled = [d for d in defs(game) if d.driver and d.direction is not None]
+    seen: set[str] = set()
+    for i, c in enumerate(res.gauge_rules):
+        d = get(game, c.id)
+        if d is None or d not in ruled:
+            out.append(
+                (
+                    i,
+                    f"'{c.id}' has no rule: give a verdict for {', '.join(r.id for r in ruled)} only",
+                )
+            )
+            continue
+        if d.id in seen:
+            out.append((i, f"{d.id} has two verdicts: give one"))
+            continue
+        seen.add(d.id)
+        if not c.happened:
+            continue
+        k = _cause(c.event, res.accepted_events)
+        if k is None:
+            out.append(
+                (
+                    i,
+                    (
+                        f"{d.id}: the rule's cause happened, but its event is none of this beat's accepted_events: "
+                        "copy the event that shows it word for word (record it first if it is missing)"
+                    ),
+                )
+            )
+        elif not _shows_subject(game, d, res.accepted_events[k]):
+            who = " or ".join(E.name(game, sid) for sid, _ in _subjects(game, d))
+            out.append(
+                (
+                    i,
+                    (
+                        f"{d.id}: the event you name does not show the rule's cause: {who} does nothing in it. If "
+                        f"{who} takes this beat as the rule says, record what {who} does about it as an accepted "
+                        "event and name that one; otherwise the rule's cause did not happen"
+                    ),
+                )
+            )
+    missing = [d.id for d in ruled if d.id not in seen]
+    return out, missing
+
+
 def change_problems(game: GameState, res: Adjudication) -> list[str]:
-    """For the adjudicator's retry: the changes of gauges that are refused, and why."""
-    return [f"gauge_changes[{i}]: {why}" for i, why in _refusals(game, res)]
+    """For the adjudicator's retry: the verdicts and changes of gauges that are refused, and why."""
+    refused, missing = _rule_refusals(game, res)
+    out = [f"gauge_rules[{i}]: {why}" for i, why in refused]
+    out += [
+        f"gauge_rules: no verdict for {gid}: say whether its rule's cause happens in this beat"
+        for gid in missing
+    ]
+    return out + [f"gauge_changes[{i}]: {why}" for i, why in _refusals(game, res)]
 
 
 def fix_changes(game: GameState, res: Adjudication) -> list[str]:
-    """What ``change_problems`` still finds after the retry is left out, and said."""
+    """What ``change_problems`` still finds after the retry is left out, and said; then each verdict that its rule's
+    cause happened becomes the gauge's change in the rule's direction (EXP-079), unless gauge_changes already moves
+    that gauge."""
+    from .llm_schemas import GaugeChangeRequest  # noqa: PLC0415 - llm_schemas imports this module's types
+
+    notes: list[str] = []
     refused = _refusals(game, res)
-    if not refused:
-        return []
-    drop = {i for i, _ in refused}
-    notes = [
-        f"gauge change refused ({res.gauge_changes[i].id} {res.gauge_changes[i].direction}): {why}"
-        for i, why in refused
-    ]
-    res.gauge_changes = [c for i, c in enumerate(res.gauge_changes) if i not in drop]
+    if refused:
+        drop = {i for i, _ in refused}
+        notes += [
+            f"gauge change refused ({res.gauge_changes[i].id} {res.gauge_changes[i].direction}): {why}"
+            for i, why in refused
+        ]
+        res.gauge_changes = [c for i, c in enumerate(res.gauge_changes) if i not in drop]
+    rule_refused, missing = _rule_refusals(game, res)
+    notes += [f"gauge verdict refused ({res.gauge_rules[i].id}): {why}" for i, why in rule_refused]
+    notes += [f"gauge verdict missing ({gid}): the gauge holds" for gid in missing]
+    drop = {i for i, _ in rule_refused}
+    res.gauge_rules = [c for i, c in enumerate(res.gauge_rules) if i not in drop]
+    moved = {d.id for c in res.gauge_changes if (d := get(game, c.id)) is not None}
+    for c in res.gauge_rules:
+        d = get(game, c.id)
+        if c.happened and d is not None and d.direction is not None and d.id not in moved:
+            res.gauge_changes.append(
+                GaugeChangeRequest(id=d.id, direction=d.direction, step=c.step, event=c.event)
+            )
+            moved.add(d.id)
     return notes
 
 
@@ -646,13 +751,15 @@ def _gauge_line(game: GameState, d: GaugeDef) -> str:
 
 
 ADJUDICATOR_RULES = (
-    "In gauge_changes, move a gauge only for a cause in this beat: one of your accepted_events, copied word for word "
-    "into event. Follow the card's rule: when its cause happens in this beat, record what it does as an accepted "
-    "event and move the gauge with it, by the step the cause is worth; when it does not happen, the gauge stays. A "
-    "change against the rule's direction needs a cause of its own in this beat (the cause relents, what the gauge "
-    "measures is restored). A gauge with no rule moves only when an accepted event damages or restores what it "
-    "measures. While a threshold is in force, this beat plays what it changes. The engine writes the status line: "
-    "never put it, or the numbers, in the beat sheet."
+    "Each beat, for each gauge with a rule, give your verdict in gauge_rules: does the rule's cause happen in this "
+    "beat? Judge it as the rule's subject would take what is said and done in the beat (what crosses them, what they "
+    "would mind), not by whether the prose already shows the gauge move. When it happens, record what the rule's "
+    "subject does about it as an accepted event and name that event (an event the subject is absent from shows no "
+    "cause); the engine moves the gauge by the rule, by the step you give. When it does not, the gauge stays. In gauge_changes, only what the rules do not make, each with one of your accepted_events "
+    "copied word for word: a change against a rule's direction needs a cause of its own in this beat (the cause "
+    "relents, what the gauge measures is restored); a gauge with no rule moves only when an accepted event damages "
+    "or restores what it measures. While a threshold is in force, this beat plays what it changes. The engine writes "
+    "the status line: never put it, or the numbers, in the beat sheet."
 )
 
 
