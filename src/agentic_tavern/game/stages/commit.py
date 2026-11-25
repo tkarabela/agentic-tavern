@@ -319,7 +319,13 @@ def commit(
     }
     if objects:
         before_objects = list(game.scene.notable_objects)
-        places += PL.set_things(game, objects, arriving=moved and not new_place, put_down=parted)
+        places += PL.set_things(
+            game,
+            objects,
+            arriving=moved and not new_place,
+            put_down=parted,
+            left=came_from if moved else "",
+        )
         if game.scene.notable_objects != before_objects:
             scene_changes.append(f"objects → {'; '.join(game.scene.notable_objects)}")
     # what the player carries goes with them, but what they held a moment ago is put away when the time moves on

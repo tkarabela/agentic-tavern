@@ -136,8 +136,11 @@ def test_a_carried_thing_listed_here_is_refused_unless_put_down(game):
     )
     put = SceneUpdate(objects=[f"[{lamp}] a lamp on the table"], player_loses=[lamp])
     assert place_problems(game, Adjudication(scene_update=put)) == []
-    bad = SceneUpdate(objects=["[i99] a ghost"])
-    assert any("no listed thing" in p for p in place_problems(game, Adjudication(scene_update=bad)))
+    invented = SceneUpdate(objects=["[i99] a ghost"])  # an id nothing has: a new thing, no retry
+    assert place_problems(game, Adjudication(scene_update=invented)) == []
+    game.turn += 1
+    commit(game, {}, Adjudication(scene_update=invented))
+    assert [t.name for t in PL.things(game, game.scene.place_id)] == ["a ghost"]
 
 
 # --- links (TASK-037.5) ---------------------------------------------------------------------------------------------
@@ -354,3 +357,17 @@ def test_a_place_declared_the_same_as_another_brings_its_things_and_ways(game):
         "p2"
     ]
     assert game.last_seen["maine"] == bar
+
+
+def test_a_thing_of_the_place_left_listed_on_a_move_stays_there_with_no_retry(game):
+    bar = game.scene.place_id
+    res = Adjudication(
+        scene_update=SceneUpdate(
+            location="the back alley", objects=["[i1] the shard", "a dumpster"]
+        )
+    )
+    assert place_problems(game, res) == []
+    game.turn += 1
+    changes = commit(game, {}, res)
+    assert PL.where(game, "i1") == bar and [t.name for t in PL.things(game, "p2")] == ["a dumpster"]
+    assert any("left where it is: a shard [i1]" in n for n in changes.places)

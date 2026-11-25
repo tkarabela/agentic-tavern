@@ -129,13 +129,15 @@ def set_things(
     *,
     arriving: bool = False,
     put_down: frozenset[str] | set[str] = frozenset(),
+    left: str = "",
 ) -> list[str]:
     """The adjudicator's complete list of what is in the scene's place now. A line with a thing's id keeps that thing
     (its new wording replaces the old); one with no id is the thing here it names exactly, else a new thing. A thing
     here that the list leaves out is gone. ``arriving``: the scene entered the place this turn and the list was written
     before its things were shown, so nothing stored is dropped and the list only adds. ``put_down``: the carried items
     the player parts with this turn (``player_loses``); one of them listed here is put down here. A carried item listed
-    and not parted with stays carried. Returns the change notes."""
+    and not parted with stays carried. ``left``: the place the scene left this turn; a thing of it in the list stays
+    there. Returns the change notes."""
     p = here(game)
     if p is None:
         return []
@@ -165,6 +167,11 @@ def set_things(
             tid = t.id
         if tid in carried and tid not in put_down:
             notes.append(f"kept carried, not listed here: {t.name} [{tid}]")
+            continue
+        if left and where(game, tid) == left:
+            # the list of the place the scene moves to, carrying a thing of the place it left: the thing stays
+            # where it is (EXP-075: the galley doorway listed from the junction)
+            notes.append(f"left where it is: {t.name} [{tid}] in {E.label(game, left)}")
             continue
         if text and text != t.name:
             t.name = " ".join(text.split())

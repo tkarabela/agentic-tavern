@@ -450,18 +450,17 @@ def place_problems(game: GameState, res: Adjudication) -> list[str]:
             continue
         t = E.get(game, tid)
         if t is None or t.kind != EntityKind.ITEM:
-            problems.append(
-                f"scene_update.objects[{i}] starts with '{tid}', which is no listed thing: keep the id only of a "
-                "thing listed under Notable things, and write a new thing without one"
-            )
-            continue
+            continue  # an id nothing has: a new thing (``places.set_things``); not worth a retry (EXP-075)
         was = PL.where(game, t.id)
         if was == PL.CARRIED and t.id not in parted:
             problems.append(
                 f"scene_update.objects[{i}] lists [{t.id}] '{t.name}', which the player carries: list it here only "
                 "if the player puts it down in this beat, and then also in player_loses; else leave it out"
             )
-        elif was not in (PL.CARRIED, PL.GONE, "", dest):
+        elif (
+            was not in (PL.CARRIED, PL.GONE, "", dest)
+            and not (dest != game.scene.place_id and was == game.scene.place_id)
+        ):  # on a move, a thing of the place left stays there (``places.set_things``): no retry for it
             problems.append(
                 f"scene_update.objects[{i}] lists [{t.id}] '{t.name}', which is in {E.title(game, was)} [{was}]: a "
                 "thing is in one place. Leave it out of this list, unless someone brings it here in this beat"
