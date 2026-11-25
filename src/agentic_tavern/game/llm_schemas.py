@@ -486,8 +486,8 @@ class GaugeRuleCheck(BaseModel):
         "in this beat, not by whether the prose already shows the gauge move"
     )
     event: str = _f(
-        "If it happened: the accepted event of this beat in which the rule's subject shows it (what they do about "
-        "it), copied word for word from accepted_events above. Empty if not",
+        "If it happened: the accepted event of this beat that shows the cause, copied word for word from "
+        "accepted_events above. Empty if not",
         "",
     )
     step: GaugeStep = _f(

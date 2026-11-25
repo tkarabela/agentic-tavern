@@ -37,7 +37,6 @@ from agentic_tavern.models import (
     CardAnalysis,
     CardGauge,
     CardGauges,
-    CharacterRecord,
     GaugeThreshold,
     SessionState,
 )
@@ -558,25 +557,3 @@ def test_a_verdict_that_nothing_happened_holds_the_gauge(gauged):
     assert G.change_problems(gauged, res) == []
     G.fix_changes(gauged, res)
     assert res.gauge_changes == []
-
-
-def test_a_verdict_citing_an_event_without_the_rules_subject_is_refused(gauged):
-    """EXP-079: the cause of "Oxygen falls when MARGUERITE is displeased." is shown by what MARGUERITE does."""
-    o2, hull = G.get(gauged, "o2"), G.get(gauged, "hull")
-    assert o2 is not None and hull is not None
-    gauged.base.characters.append(
-        CharacterRecord(id="marguerite", name="MARGUERITE", source_card_id="test-card")
-    )
-    assert G._subjects(gauged, hull) == []
-    assert [sid for sid, _ in G._subjects(gauged, o2)]
-    res = displeased(gauged)
-    res.gauge_changes = []
-    res.accepted_events.append(
-        AcceptedEvent(description="Abara orders the crew back to the airlock.", actor_ids=["abara"])
-    )
-    res.gauge_rules[0].event = "Abara orders the crew back to the airlock."
-    problems = G.change_problems(gauged, res)
-    assert any("does nothing in it" in p for p in problems)
-    G.fix_changes(gauged, res)
-    assert res.gauge_changes == []
-    assert G.change_problems(gauged, displeased(gauged)) == []  # her own act shows the cause
