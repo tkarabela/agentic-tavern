@@ -132,6 +132,88 @@ def test_moving_a_player_who_stays_is_a_problem(game):
     assert len(PC.adjudication_problems(game, {}, res, steps)) == 1
 
 
+# TASK-038: the interpreter's record of inputs on which the adjudicator moved the player. The player's own moves
+# (EXP-071.F3's refusals, and the held-out games of EXP-072) ...
+PLAYER_MOVES = [
+    (
+        ["Tests the third rung with her boot", "Follows Ivo down the ladder into the service run"],
+        "",
+    ),
+    (["steps back from the open chase", "starts for the ladder up to the hatch"], ""),
+    (
+        [
+            "climbs the ladder up to the cargo junction, testing the rungs",
+            "goes straight to the terminal",
+        ],
+        "",
+    ),
+    (["crouches down to DOT", "follows DOT toward wherever the power is coming from"], "Lead on."),
+    (["stands and walks on toward the amber terminal"], ""),
+    (["Keeps walking without stopping toward the junction"], ""),
+    (["walks on beside Abara toward the junction and the turn for Airlock C"], ""),
+    (["Falls in on Abara's shoulder and walks back toward Airlock C"], ""),
+    (
+        ["takes Marrin's arm", "glances up at the green door"],
+        "Lead on, Mr. Marrin. I'll be the quiet widow.",
+    ),
+    (["Steps over the ice inside the cold room", "Keeps her hand on Marrin's arm"], ""),
+    ([], "The page stays with her. Take us to Mercer Street now, before the fires are lit."),
+    (["Crosses the velvet rope into the warm red room, heels quiet on the boards"], ""),
+    (["Moves ahead of Adelaide toward the library, laying a trail of frost"], ""),
+    (["drift into the dressing room"], ""),
+    (["falls into step beside Marrin under the umbrella"], ""),
+    (["steps past Marrin into the room"], ""),
+    (["Goes downstairs to the front door"], ""),
+    (["enters the room and looks at the desk"], ""),  # EXP-062, Thistle g31 t9
+]
+# ... and the railroads EXP-034's and EXP-062's readers marked "moved", which stay refused, with a few gestures
+NOT_MOVES = [
+    (["takes the first step down the back stairs, torch switched off"], ""),  # Katya pbase t35
+    (["finds the number and climbs the stoop", "knocks firmly on the door"], ""),  # Leo g31c t28
+    (["Steps onto the humming stone, steadying herself with the lamp"], ""),  # Thistle g31c t16
+    (
+        ["stands up", "lowers the van off the jack", "moves to return Mr. Gong's jack"],
+        "",
+    ),  # SOLSTICE t18
+    (["Stops walking", "Looks toward the pale glint in the brush"], ""),  # Thistle g31 t13
+    (
+        ["straightens up", "draws a breath through her teeth"],
+        "Where did Doyle lodge, Lieutenant?",
+    ),  # Leo t26
+    (["hops into Gloria's driver seat", "turns the key in the ignition"], ""),  # SOLSTICE pfix t19
+    (
+        ["takes Marrin's arm as agreed", "glances at the shut florist's window"],
+        "",
+    ),  # EXP-071 leo-p1 T8
+    (["turns the jet mourning ring once on her finger"], ""),  # EXP-071 leo-d1 T11, a stale place
+    (
+        [],
+        "Thank you for the tea, ship. We'll be back to Airlock C first.",
+    ),  # orison-d2 T12, announced
+    (["At the airlock ring, runs her glove along the seal"], ""),
+    (["follows his gaze to the door"], ""),
+    (["turns her head toward the sound"], ""),
+    (["crosses her arms over her chest"], ""),
+    (["Drifts the candle flame toward the bookshelves"], ""),
+    (["refuses to follow Hollis out"], ""),
+    (["steps up to the studio door"], ""),
+]
+
+
+def test_the_players_own_moves_are_theirs(game):
+    res = Adjudication(scene_update=SceneUpdate(location="Outside the bar"))
+    for acts, speech in PLAYER_MOVES:
+        action = PlayerAction(summary="x", physical_actions=acts, speech=speech)
+        assert PC.player_goes(action), (acts, speech)
+        assert PC.adjudication_problems(game, {}, res, action) == [], (acts, speech)
+    for acts, speech in NOT_MOVES:
+        action = PlayerAction(summary="x", physical_actions=acts, speech=speech)
+        assert not PC.player_goes(action), (acts, speech)
+        problems = PC.adjudication_problems(game, {}, res, action)
+        assert len(problems) == 1, (acts, speech)
+        assert "has not left" in problems[0]
+
+
 def test_a_loss_the_player_did_not_state_is_a_problem_and_is_undone(game):
     game.inventory = [
         CarriedItem(id="i1", name="a brass room key on a heavy fob"),

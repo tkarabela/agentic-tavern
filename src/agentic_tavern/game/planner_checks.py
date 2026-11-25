@@ -513,14 +513,89 @@ _ACT_SHARE = (
 )
 _ACT_MIN_WORDS = 2  # ... and at least this many of them (one shared word is any answer to the act)
 _SUFFIXES = ("ing", "ed", "es", "s")
-# the player's own stated act takes them somewhere (EXP-062: "climbs the stoop", "boards the lift", "enters the room"
-# with leaves_scene false)
+# The player's own stated act takes them somewhere, with leaves_scene false (a move inside one ship or building is not
+# leaving a scene). EXP-062: "boards the lift", "enters the room". TASK-038 (EXP-071.F3): "follows Ivo down the
+# ladder", "climbs the ladder up to the cargo junction", "walks back toward Airlock C", "walks on beside Abara",
+# "starts for the ladder". Still not a move: a step or a perch where they stand, which the adjudicator had turned
+# into being led or taken on (EXP-062.F2: "takes the first step down", "climbs the stoop"; "steps onto one humming
+# stone" became crossing to the rowan), a gesture ("runs her glove along the seal", "follows his gaze to the door").
+_WAY = (
+    r"(?:in|into|inside|out|outside|through|back|down|up|on|onward|ahead|forward|along|across|over|past|after|"
+    r"toward|towards|to|beside|alongside|behind|with|away)"
+)
+# a look or a limb gone along is a gesture ("follows his gaze to the door", "crosses her arms")
+_BODY = (
+    r"(?:his|her|their|its|my|your|the)\s+(?:gaze|eyes?|look|glance|finger|line|hand|arm|leg)s?\b"
+)
+_WORD = r"[\w'\N{RIGHT SINGLE QUOTATION MARK}-]+"
+# up to three words between the verb and the way, none of them a look or a limb
+_ALONG = r"(?:\s+(?!" + _BODY + r")" + _WORD + r"){0,3}?\s+"
 _GOES = re.compile(
-    r"\b(?:enter(?:s|ing)?|board(?:s|ing)?|leav(?:es|ing)|exit(?:s|ing)?|"
-    r"(?:go(?:es|ing)?|went|walks?|walking|heads?|heading|steps?|stepping|climbs?|climbing|slips?|ducks?|follows?|"
-    r"following)\s+(?:in|into|inside|out|outside|through|back to|over to|across to))\b",
+    r"\b(?:enter(?:s|ed|ing)?|board(?:s|ed|ing)?|leav(?:es|ing)|exit(?:s|ed|ing)?|"
+    # a step goes through, in or out (a step down, up to or onto something is a step where they stand); "steps past
+    # Marrin into the room"
+    r"(?:steps?|stepp(?:ed|ing))" + _ALONG + r"(?:in|into|inside|out|outside|through)|"
+    r"(?:steps?|stepp(?:ed|ing))\s+(?:back|over|across)\s+to|"
+    # going: the way may come after what is gone along ("climbs the ladder up to", "follows Ivo down")
+    r"(?:go(?:es|ing)?|went|walk(?:s|ed|ing)?|head(?:s|ed|ing)?|climb(?:s|ed|ing)?|follow(?:s|ed|ing)?|"
+    r"lead(?:s|ing)?|led|hurr(?:y|ies|ied|ying)|return(?:s|ed|ing)?|descend(?:s|ed|ing)?|ascend(?:s|ed|ing)?|"
+    r"mak(?:e|es|ing)\s+(?:her|his|their|my|your)\s+way|wad(?:e|es|ed|ing)|crawl(?:s|ed|ing)?|"
+    r"march(?:es|ed|ing)?|wander(?:s|ed|ing)?|strides?|strode|striding|creep(?:s|ing)?|crept)"
+    + _ALONG
+    + _WAY
+    + r"|"
+    # crossing a threshold into somewhere ("crosses the velvet rope into the warm red room", not "crosses her arms")
+    r"cross(?:es|ed|ing)?"
+    + _ALONG
+    + r"(?:in|into|inside|out|through|to|toward|towards|past|behind)|"
+    # running, slipping, ducking: only straight on the way ("runs out", not "runs her glove along")
+    r"(?:run(?:s|ning)?|ran|slip(?:s|ped|ping)?|duck(?:s|ed|ing)?)\s+" + _WAY + r"|"
+    # moving or drifting, likewise and never "to" ("moves ahead of Adelaide toward the library", "drift into the
+    # dressing room"; not "moves the chair toward the fire", "drifts the candle flame toward the shelf", nor "moves to
+    # return Mr. Gong's jack", EXP-062's SOLSTICE t18, read as a railroad)
+    r"(?:mov(?:e|es|ed|ing)|drift(?:s|ed|ing)?)\s+(?:in|into|inside|out|outside|through|back|on|onward|ahead|along|"
+    r"across|past|after|toward|towards|away)|"
+    # setting off for a place
+    r"(?:start(?:s|ed|ing)?|set(?:s|ting)?\s+off|mak(?:e|es|ing)|head(?:s|ed|ing)?|go(?:es|ing)?)\s+for|"
+    # falling in with someone
+    r"f(?:alls?|ell|alling)\s+(?:in|into)\s+(?:on|with|beside|behind|alongside|step))\b",
     re.IGNORECASE,
 )
+# a word before the verb that makes it a noun or someone else's doing ("the first step down", "her head toward the
+# door", "is led out")
+_GOES_NOUN = re.compile(
+    r"\b(?:a|an|the|his|her|their|its|my|your|first|next|last|one|is|are|being|gets?)\s+$",
+    re.IGNORECASE,
+)
+# ... or the act only put off or refused ("refuses to follow", "does not go in")
+_NOT_GOING = re.compile(
+    r"\b(?:not|never|refuses?|refused|declines?|declined|won't|doesn't|didn't|can't|cannot|pretends?|offers?)"
+    r"(?:\s+to)?\s+$",
+    re.IGNORECASE,
+)
+# the player tells someone to lead or take them, aloud or privately ("Lead on, Mr. Marrin", "Take us to Mercer
+# Street now")
+_LED = re.compile(
+    r"\b(?:lead\s+on|lead\s+the\s+way|lead\s+us|after\s+you|"
+    r"take\s+(?:me|us)\s+(?:"
+    + _WORD
+    + r"\s+){0,2}?(?:to|out|in|inside|back|down|up|home|there|through|away|by)|"
+    r"show\s+(?:me|us)\s+the\s+way)\b",
+    re.IGNORECASE,
+)
+
+
+def player_goes(action: PlayerAction) -> bool:
+    """The player's own act or words this turn take them somewhere: they go, climb, follow, walk on, or tell someone
+    to lead or take them (TASK-038). A move the player leaves to someone else, or only announces, is not theirs."""
+    for act in action.physical_actions:
+        for m in _GOES.finditer(act):
+            before = act[: m.start()]
+            if not _GOES_NOUN.search(before) and not _NOT_GOING.search(before):
+                return True
+    return any(_LED.search(s) for s in (action.speech, action.private_speech) if s)
+
+
 # a text that names the act only to answer it, ask it or put it off does not carry it out
 _NOT_DONE = re.compile(
     r"\b(?:not|never|no|nor|refuses?|refused|declines?|declined|forbids?|won't|doesn't|didn't|can't|cannot|asks?|"
@@ -592,7 +667,7 @@ def _player_act_problems(
         and target != game.scene.place_id
         and not player_moves_on(action)
         and not _skip_is_players(game, action)
-        and not any(_GOES.search(a) for a in action.physical_actions)
+        and not player_goes(action)
     ):
         problems.append(
             f"scene_update moves the player to '{new}', but the player has not left: they go only where "
