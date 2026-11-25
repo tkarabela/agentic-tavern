@@ -1182,7 +1182,7 @@
         "type": "string"
       },
       "CardLayout": {
-        "description": "TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states\nthem.",
+        "description": "TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states\nthem; and TASK-037.8's rulings, settled once where it leaves open how they sit.",
         "properties": {
           "opening_in": {
             "default": "",
@@ -1197,11 +1197,20 @@
             },
             "title": "Places",
             "type": "array"
+          },
+          "rulings": {
+            "description": "Only with listed places: where the card leaves open how they sit to each other and play will need it (which deck is the top), the most plausible reading of the card, settled once; at most 4. Empty when nothing needs settling",
+            "items": {
+              "$ref": "#/components/schemas/LayoutRuling"
+            },
+            "title": "Rulings",
+            "type": "array"
           }
         },
         "required": [
           "places",
-          "opening_in"
+          "opening_in",
+          "rulings"
         ],
         "title": "CardLayout",
         "type": "object"
@@ -3857,6 +3866,30 @@
           "ways"
         ],
         "title": "LayoutPlace",
+        "type": "object"
+      },
+      "LayoutRuling": {
+        "properties": {
+          "places": {
+            "description": "The listed places it is about, by their names as listed in places",
+            "items": {
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "ruling": {
+            "default": "",
+            "description": "One short sentence that settles it, naming the places ('Deck 1 is the top deck and Deck 7 the bottom: the decks are numbered downward')",
+            "title": "Ruling",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ruling",
+          "places"
+        ],
+        "title": "LayoutRuling",
         "type": "object"
       },
       "LayoutWay": {

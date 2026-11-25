@@ -218,9 +218,17 @@ class LayoutPlace(BaseModel):
     )
 
 
+class LayoutRuling(BaseModel):
+    ruling: str = _f(
+        "One short sentence that settles it, naming the places ('Deck 1 is the top deck and Deck 7 the bottom: the "
+        "decks are numbered downward')"
+    )
+    places: list[str] = _f("The listed places it is about, by their names as listed in places", [])
+
+
 class CardLayout(BaseModel):
     """TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states
-    them."""
+    them; and TASK-037.8's rulings, settled once where it leaves open how they sit."""
 
     places: list[LayoutPlace] = _f(
         "Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a "
@@ -230,6 +238,12 @@ class CardLayout(BaseModel):
     )
     opening_in: str = _f(
         "The listed place the card's opening scene is in or part of, by its name; else empty", ""
+    )
+    rulings: list[LayoutRuling] = _f(
+        "Only with listed places: where the card leaves open how they sit to each other and play will need it "
+        "(which deck is the top), the most plausible reading of the card, settled once; at most 4. Empty when "
+        "nothing needs settling",
+        [],
     )
 
 

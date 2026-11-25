@@ -206,7 +206,7 @@ async def _calendar(state: SessionState, card: NormalizedCard, llm: LLMClient) -
 
 async def _layout(state: SessionState, card: NormalizedCard, llm: LLMClient) -> CardLayout:
     """TASK-037.4: the card's layout (no places: it states none), from a call of its own; what is not word for word
-    from the card is left out (``card_layout.clean``)."""
+    from the card is left out (``card_layout.clean_layout``), but for TASK-037.8's rulings on what it leaves open."""
     text = prompts.card_text(card)
     extracted = await llm.structured(
         stage="analyze",  # player-independent: cached with the analysis
@@ -271,6 +271,8 @@ async def _player_independent_stages(
                 ("factions", analysis.factions),
                 ("layout", analysis.layout.places if analysis.layout else []),
             )
+        ) + "".join(
+            f"; ruled: {r.ruling}" for r in (analysis.layout.rulings if analysis.layout else [])
         )
     state.analysis = analysis
 

@@ -1,12 +1,15 @@
 """The card's layout (TASK-037.4): the places a card lays out, what each is part of and the ways between them, kept
-word for word from the card; seeded into the registry when a game starts (``places.seed_layout``).
+word for word from the card; seeded into the registry when a game starts (``places.seed_layout``). Its rulings
+(TASK-037.8) are the one part that is not the card's words: what it leaves open, settled once for every game.
 
 Most cards state none: then the layout has no places and nothing is seeded (TASK-034.1's pattern)."""
 
-from agentic_tavern.models import CardLayout, LayoutPlace, LayoutWay
+from agentic_tavern.models import CardLayout, LayoutPlace, LayoutRuling, LayoutWay
 
 from .card_calendar import _norm
 from .entities import key
+
+RULINGS = 4
 
 
 def _names(layout: CardLayout) -> set[str]:
@@ -42,13 +45,26 @@ def layout_problems(layout: CardLayout, card_text: str) -> list[str]:
         ]
     if layout.opening_in.strip() and key(layout.opening_in) not in names:
         problems.append(f"opening_in names '{layout.opening_in[:40]}', which is not a listed place")
+    if layout.rulings and not names:
+        problems.append("rulings are given with no listed places: leave rulings empty")
+    elif len(layout.rulings) > RULINGS:
+        problems.append(
+            f"{len(layout.rulings)} rulings: give at most {RULINGS}, the ones play will need"
+        )
+    for r in layout.rulings if names else []:
+        if not r.ruling.strip():
+            problems.append("a ruling is empty: give it as one short sentence, or leave it out")
+        if not any(key(n) in names for n in r.places):
+            problems.append(
+                f"the ruling '{r.ruling[:60]}' names no listed place in places: name the places it is about"
+            )
     return problems
 
 
 def clean_layout(layout: CardLayout, card_text: str) -> CardLayout:
     """The extracted layout with what ``layout_problems`` still finds after the retry left out: a place not named
-    in the card, contents or a note not word for word, a parent or a way to an unlisted place. A layout of one place
-    lays out nothing and is none."""
+    in the card, contents or a note not word for word, a parent or a way to an unlisted place, a ruling about no
+    listed place. A layout of one place lays out nothing and is none."""
     text = _norm(card_text)
     kept = [p for p in layout.places if p.name.strip() and _norm(p.name) in text]
     names = {key(p.name) for p in kept}
@@ -71,4 +87,11 @@ def clean_layout(layout: CardLayout, card_text: str) -> CardLayout:
     if len(places) < 2:  # noqa: PLR2004 - a layout puts at least two places together
         return CardLayout()
     opening = layout.opening_in if key(layout.opening_in) in names else ""
-    return CardLayout(places=places, opening_in=opening)
+    rulings = [
+        LayoutRuling(
+            ruling=" ".join(r.ruling.split()), places=[n for n in r.places if key(n) in names]
+        )
+        for r in layout.rulings
+        if r.ruling.strip() and any(key(n) in names for n in r.places)
+    ][:RULINGS]
+    return CardLayout(places=places, opening_in=opening, rulings=rulings)

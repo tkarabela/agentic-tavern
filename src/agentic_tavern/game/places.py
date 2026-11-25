@@ -423,7 +423,8 @@ def seed_layout(game: GameState) -> list[str]:
 
 def layout_section(game: GameState) -> str:
     """The card's layout for the planners (TASK-037.6), the same on every call of a game: each place with its id,
-    what it is part of, what the card says is there, its ways and its private note. '' on a card without one."""
+    what it is part of, what the card says is there, its ways and its private note; then the rulings made at
+    ingestion where the card leaves it open (TASK-037.8). '' on a card without one."""
     a = game.base.analysis
     layout = a.layout if a else None
     if layout is None or not layout.places:
@@ -443,6 +444,12 @@ def layout_section(game: GameState) -> str:
             + (f" Ways: {ways}." if ways else "")
             + (f" (Private: {lp.note.strip()})" if lp.note.strip() else "")
         )
+    if lines and layout.rulings:  # TASK-037.8
+        lines.append(
+            "Settled once for this card where it leaves the layout open (not the card's words; hold to these over "
+            "anything earlier turns said):"
+        )
+        lines += [f"- {r.ruling}" for r in layout.rulings]
     return "\n".join(lines)
 
 

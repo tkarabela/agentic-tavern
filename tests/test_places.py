@@ -23,7 +23,14 @@ from agentic_tavern.game.migrations import load_game
 from agentic_tavern.game.planner_checks import place_problems
 from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.state import Entity, GameState
-from agentic_tavern.models import CardAnalysis, CardLayout, LayoutPlace, LayoutWay, SessionState
+from agentic_tavern.models import (
+    CardAnalysis,
+    CardLayout,
+    LayoutPlace,
+    LayoutRuling,
+    LayoutWay,
+    SessionState,
+)
 
 
 def _go(game: GameState, **su: Any) -> Any:
@@ -302,6 +309,32 @@ def test_the_layout_is_seeded_and_shown_to_the_planners_on_every_turn(base_state
     assert "(Private: All 212 are still asleep" in shared
     _go(game, location="the mess hall", inside=deck2)
     assert P.shared_context(game) == shared  # the same prefix on every call
+
+
+def test_rulings_settle_what_the_card_leaves_open_and_are_shown_as_rulings(
+    base_state: SessionState,
+):
+    lay = _layout()
+    lay.rulings = [
+        LayoutRuling(
+            ruling="Deck 1 is the top deck, Deck 7 the bottom.", places=["Deck 1", "Deck 7"]
+        ),
+        LayoutRuling(ruling="The engine room is aft.", places=["Engine Room"]),
+    ]
+    assert layout_problems(lay, ORISON) == [
+        "the ruling 'The engine room is aft.' names no listed place in places: name the places it is about"
+    ]
+    cleaned = clean_layout(lay, ORISON)
+    assert [r.ruling for r in cleaned.rulings] == ["Deck 1 is the top deck, Deck 7 the bottom."]
+    no_places = CardLayout(rulings=[LayoutRuling(ruling="x", places=["Deck 1"])])
+    assert clean_layout(no_places, ORISON) == CardLayout()
+    plain = base_state.model_copy(deep=True)
+    base_state.analysis = CardAnalysis(layout=cleaned)
+    shared = P.shared_context(story.new_game(base_state, "first message"))
+    assert "Settled once for this card where it leaves the layout open" in shared
+    assert "- Deck 1 is the top deck, Deck 7 the bottom." in shared
+    plain.analysis = CardAnalysis(layout=_layout())
+    assert "Settled once" not in P.shared_context(story.new_game(plain, "first message"))
 
 
 def test_a_card_without_a_layout_seeds_none(game):

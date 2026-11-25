@@ -281,6 +281,12 @@ the whole (the ship, the house, the town) is a place too when the card names it.
 what it hides), copied word for word; else empty.
 - ways: only the ways the card itself gives between listed places (a ladder, a hatch, a street); never invent one.
 - opening_in: the listed place the card's opening scene is in, or part of, if the card says so.
+- rulings: the one part that is not the card's words. Where the card lays out places but leaves open how they sit \
+to each other, and play will need it, settle it once with the most plausible reading of the card: which of the \
+numbered decks or floors is the top and which the bottom, so which way is up; which floor is the ground floor; which \
+way a street runs. One short sentence each, naming the listed places it is about in places; at most four, and most \
+layouts need none or one. Never contradict the card, and never rule on what it states (that goes in the fields \
+above). No rulings without listed places.
 {_PLACEHOLDER_NOTE}"""
 
 

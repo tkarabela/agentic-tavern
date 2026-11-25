@@ -1179,7 +1179,7 @@ export interface components {
     /**
      * CardLayout
      * @description TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states
-     *     them.
+     *     them; and TASK-037.8's rulings, settled once where it leaves open how they sit.
      */
     CardLayout: {
       /**
@@ -1193,6 +1193,11 @@ export interface components {
        * @description Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a town's streets and addresses): every such place, in the card's order. Empty when it names places without laying them out
        */
       places: components["schemas"]["LayoutPlace"][];
+      /**
+       * Rulings
+       * @description Only with listed places: where the card leaves open how they sit to each other and play will need it (which deck is the top), the most plausible reading of the card, settled once; at most 4. Empty when nothing needs settling
+       */
+      rulings: components["schemas"]["LayoutRuling"][];
     };
     /** CardList */
     CardList: {
@@ -2757,6 +2762,20 @@ export interface components {
        * @description The ways the card gives from it to other listed places; else empty
        */
       ways: components["schemas"]["LayoutWay"][];
+    };
+    /** LayoutRuling */
+    LayoutRuling: {
+      /**
+       * Places
+       * @description The listed places it is about, by their names as listed in places
+       */
+      places: string[];
+      /**
+       * Ruling
+       * @description One short sentence that settles it, naming the places ('Deck 1 is the top deck and Deck 7 the bottom: the decks are numbered downward')
+       * @default
+       */
+      ruling: string;
     };
     /** LayoutWay */
     LayoutWay: {
