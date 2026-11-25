@@ -689,11 +689,43 @@ export interface components {
        */
       thread_updates: components["schemas"]["ThreadUpdate"][];
       /**
+       * Times Done
+       * @description Ids of TIMES SET entries ('a1') that this beat keeps, calls off or ends. Empty if none
+       */
+      times_done: string[];
+      /**
+       * Times Set
+       * @description Times this beat sets, or the story so far set, that TIMES SET does not list yet: a meeting, an arrival, the start of an event, a deadline, a countdown. Empty if none
+       */
+      times_set: components["schemas"]["TimeSet"][];
+      /**
        * Turn Summary
        * @description 1-2 factual sentences: what happened this turn (for the story log)
        * @default
        */
       turn_summary: string;
+    };
+    /**
+     * Appointment
+     * @description TASK-042.4: a time set in the story (a meeting, the start of an event, a countdown), held on the clock.
+     */
+    Appointment: {
+      /** At */
+      at: number;
+      /**
+       * Done Turn
+       * @default -1
+       */
+      done_turn: number;
+      /** Id */
+      id: string;
+      /**
+       * Set Turn
+       * @default 0
+       */
+      set_turn: number;
+      /** What */
+      what: string;
     };
     /** ArcPlannerStep */
     ArcPlannerStep: {
@@ -1517,6 +1549,31 @@ export interface components {
       voice: components["schemas"]["Voice"];
     };
     /**
+     * ClockStep
+     * @description TASK-042.1: one advance of the scene's clock, by the turn and what caused it.
+     */
+    ClockStep: {
+      /**
+       * By
+       * @default
+       */
+      by: string;
+      /**
+       * Held
+       * @default 0
+       */
+      held: number;
+      /** Minutes */
+      minutes: number;
+      /**
+       * Step
+       * @default
+       */
+      step: string;
+      /** Turn */
+      turn: number;
+    };
+    /**
      * CommitStep
      * @description What a turn changed, as readable lines.
      */
@@ -1536,6 +1593,11 @@ export interface components {
        * @default []
        */
       calendar: string[];
+      /**
+       * Clock
+       * @default []
+       */
+      clock: string[];
       /**
        * Events
        * @default []
@@ -1829,6 +1891,13 @@ export interface components {
        */
       urgent_character_ids: string[];
     };
+    /**
+     * Elapsed
+     * @description TASK-042.2: how much in-world time a beat takes, as the adjudicator labels it; the code gives the minutes
+     *     (``scene_clock.STEP_MINUTES``).
+     * @enum {string}
+     */
+    Elapsed: "moments" | "minutes" | "a_while" | "an_hour" | "hours" | "until";
     /**
      * EmptyStep
      * @description A step that recorded nothing (yet): still running, failed, or one with nothing to show.
@@ -2269,6 +2338,7 @@ export interface components {
        * @default 0
        */
       climax_restaged_turn: number;
+      clock: components["schemas"]["SceneClock"] | null;
       /**
        * Created At
        * @default
@@ -2494,16 +2564,6 @@ export interface components {
        * @default []
        */
       threads: components["schemas"]["Thread"][];
-      /**
-       * Time Places
-       * @default []
-       */
-      time_places: string[];
-      /**
-       * Time Set Turn
-       * @default 0
-       */
-      time_set_turn: number;
       /**
        * Title
        * @default
@@ -3954,6 +4014,74 @@ export interface components {
        */
       same_as: string;
     };
+    /**
+     * SceneClock
+     * @description TASK-042: the scene's time as engine state. Its minutes count from midnight of the day the game opened on;
+     *     the time now is the opening's minute plus every step (``scene_clock.now``), so undo, swipes and forks, which
+     *     restore the state, cut it at their turn. It never goes back. ``scene.time`` is rendered from it.
+     */
+    SceneClock: {
+      /**
+       * Appointments
+       * @default []
+       */
+      appointments: components["schemas"]["Appointment"][];
+      /**
+       * Approximate
+       * @default false
+       */
+      approximate: boolean;
+      /**
+       * Era
+       * @default
+       */
+      era: string;
+      /**
+       * First Day
+       * @default 0
+       */
+      first_day: number;
+      /**
+       * Opening
+       * @default
+       */
+      opening: string;
+      /**
+       * Precision
+       * @default part
+       */
+      precision: string;
+      /**
+       * Scene Start
+       * @default 0
+       */
+      scene_start: number;
+      /**
+       * Shown
+       * @default
+       */
+      shown: string;
+      /**
+       * Start
+       * @default 0
+       */
+      start: number;
+      /**
+       * Steps
+       * @default []
+       */
+      steps: components["schemas"]["ClockStep"][];
+      /**
+       * Style
+       * @default
+       */
+      style: string;
+      /**
+       * Weekday
+       * @default -1
+       */
+      weekday: number;
+    };
     /** SceneSnapshot */
     SceneSnapshot: {
       /**
@@ -4007,10 +4135,15 @@ export interface components {
       add_present_ids: string[];
       /**
        * Atmosphere
-       * @description new atmosphere, only if it changed
+       * @description new atmosphere (the weather, the light, the mood of the place), only if it changed; never the time
        * @default
        */
       atmosphere: string;
+      /**
+       * @description How much in-world time this beat takes, from what is played in it (the engine keeps the clock and the time shown): moments = a few lines, a look; minutes = a short exchange, a small task; a_while = a long talk, a search, a meal, a walk across town (about twenty minutes); an_hour; hours = only when the player waits, rests, sleeps or skips ahead, or makes a long journey; until = the player waits, rests or sleeps until a time (give it in until)
+       * @default moments
+       */
+      elapsed: components["schemas"]["Elapsed"];
       /**
        * Inside
        * @description Only with a new location: the id of the listed place it is part of, if it is one (a room in a listed house, a galley on a listed deck). Else empty
@@ -4050,11 +4183,11 @@ export interface components {
        */
       remove_present_ids: string[];
       /**
-       * Time
-       * @description new time, only if it changed meaningfully
+       * Until
+       * @description Only with elapsed until: the time the player waits for, as said in the story ('dawn', 'the next morning', '6 p.m.', 'when the bell rings at nine'); else empty
        * @default
        */
-      time: string;
+      until: string;
       /**
        * Ways
        * @description Only if a way from this place to another changed or was found this beat (a hatch locked or forced, a passage found). Empty = unchanged.
@@ -4431,6 +4564,24 @@ export interface components {
        * @default
        */
       thread_id: string;
+    };
+    /**
+     * TimeSet
+     * @description TASK-042.4: a time set in the story, held on the engine's clock (``state.Appointment``).
+     */
+    TimeSet: {
+      /**
+       * At
+       * @description When, exactly as the story sets it: a time ('6:20 a.m. Friday', 'two o'clock', 'dawn') or a time from now ('in twenty minutes', 'nine minutes left')
+       * @default
+       */
+      at: string;
+      /**
+       * What
+       * @description What is set for then, a few words ('Claire lands', 'the fan-sign begins', 'the air runs out')
+       * @default
+       */
+      what: string;
     };
     /** TurnAccepted */
     TurnAccepted: {

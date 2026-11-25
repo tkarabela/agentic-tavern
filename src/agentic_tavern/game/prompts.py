@@ -27,6 +27,7 @@ from . import entities as E
 from . import gauges as G
 from . import knowledge as K
 from . import places as PL
+from . import scene_clock as SC
 from .enums import (
     OPEN_MILESTONES,
     PROSE_KINDS,
@@ -261,8 +262,12 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
             people += f"\nLast seen here, not in the scene now: {', '.join(left)}"
         if away := PL.elsewhere(game):
             people += f"\nElsewhere, where last seen: {'; '.join(away[-8:])}"
+    # TASK-042: the time is the engine's; the planners also see its clock and the times set in the story
+    time = SC.label(game, viewer) + (
+        f"\n{clock}" if (clock := SC.planner_lines(game, viewer)) else ""
+    )
     return (
-        f"Location: {where}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}{people}\n"
+        f"Location: {where}\nTime: {time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}{people}\n"
         f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}{unconfirmed}"
         + (
             f"\nPeople introduced in play (not on the card; use these ids for them):\n{introduced}"
@@ -1296,9 +1301,9 @@ OOC_ADJUDICATOR = {
     ),
     OOCRequest.SKIP_TIME: (
         "\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
-        "(scene_closed + scene_summary) and set scene_update.time (and location, if it changes) to where the "
-        "skip lands. Nothing dramatic happens to the player during the skip unless already established. Check "
-        "what is already arranged (arrivals, departures, appointments, with their day and time): anything due "
+        "(scene_closed + scene_summary), with scene_update.elapsed until and the time the skip lands at in until "
+        "(and location, if it changes). Nothing dramatic happens to the player during the skip unless already "
+        "established. Check what is already arranged (TIMES SET, arrivals, departures, appointments): anything due "
         "before the skip lands has happened by then — land the skip at it or show its result, never at a time "
         "that contradicts it.\n"
     ),
@@ -1403,7 +1408,7 @@ def adjudicator_user(
             "for another way is still answering (none): let them. A decision or a refusal in plain words settles "
             "the question on the turn it is given, even when the fiction has set a later hour for it: what was due "
             "later is then its consequence. If the player chooses to wait for a set hour (lets_time_pass), the "
-            "hours pass (scene_update.time) and what was due comes due in this beat.\n"
+            "hours pass (scene_update.elapsed hours, or until the set hour) and what was due comes due in this beat.\n"
             "Judge the answer against the decision, not against its form or the other side's reaction: an answer in "
             "the player's own words, in another form than the one asked for, or an option of their own that "
             "disposes of the question is an answer (decided, or refused when they turn the question down), and it "
@@ -1477,7 +1482,6 @@ def adjudicator_user(
                     else ""
                 )
                 + f"PACING:\n{pacing(game)}\n\n"
-                + (f"{clock}\n\n" if (clock := clock_note(game)) else "")
                 + (
                     f"RECENT CLOSING IMAGES kept returning to: {', '.join(motifs)}. End this beat on something "
                     "else, or on nothing.\n\n"
@@ -1517,39 +1521,6 @@ def adjudicator_user(
             ),
         ],
         budget,
-    )
-
-
-# the clock: shown once the scene's time has stood this many turns, or across this many places
-CLOCK_TURNS = 6
-CLOCK_PLACES = 3
-
-
-def clock_due(game: GameState) -> bool:
-    """The scene's time has stood long enough that the time of day should have moved on: across ``CLOCK_PLACES``
-    places, or ``CLOCK_TURNS`` turns once a new scene has begun under the same time. Within one scene the turns alone
-    don't move it (a long exchange is minutes, however many turns it takes), and the finale's open climax keeps its
-    moment (0.4.x-phase0-final-run.md, Thistle g31c t29: the turn count turned a standoff of moments into hours).
-    The player's own waiting moves it on its own (``planner_checks._clock_problems``)."""
-    if not game.scene.time or (game.arc_state == ArcState.FINALE and not climax_resolved(game)):
-        return False
-    turns, places = game.turn - game.time_set_turn, len(game.time_places)
-    new_scene = game.scene_start_turn > game.time_set_turn
-    return places >= CLOCK_PLACES or (new_scene and turns >= CLOCK_TURNS)
-
-
-def clock_note(game: GameState) -> str:
-    """How long the scene's time has stood (devel/docs/experiments/0.4.x-phase0-final-run.md: "Tuesday morning" for 20
-    turns across six places, "Late night" for a whole game; nothing moved the clock unless a beat skipped time). The
-    adjudicator check (``planner_checks._clock_problems``) holds it to the note."""
-    if not clock_due(game):
-        return ""
-    turns, places = game.turn - game.time_set_turn, len(game.time_places)
-    where = f", across {places} places" if places > 1 else ""
-    return (
-        f"THE CLOCK: the time has been '{game.scene.time}' for {turns} turns{where}. Time passes in play: when what "
-        "happens would have moved the clock on (a journey, a long talk, a meal, a search), give the time it is now "
-        "in scene_update.time — never a jump the player did not make, just the time their own doings have taken."
     )
 
 

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import ArcState, FinaleAnswer, StepKind
 from agentic_tavern.game.llm_schemas import Adjudication, FinaleRead, adjudication_output
@@ -84,14 +85,12 @@ def _held_marks(game: GameState, turn: Turn, res: Adjudication) -> list[str]:
     return [f"applied the director's mark of the climax ({top.id}) after the answer read"]
 
 
-def _fix_calendar(game: GameState, turn: Turn, res: Adjudication) -> list[str]:
-    """TASK-034: what the calendar's checks still find after the retry: no milestone of a later day moves, only due
-    events count as played, and a time that leaves today against the rules stays as it was (the day named in it)."""
+def _fix_calendar(game: GameState, res: Adjudication) -> list[str]:
+    """TASK-034: what the calendar's checks still find after the retry: no milestone of a later day moves, and only
+    due events count as played (the day turns by the clock's rules: ``scene_clock.advance``)."""
     if cal.active(game) is None:
         return []
-    fixed = cal.fix_updates(game, res.milestone_updates) + cal.fix_played(game, res.calendar_played)
-    res.scene_update.time, timed = cal.fix_time(game, res.scene_update.time, turn.action)
-    return fixed + timed
+    return cal.fix_updates(game, res.milestone_updates) + cal.fix_played(game, res.calendar_played)
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
@@ -139,8 +138,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             + _held_marks(game, turn, res)
             + fix_finale(game, res, turn.action, read)
             + fix_belongings(game, res, turn.action)
-            + _fix_calendar(game, turn, res)
+            + _fix_calendar(game, res)
             + G.fix_changes(game, res)  # TASK-036
+            + SC.fix(game, res)
         )
         st.summary = (
             (f"answer {read.answer} · " if read is not None else "")

@@ -42,7 +42,8 @@ test("scene update lines", () => {
       place_id: "",
       location: "the docks",
       inside: "p1",
-      time: "",
+      elapsed: "until",
+      until: "dawn",
       atmosphere: "",
       add_present_ids: ["lucy"],
       remove_present_ids: [],
@@ -59,10 +60,29 @@ test("scene update lines", () => {
   expect(lines).toEqual([
     "location → the docks",
     "inside → p1",
+    "elapsed → until (until dawn)",
     "+ LUCY",
     "way → p1 (blocked, the gate)",
     "+ carried: a shard (hidden)",
     "~ carried: [i2] a phone (in hand)",
     "− carried: i1",
   ]);
+  // a record from before TASK-042: the adjudicator's own time
+  const old = { ...emptyUpdate(), time: "Dawn" } as Parameters<typeof sceneUpdateLines>[0];
+  expect(sceneUpdateLines(old, (id) => id)).toEqual(["elapsed → moments", "time → Dawn"]);
+});
+
+const emptyUpdate = (): Parameters<typeof sceneUpdateLines>[0] => ({
+  place_id: "",
+  location: "",
+  inside: "",
+  elapsed: "moments",
+  until: "",
+  atmosphere: "",
+  add_present_ids: [],
+  remove_present_ids: [],
+  objects: [],
+  ways: [],
+  player_gains: [],
+  player_loses: [],
 });

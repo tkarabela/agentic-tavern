@@ -239,8 +239,8 @@ def test_a_carried_item_changes_by_id_and_is_put_away_when_the_scene_moves_on(ga
     ]
     assert "Kael carries: [i1] Kael's phone (held to his ear)\n" in P.public_scene(game)
     assert P.public_scene(game, "player").endswith("You carry: Kael's phone (held to his ear)")
-    # the next morning it is back in his pocket
-    turn(SceneUpdate(time="The next morning"))
+    # an hour on it is back in his pocket (TASK-042: a step of a while or more moves the time on)
+    turn(SceneUpdate(elapsed="an_hour"))
     assert game.inventory[0].state == ""
     # arriving somewhere with it out: this turn's state survives the move
     turn(SceneUpdate(location="the overlook", player_gains=[phone("in hand")]))
@@ -253,7 +253,7 @@ def test_a_carried_item_changes_by_id_and_is_put_away_when_the_scene_moves_on(ga
     assert [i.state for i in game.inventory[:2]] == ["in hand", ""]
     turn(SceneUpdate(location="the car park"))
     assert game.inventory[0].state == "in hand"
-    turn(SceneUpdate(time="Late evening"))
+    turn(SceneUpdate(elapsed="a_while"))
     assert game.inventory[0].state == ""
     # new items get fresh ids; losses go by id
     turn(SceneUpdate(player_gains=[CarriedItem(name="a river stone")]))

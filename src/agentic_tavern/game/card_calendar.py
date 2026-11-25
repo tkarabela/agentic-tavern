@@ -126,75 +126,11 @@ def with_day(cal: CardCalendar, day: int, time: str) -> str:
     return f"{cal.days[day].name}, {time}"
 
 
-def time_problems(game: GameState, new: str, action: PlayerAction | None) -> list[str]:
-    """A new scene time that leaves today: allowed only by one day, to the next, and only when the player lets the
-    time pass (``players_skip``); never past the calendar's last day, never to a day it does not have."""
+def turn_to(game: GameState, day: int) -> str:
+    """TASK-042: the clock has turned the day (only ever on the player's skip, one day at most: ``scene_clock``):
+    today becomes ``day``. Returns what changed ("" for nothing)."""
     cal = active(game)
-    new = new.strip()
-    if cal is None or not new or new == game.scene.time:
-        return []
-    day, today = day_of(game, new), game.calendar_day
-    if day == today:
-        return []
-    rule = f" (the card: {' '.join(cal.rules)})" if cal.rules else ""
-    if day == today + 1 and day < len(cal.days):
-        if players_skip(game, action):
-            return []
-        return [
-            (
-                f"scene_update.time '{new}' turns the day to {cal.days[day].name}, but the player has not chosen "
-                "to wait, rest or sleep, or asked to skip ahead: only they turn the day. Give a time still on "
-                f"{cal.days[today].name}, or leave it unchanged"
-            )
-        ]
-    if day == today + 1:
-        return [
-            (
-                f"scene_update.time '{new}' goes past {cal.days[today].name}, the calendar's last day: give a "
-                f"time still on {cal.days[today].name}, or leave it unchanged"
-            )
-        ]
-    where = "a day the calendar does not have" if day < 0 else cal.days[day].name
-    allowed = (
-        f"on {cal.days[today].name}, or on {cal.days[today + 1].name} now that the player lets the time pass"
-        if players_skip(game, action) and today + 1 < len(cal.days)
-        else f"still on {cal.days[today].name}"
-    )
-    return [
-        (
-            f"scene_update.time '{new}' names {where}, but today is {day_label(cal, today)}: the day turns by one "
-            f"at most, and only when the player lets the time pass{rule}. Give a time {allowed}"
-        )
-    ]
-
-
-def fix_time(game: GameState, new: str, action: PlayerAction | None) -> tuple[str, list[str]]:
-    """``new`` (an answer's new scene time) with what ``time_problems`` refuses dropped (the time stays as it was),
-    and the day named in what is kept; returns (the time, what was fixed)."""
-    cal = active(game)
-    if cal is None or not new.strip() or new.strip() == game.scene.time:
-        return new, []
-    if time_problems(game, new, action):
-        return "", [
-            f"kept the time on {cal.days[game.calendar_day].name} (the answer gave '{new.strip()}')"
-        ]
-    day = day_of(game, new)
-    named = with_day(cal, day, new)
-    return named, [f"named the day in the time: '{named}'"] if named != new.strip() else []
-
-
-def turn_day(game: GameState, before: str) -> str:
-    """After the scene's time changed from ``before``: today becomes the day it names, when that is the next one
-    (the adjudicator's check and ``fix_time`` have held it to today or, on the player's skip, the next). Returns what
-    changed ("" for nothing)."""
-    cal = active(game)
-    if cal is None:
-        return ""
-    day = day_of(game, game.scene.time, before)
-    game.scene.time = with_day(
-        cal, max(game.calendar_day, min(day, len(cal.days) - 1)), game.scene.time
-    )
-    if day != game.calendar_day + 1 or day >= len(cal.days):
+    if cal is None or day != game.calendar_day + 1 or day >= len(cal.days):
         return ""
     # the player's skip passes over the rest of the day: an event of it marked on this same turn was skipped, not
     # played (EXP-067 Result 9: the adjudicator marks what the night passes over), so it stays due

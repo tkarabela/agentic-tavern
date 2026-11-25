@@ -26,6 +26,7 @@ from agentic_tavern.llm.status import ModelsInfo
 
 from .entities import ensure_places
 from .places import ensure_things
+from .scene_clock import ensure as ensure_clock
 from .state import GameState
 
 if TYPE_CHECKING:
@@ -113,32 +114,6 @@ def _finale_staged(data: Raw) -> None:
         data["finale_ending"] = ""
 
 
-def _clock(data: Raw) -> None:
-    """The clock (``time_set_turn``, ``time_places``): the last turn a commit or a new chapter set the time, and the
-    places visited since, from the commit records ("time → …", "location → …")."""
-    if "time_set_turn" in data:
-        return
-    loc = (((data.get("base") or {}).get("scene")) or {}).get("location") or ""
-    since, places = 0, [loc]
-    for e in data.get("transcript") or []:
-        step = e.get("step") or {}
-        if step.get("name") == "arc_planner":
-            loc = ((step.get("data") or {}).get("scene") or {}).get("location") or loc
-            since, places = e.get("turn", 0), [loc]
-        if step.get("name") != "commit":
-            continue
-        for change in (step.get("data") or {}).get(
-            "scene"
-        ) or []:  # a commit lists location before time
-            if change.startswith("location → "):
-                loc = change.removeprefix("location → ")
-                places.append(loc)
-            elif change.startswith("time → "):
-                since, places = e.get("turn", 0), [loc]
-    data["time_set_turn"] = since
-    data["time_places"] = list(dict.fromkeys(p for p in places if p))
-
-
 UPGRADES: list[tuple[str, Callable[[Raw], None]]] = [
     ("0.2.0", _threads_in_the_world),
     ("0.3.0", _arc_clock),
@@ -146,7 +121,6 @@ UPGRADES: list[tuple[str, Callable[[Raw], None]]] = [
     ("0.4.1", _item_ids),
     ("0.4.2", _chapter_start),
     ("0.4.2", _finale_staged),
-    ("0.4.2", _clock),
 ]
 
 
@@ -166,6 +140,9 @@ def load_game(data: Raw) -> GameState:
     game = GameState.model_validate(upgrade_game(data))
     ensure_places(game)
     ensure_things(game)  # TASK-037: the scene's objects become its place's things
+    ensure_clock(
+        game
+    )  # TASK-042.8: the clock, from the present label; ``time_set_turn`` and the rest are dropped
     return game
 
 

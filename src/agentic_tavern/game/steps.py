@@ -163,6 +163,7 @@ class CommitStep(BaseModel):
     gauges: list[
         str
     ] = []  # TASK-036: the gauges' changes, each with its cause, and the thresholds crossed
+    clock: list[str] = []  # TASK-042: the clock's step, the times set, and the label rendered
     nlp_names: dict[str, Any] = {}  # [nlp] names: the trace of the NER run over the player's speech
 
 

@@ -9,12 +9,14 @@ from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
 from agentic_tavern.game import places as PL
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game.entities import find, key, label, merge, place_of, set_place
 from agentic_tavern.game.enums import (
     OPEN_MILESTONES,
     ArcState,
     BeatKind,
     BeatStatus,
+    Elapsed,
     EntityKind,
     EventSource,
     MilestoneStatus,
@@ -224,7 +226,6 @@ def commit(
     # TASK-034: the calendar's events this beat played belong to today, before the day can turn
     played = cal.mark_played(game, res.calendar_played)
     calendar = [f"played: {', '.join(played)}"] if played else []
-    time_before = game.scene.time
     # a place or thing the adjudicator says is a listed one is merged into it first, so its ids resolve below
     for sa in res.same_as:
         note = merge(
@@ -280,23 +281,18 @@ def commit(
             continue
         if note := PL.link(game, game.scene.place_id, to, state=w.state, how=w.how):
             places.append(note)
-    elapsed = False
-    for field in ("time", "atmosphere"):
-        value = getattr(su, field).strip()
-        if value and value != getattr(game.scene, field):
-            setattr(game.scene, field, value)
-            scene_changes.append(f"{field} → {value}")
-            elapsed = elapsed or field == "time"
-    if elapsed and (turned := cal.turn_day(game, time_before)):
+    if (value := su.atmosphere.strip()) and value != game.scene.atmosphere:
+        game.scene.atmosphere = value
+        scene_changes.append(f"atmosphere → {value}")
+    # TASK-042: every turn moves the clock on, by the beat's labelled step or the default of the player's input; the
+    # label is rendered from it. A step of a while or more moves the time on for what the player holds
+    step_taken, days, clock = SC.commit(game, res, action, moved=moved)
+    elapsed = step_taken.minutes >= SC.STEP_MINUTES[Elapsed.A_WHILE]
+    if days and (turned := cal.turn_to(game, SC.of(game).first_day + SC.day(SC.of(game)))):
         kept = [eid for eid in played if game.calendar_played.get(eid) == game.turn]
         calendar = ([f"played: {', '.join(kept)}"] if kept else []) + [turned]
         if skipped := [eid for eid in played if eid not in kept]:
             calendar.append(f"passed over by the skip, still due: {', '.join(skipped)}")
-    # the clock (prompts.clock_note): a new time restarts it, a new place under the same time adds to it
-    if elapsed:
-        game.time_set_turn, game.time_places = game.turn, [game.scene.place_id]
-    elif moved and game.scene.place_id not in game.time_places:
-        game.time_places.append(game.scene.place_id)
     for cid in known(su.add_present_ids):
         if cid not in game.scene.present_character_ids:
             game.scene.present_character_ids.append(cid)
@@ -460,6 +456,7 @@ def commit(
         game.scene_summaries.append(closed)
         game.scene_index += 1
         game.scene_start_turn = game.turn
+        SC.new_scene(game)
         game.force_director = True
         game.ooc_scene_notes = []  # remarks about the moment that just ended
         game.pending_acts = []  # TASK-004: what the player put in it lapses with it
@@ -540,6 +537,7 @@ def commit(
         calendar=calendar,
         places=places,
         gauges=gauges,
+        clock=clock,
     )
 
 

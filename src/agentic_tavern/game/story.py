@@ -11,6 +11,7 @@ from . import card_calendar as cal
 from . import gauges as G
 from . import places as PL
 from . import prompts as P
+from . import scene_clock as SC
 from .entities import place_of, seed, set_place
 from .enums import (
     PROSE_KINDS,
@@ -101,7 +102,7 @@ def apply_base(game: GameState, base: SessionState) -> None:
     PL.add_things(game, game.scene.place_id, game.scene.notable_objects)
     PL.arrive(game, game.scene.place_id)
     PL.sync(game)
-    game.time_set_turn, game.time_places = 0, [game.scene.place_id]
+    SC.start(game)  # TASK-042: the clock, from the opening's time
     game.npc_state = {
         c.id: NPCRuntime(
             current_intent=c.goals.immediate[0] if c.goals.immediate else "",
@@ -304,7 +305,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     else:
         PL.add_things(game, game.scene.place_id, scene.notable_objects)
         PL.sync(game)
-    game.time_set_turn, game.time_places = game.turn, [scene.place_id]
+    clock = SC.open_chapter(game, plan.time_skip, scene.time)  # TASK-042.2: the chapter's step
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
     game.milestone_active_since = {}
@@ -321,4 +322,5 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
         f"new threads: {', '.join(new_threads) or 'none'}",
         f"opens at {scene.location}",
         *([opened] if opened else []),
+        *clock,
     ]
