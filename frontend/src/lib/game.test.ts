@@ -39,6 +39,7 @@ test("recent beats pair kinds with pressures from the end (older saves have fewe
 test("scene update lines", () => {
   const lines = sceneUpdateLines(
     {
+      place_id: "",
       location: "the docks",
       time: "",
       atmosphere: "",

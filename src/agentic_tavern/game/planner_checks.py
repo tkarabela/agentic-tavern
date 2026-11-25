@@ -10,21 +10,24 @@ import re
 from typing import TYPE_CHECKING
 
 from agentic_tavern.models import PLAYER_ID
+from agentic_tavern.util import slugify
 
 from . import card_calendar as cal
+from . import entities as E
 from .clock import NEXT_DAY, WEEKDAY, day_part
 from .enums import (
     OPEN_MILESTONES,
     STORY_KINDS,
     ArcState,
     BeatKind,
+    EntityKind,
     EntryKind,
     FinaleAnswer,
     FinaleMove,
     MilestoneStatus,
     PendingKind,
 )
-from .ids import is_adhoc, resolve, resolve_one
+from .ids import cast, is_adhoc, resolve, resolve_one
 from .prompts import characters, clock_due, name_of
 from .prose_checks import MIN_NAME_PART, names_player
 from .world import (
@@ -57,6 +60,8 @@ if TYPE_CHECKING:
     )
     from .state import GameState
 
+# a 'who' that is an id and not a passer-by's label ("the archivist"): one word with an underscore or a digit
+_ID_LIKE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$|^[a-z]+\d+$")
 _CLAUSES = re.compile(r"(?<=[.;!?])\s+|\n+")
 # a restaged climax whose other branch is no act at all: "I close nothing" then reads as no answer (0.4.x finale
 # play-through, fourth run: Thistle ch. 2 ran 15 turns on "close the corner, or leave the line open")
@@ -338,6 +343,86 @@ def _finale_problems(
     return problems
 
 
+def _unknown_people(
+    game: GameState,
+    fields: list[tuple[str, list[str]]],
+    newcomers: frozenset[str] | set[str] = frozenset(),
+) -> list[str]:
+    """Character ids in ``fields`` that nothing resolves (``newcomers``: the names and ids this answer brings in).
+    A moment's ``who`` may also be a passer-by's label: only what looks like an id is checked there."""
+    bad = []
+    for field, raws in fields:
+        for raw in raws:
+            r = (raw or "").strip()
+            if (
+                not r
+                or r.lower() in newcomers
+                or resolve_one(game, r, allow_player=True) is not None
+            ):
+                continue
+            if field.endswith(".who") and not _ID_LIKE.match(r):
+                continue
+            bad.append(f"{field} names '{r}'")
+    if not bad:
+        return []
+    ids = ", ".join([PLAYER_ID, *(c.id for c in cast(game))])
+    return [
+        (
+            f"{'; '.join(dict.fromkeys(bad))}: no character has that id. Use only these ids: {ids}. A named "
+            "person who is new to the story goes in new_people and is then used by that name"
+        )
+    ]
+
+
+def _newcomers(names: list[str]) -> set[str]:
+    return {k for n in names for k in (n.strip().lower(), slugify(n, "_")) if k}
+
+
+def unknown_id_problems(game: GameState, res: Adjudication) -> list[str]:
+    """Every id the adjudicator names is a known one (TASK-035.4): characters, the place it moves the player to and
+    the entities it says are the same. An unknown id is refused, with the ids it may use."""
+    new = _newcomers([p.name for p in res.new_people])
+    su = res.scene_update
+    problems = _unknown_people(
+        game,
+        [
+            *(
+                (f"accepted_events[{i}].actor_ids", ev.actor_ids)
+                for i, ev in enumerate(res.accepted_events)
+            ),
+            *(
+                (f"accepted_events[{i}].witness_ids", ev.witness_ids)
+                for i, ev in enumerate(res.accepted_events)
+            ),
+            ("scene_update.add_present_ids", su.add_present_ids),
+            ("scene_update.remove_present_ids", su.remove_present_ids),
+            *(
+                (f"npc_updates[{i}].character_id", [u.character_id])
+                for i, u in enumerate(res.npc_updates)
+            ),
+            *(
+                (f"beat_sheet.moments[{i}].who", [m.who])
+                for i, m in enumerate(res.beat_sheet.moments)
+            ),
+        ],
+        new,
+    )
+    if (pid := su.place_id.strip()) and E.find(game, EntityKind.PLACE, pid) is None:
+        listed = ", ".join(f"{e.id} ({e.name})" for e in E.listed_places(game)) or "none yet"
+        problems.append(
+            f"scene_update.place_id is '{pid}', which is no listed place. Give a listed place's id ({listed}), or "
+            "leave place_id empty and give a new place's short name in scene_update.location"
+        )
+    for i, sa in enumerate(res.same_as):
+        a, b = E.get(game, sa.id), E.get(game, sa.same_as)
+        if a is None or b is None or a.kind != b.kind or a.id == b.id:
+            problems.append(
+                f"same_as[{i}] joins '{sa.id}' and '{sa.same_as}': both must be listed ids of the same kind (two "
+                "places, or two things) and not the same id. Leave same_as empty unless that holds"
+            )
+    return problems
+
+
 def adjudication_problems(
     game: GameState,
     proposals: dict[str, ActorProposal],
@@ -378,6 +463,7 @@ def adjudication_problems(
                     f"beat_sheet.moments[{i}] is {c.name} ({cid}), who is not present: list them in "
                     "scene_update.add_present_ids if they arrive in this beat, else drop the moment"
                 )
+    problems += unknown_id_problems(game, res)
     problems += _clock_problems(game, res, action)
     problems += _player_act_problems(game, res, action)
     problems += _belongings_problems(game, res, action)
@@ -495,17 +581,21 @@ def _player_act_problems(
                 "undone in this beat, by the player and by anyone else. Say how the others answer it (allow, refuse, "
                 "wait), and leave the act to the player's next input"
             )
-    new = res.scene_update.location.strip()
+    su = res.scene_update
+    target = E.find(game, EntityKind.PLACE, su.place_id) if su.place_id.strip() else None
+    if target is None and su.location.strip():
+        target = E.find(game, EntityKind.PLACE, su.location) or "new"
+    new = E.name(game, target or "") or su.location.strip()
     if (
-        new
-        and game.scene.location
-        and new != game.scene.location
+        target
+        and game.scene.place_id
+        and target != game.scene.place_id
         and not player_moves_on(action)
         and not _skip_is_players(game, action)
         and not any(_GOES.search(a) for a in action.physical_actions)
     ):
         problems.append(
-            f"scene_update.location moves the player to '{new}', but the player has not left: they go only where "
+            f"scene_update moves the player to '{new}', but the player has not left: they go only where "
             "they choose. Keep the location, unless the player's own act this turn takes them there; someone may "
             "ask them to come along, or go without them"
         )
@@ -933,6 +1023,19 @@ def _open_milestones(game: GameState) -> set[str]:
     }
 
 
+def _director_ids(d: DirectorTurn) -> list[tuple[str, list[str]]]:
+    return [
+        ("enter_character_ids", d.enter_character_ids),
+        ("exit_character_ids", d.exit_character_ids),
+        ("urgent_character_ids", d.urgent_character_ids),
+        *(
+            (f"actor_directions[{i}].character_id", [a.character_id])
+            for i, a in enumerate(d.actor_directions)
+        ),
+        ("finale_asker_id", [d.finale_asker_id]),
+    ]
+
+
 def director_problems(
     game: GameState, d: DirectorTurn, chapter_turns: int = 0, action: PlayerAction | None = None
 ) -> list[str]:
@@ -940,7 +1043,8 @@ def director_problems(
     or the answer must close one (reached or abandoned). ``action``: the player's interpreted input. In the finale
     the chosen beat stays in the present unless the player moves the scene on."""
     _, directed, urgent = _absent(game, d)
-    problems = [
+    problems = _unknown_people(game, _director_ids(d))
+    problems += [
         f"{name_of(game, cid)} ({cid}) is not present but is in {field}: add them to enter_character_ids if they "
         "should come in now, else leave them out"
         for field, ids in (("actor_directions", directed), ("urgent_character_ids", urgent))
@@ -1258,6 +1362,14 @@ def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
         fixed.append(
             f"dropped milestone ids that are not open milestones: {', '.join(dict.fromkeys(bad))}"
         )
+    unknown = [
+        r.strip()
+        for _, raws in _director_ids(d)
+        for r in raws
+        if r.strip() and resolve_one(game, r, allow_player=True) is None
+    ]
+    if unknown:  # left out by the stages that read them: said here, never dropped without a word (TASK-035.4)
+        fixed.append(f"left out ids no character has: {', '.join(dict.fromkeys(unknown))}")
     here, directed, urgent = _absent(game, d)
     if not directed and not urgent:
         return fixed

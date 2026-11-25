@@ -24,6 +24,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from agentic_tavern.llm.status import ModelsInfo
 
+from .entities import ensure_places
 from .state import GameState
 
 if TYPE_CHECKING:
@@ -159,8 +160,11 @@ def upgrade_game(data: Raw) -> Raw:
 
 
 def load_game(data: Raw) -> GameState:
-    """A saved game, whatever version saved it."""
-    return GameState.model_validate(upgrade_game(data))
+    """A saved game, whatever version saved it. A save from before the entity registry gets its places
+    (``entities.ensure_places``: needs no version, it does nothing for a game that has them)."""
+    game = GameState.model_validate(upgrade_game(data))
+    ensure_places(game)
+    return game
 
 
 # --- step records ------------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 """The director: when it runs, what it records, and the pacing clocks it reads."""
 
+from agentic_tavern.game import entities as E
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import BeatKind, FinaleMove
 from agentic_tavern.game.llm_schemas import (
@@ -589,9 +590,11 @@ def test_the_finale_lifts_the_pacing_limits(game):
 
 def test_the_climax_is_re_framed_when_the_player_walks_on_within_the_scene(game):
     _in_finale(game)
-    game.scene.location = "the corner stone"
+    E.set_place(game, E.place_of(game, "the corner stone"))
     commit(game, {}, Adjudication())
-    assert game.climax_location == "the corner stone" and not P.finale_note(game).count("ELSEWHERE")
+    assert E.name(game, game.climax_location) == "the corner stone" and not P.finale_note(
+        game
+    ).count("ELSEWHERE")
     game.turn += 1
     commit(game, {}, Adjudication(scene_update=SceneUpdate(location="the grove's edge")))
     assert "ELSEWHERE" in P.finale_note(
@@ -612,7 +615,9 @@ def test_the_climax_is_re_framed_when_the_player_walks_on_within_the_scene(game)
     apply_director(game, reframed)
     assert game.climax_answers == ["close the ring", "carry the roll out"]
     commit(game, {}, Adjudication())
-    assert game.climax_location == "the grove's edge" and "ELSEWHERE" not in P.finale_note(game)
+    assert E.name(
+        game, game.climax_location
+    ) == "the grove's edge" and "ELSEWHERE" not in P.finale_note(game)
     assert "the answers put: close the ring; carry the roll out" in P.finale_note(game)
 
 

@@ -350,8 +350,23 @@ class Rejection(BaseModel):
     reason: str = ""
 
 
+class SameAs(BaseModel):
+    id: str = _f("The id of a place or thing that turned out to be one already listed (e.g. 'p7')")
+    same_as: str = _f("The listed id it is (e.g. 'p2')")
+
+
 class SceneUpdate(BaseModel):
-    location: str = _f("new location, only if it changed")
+    place_id: str = _f(
+        "Only if the player is now in another place: its id, if it is one of the listed PLACES (also when they are "
+        "back in it). Empty if they have not moved, or if the place is new (then location)",
+        "",
+    )
+    location: str = _f(
+        "Only if the player is now in a place that is not listed: its short name, a few words that name it and "
+        "nothing else (e.g. 'the Standing Stone, common room'). Never a new description of the place they are in: "
+        "how it looks now goes in atmosphere",
+        "",
+    )
     time: str = _f("new time, only if it changed meaningfully")
     atmosphere: str = _f("new atmosphere, only if it changed")
     add_present_ids: list[str] = []
@@ -434,6 +449,11 @@ class Adjudication(BaseModel):
         [],
     )
     scene_update: SceneUpdate = Field(default_factory=SceneUpdate)
+    same_as: list[SameAs] = _f(
+        "Rarely: a place or thing given its own id earlier that is really one listed under another id (the same room "
+        "under another name). The newer id is merged into the older. Never for two things that are only alike",
+        [],
+    )
     thread_updates: list[ThreadUpdate] = []
     milestone_updates: list[MilestoneUpdate] = []
     # TASK-034: the calendar's events this beat plays; asked for only on a card with a calendar (``DatedAdjudication``)

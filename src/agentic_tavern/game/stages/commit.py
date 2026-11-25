@@ -7,11 +7,13 @@ from typing import TYPE_CHECKING
 from agentic_tavern import nlp
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.entities import find, merge, place_of, set_place
 from agentic_tavern.game.enums import (
     OPEN_MILESTONES,
     ArcState,
     BeatKind,
     BeatStatus,
+    EntityKind,
     EventSource,
     MilestoneStatus,
     OOCRequest,
@@ -19,7 +21,7 @@ from agentic_tavern.game.enums import (
     ThreadStatus,
 )
 from agentic_tavern.game.ids import cast as cast_of
-from agentic_tavern.game.ids import is_adhoc, register_all, resolve
+from agentic_tavern.game.ids import is_adhoc, register_all, resolve, resolve_one
 from agentic_tavern.game.prose_checks import proper_nouns
 from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import CommitStep
@@ -144,6 +146,7 @@ def commit(
             turn=game.turn,
             scene=game.scene_index,
             location=game.scene.location,
+            place_id=game.scene.place_id,
             actor_ids=actors,
             description=description,
             witness_ids=witnesses,
@@ -157,9 +160,22 @@ def commit(
             f"{rec.id} [{source}] {description} — known by {', '.join(P.name_of(game, w) for w in sorted({*witnesses, *actors}))}"
         )
 
+    # ids a planner named that nothing resolves: refused at the check and retried (planner_checks.unknown_id_problems);
+    # what is still unresolved after the retry is left out and said here, never dropped without a word (TASK-035.4)
+    unknown: list[str] = []
+
+    def known(raws: list[str], *, allow_player: bool = True) -> list[str]:
+        out = resolve(game, raws, allow_player=allow_player)
+        unknown.extend(
+            r
+            for r in raws
+            if r.strip() and resolve_one(game, r, allow_player=True) is None and r not in unknown
+        )
+        return out
+
     for ev in res.accepted_events:
-        actors = resolve(game, ev.actor_ids)
-        witnesses = resolve(game, ev.witness_ids)
+        actors = known(ev.actor_ids)
+        witnesses = known(ev.witness_ids)
         if ev.public and not witnesses:  # explicit witness lists win: people may have left mid-beat
             witnesses = sorted(present)
         if actors == [PLAYER_ID]:
@@ -204,13 +220,33 @@ def commit(
     played = cal.mark_played(game, res.calendar_played)
     calendar = [f"played: {', '.join(played)}"] if played else []
     time_before = game.scene.time
-    moved = elapsed = False
-    for field in ("location", "time", "atmosphere"):
+    # a place or thing the adjudicator says is a listed one is merged into it first, so its ids resolve below
+    for sa in res.same_as:
+        note = merge(
+            game, sa.id.strip().strip("[]").lower(), sa.same_as.strip().strip("[]").lower()
+        )
+        scene_changes.append(
+            f"same: {note}" if note else f"same_as not taken: {sa.id} = {sa.same_as}"
+        )
+    # the place (TASK-035.5): a listed id, else the short name of a new place, which the registry matches exactly
+    # (``entities.find``). A re-described place is the same place: no move, no cleared objects, no step of the clock
+    place = ""
+    if pid := su.place_id.strip():
+        place = find(game, EntityKind.PLACE, pid) or ""
+        if not place:
+            unknown.append(pid)
+    if not place and su.location.strip():
+        place = place_of(game, su.location)
+    moved = bool(place) and place != game.scene.place_id
+    if moved:
+        set_place(game, place)
+        scene_changes.append(f"location → {game.scene.location}")
+    elapsed = False
+    for field in ("time", "atmosphere"):
         value = getattr(su, field).strip()
         if value and value != getattr(game.scene, field):
             setattr(game.scene, field, value)
             scene_changes.append(f"{field} → {value}")
-            moved = moved or field == "location"
             elapsed = elapsed or field == "time"
     if elapsed and (turned := cal.turn_day(game, time_before)):
         kept = [eid for eid in played if game.calendar_played.get(eid) == game.turn]
@@ -219,14 +255,14 @@ def commit(
             calendar.append(f"passed over by the skip, still due: {', '.join(skipped)}")
     # the clock (prompts.clock_note): a new time restarts it, a new place under the same time adds to it
     if elapsed:
-        game.time_set_turn, game.time_places = game.turn, [game.scene.location]
-    elif moved and game.scene.location not in game.time_places:
-        game.time_places.append(game.scene.location)
-    for cid in resolve(game, su.add_present_ids):
+        game.time_set_turn, game.time_places = game.turn, [game.scene.place_id]
+    elif moved and game.scene.place_id not in game.time_places:
+        game.time_places.append(game.scene.place_id)
+    for cid in known(su.add_present_ids):
         if cid not in game.scene.present_character_ids:
             game.scene.present_character_ids.append(cid)
             scene_changes.append(f"+ {P.name_of(game, cid)}")
-    for cid in resolve(game, su.remove_present_ids, allow_player=False):
+    for cid in known(su.remove_present_ids, allow_player=False):
         if cid in game.scene.present_character_ids:
             game.scene.present_character_ids.remove(cid)
             scene_changes.append(f"− {P.name_of(game, cid)}")  # noqa: RUF001 - deliberate minus sign in UI text
@@ -243,13 +279,22 @@ def commit(
     # they do not hold is (TASK-004.4, EXP-034.F3: readers counted the rule as putting the player's things away)
     if (moved or elapsed) and (note := settle_items(game, keep_held=not elapsed)):
         scene_changes.append(note)
-    # losses first, so "lose the old version + gain the new" replaces it
+    # losses first, so "lose the old version + gain the new" replaces it, under the old version's id
+    lost = []
     for item in su.player_loses:
         found = find_item(game.inventory, item)
         if found:
             game.inventory.remove(found)
+            lost.append(found)
             scene_changes.append(f"− carried: {found.name}")  # noqa: RUF001 - deliberate minus sign in UI text
-    scene_changes += [note for gained in su.player_gains if (note := carry(game, gained))]
+    for gained in su.player_gains:
+        if not gained.id.strip() and (old := find_item(lost, gained.name)) is not None:
+            lost.remove(old)
+            scene_changes.pop(scene_changes.index(f"− carried: {old.name}"))  # noqa: RUF001 - as above
+            game.inventory.append(old)
+            gained.id = old.id
+        if note := carry(game, gained):
+            scene_changes.append(note)
     if res.scene_closed and (note := settle_items(game, keep_held=not elapsed)):
         scene_changes.append(
             note
@@ -381,7 +426,7 @@ def commit(
             game.finale_staged = True
         if game.finale_staged and not game.climax_location:
             # where the question was put this turn: a move elsewhere lets the director re-frame it (may_restage)
-            game.climax_location = game.scene.location
+            game.climax_location = game.scene.place_id
         if resolved and not game.climax_resolved_turn:
             game.climax_resolved_turn = game.turn
         if resolved and game.climax_resolved_turn == game.turn and res.finale_outcome.strip():
@@ -401,6 +446,7 @@ def commit(
         events=added,
         reveals=reveals,
         scene=scene_changes,
+        unknown_ids=unknown,
         threads=thread_changes,
         milestones=milestone_changes,
         beat=res.beat_status,

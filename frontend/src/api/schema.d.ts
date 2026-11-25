@@ -640,6 +640,11 @@ export interface components {
        */
       rejected_reveals: string[];
       /**
+       * Same As
+       * @description Rarely: a place or thing given its own id earlier that is really one listed under another id (the same room under another name). The newer id is merged into the older. Never for two things that are only alike
+       */
+      same_as: components["schemas"]["SameAs"][];
+      /**
        * Scene Closed
        * @description true if this beat ends the scene (location/time jump or scene goal resolved)
        * @default false
@@ -1037,6 +1042,11 @@ export interface components {
        */
       content_notes: string[];
       /**
+       * Factions
+       * @description Every group, house, guild, crew or organisation the card names, word for word
+       */
+      factions: components["schemas"]["NamedEntity"][];
+      /**
        * Implied Player Role
        * @description What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.
        * @default
@@ -1048,12 +1058,22 @@ export interface components {
        * @default
        */
       opening_situation: string;
+      /**
+       * Places
+       * @description Every place the card names (a city, a building, a room, a ship), word for word; not invented ones
+       */
+      places: components["schemas"]["NamedEntity"][];
       setting: components["schemas"]["Setting"];
       /**
        * Style Directives
        * @description Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.
        */
       style_directives: string[];
+      /**
+       * Things
+       * @description Every particular object the card names or singles out (a ring, a ledger, a ship's key), word for word
+       */
+      things: components["schemas"]["NamedEntity"][];
     };
     /**
      * CardCalendar
@@ -1434,6 +1454,11 @@ export interface components {
        * @default []
        */
       threads: string[];
+      /**
+       * Unknown Ids
+       * @default []
+       */
+      unknown_ids: string[];
     };
     /** ContinuityIssue */
     ContinuityIssue: {
@@ -1691,6 +1716,52 @@ export interface components {
       title: string;
     };
     /**
+     * Entity
+     * @description TASK-035: one place, thing or faction of the story, with every name it goes by. Characters are entities by
+     *     their ids (``ids.cast``) and are not repeated here.
+     */
+    Entity: {
+      /**
+       * Aliases
+       * @default []
+       */
+      aliases: string[];
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * First Turn
+       * @default 0
+       */
+      first_turn: number;
+      /** Id */
+      id: string;
+      kind: components["schemas"]["EntityKind"];
+      /**
+       * Last Turn
+       * @default 0
+       */
+      last_turn: number;
+      /** Name */
+      name: string;
+      /** @default play */
+      source: components["schemas"]["EntitySource"];
+    };
+    /**
+     * EntityKind
+     * @description What an entity of the registry is (TASK-035): one kind never matches another.
+     * @enum {string}
+     */
+    EntityKind: "character" | "place" | "item" | "faction";
+    /**
+     * EntitySource
+     * @description Where an entity of the registry came from.
+     * @enum {string}
+     */
+    EntitySource: "card" | "play";
+    /**
      * EntryView
      * @description One transcript entry. 0.1.0's narration and dialogue entries come as prose.
      */
@@ -1744,6 +1815,11 @@ export interface components {
        * @default
        */
       location: string;
+      /**
+       * Place Id
+       * @default
+       */
+      place_id: string;
       /**
        * Public
        * @default true
@@ -2025,6 +2101,18 @@ export interface components {
        * @default
        */
       current_step: string;
+      /**
+       * Entities
+       * @default []
+       */
+      entities: components["schemas"]["Entity"][];
+      /**
+       * Entity Merges
+       * @default {}
+       */
+      entity_merges: {
+        [key: string]: string;
+      };
       /**
        * Epoch
        * @default 0
@@ -2849,6 +2937,21 @@ export interface components {
        */
       stance: string;
     };
+    /** NamedEntity */
+    NamedEntity: {
+      /**
+       * Description
+       * @description One short line on what it is, as someone who does not know the name would see it (e.g. 'a tavern by the north gate')
+       * @default
+       */
+      description: string;
+      /**
+       * Name
+       * @description The name exactly as the card writes it
+       * @default
+       */
+      name: string;
+    };
     /**
      * NarrationStep
      * @description The plan for a passage without a player turn: the opening, a chapter's opening, the epilogue.
@@ -3343,6 +3446,21 @@ export interface components {
       /** Run Id */
       run_id: string;
     };
+    /** SameAs */
+    SameAs: {
+      /**
+       * Id
+       * @description The id of a place or thing that turned out to be one already listed (e.g. 'p7')
+       * @default
+       */
+      id: string;
+      /**
+       * Same As
+       * @description The listed id it is (e.g. 'p2')
+       * @default
+       */
+      same_as: string;
+    };
     /** SceneSnapshot */
     SceneSnapshot: {
       /**
@@ -3365,6 +3483,11 @@ export interface components {
        * @description Objects that matter or could matter
        */
       notable_objects: string[];
+      /**
+       * Place Id
+       * @default
+       */
+      place_id: string;
       /**
        * Present Character Ids
        * @description character ids present at the opening (may include 'player')
@@ -3397,7 +3520,7 @@ export interface components {
       atmosphere: string;
       /**
        * Location
-       * @description new location, only if it changed
+       * @description Only if the player is now in a place that is not listed: its short name, a few words that name it and nothing else (e.g. 'the Standing Stone, common room'). Never a new description of the place they are in: how it looks now goes in atmosphere
        * @default
        */
       location: string;
@@ -3406,6 +3529,12 @@ export interface components {
        * @description Only if the notable objects in this place changed: the complete new list of what is here now, with its state (e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.
        */
       objects: string[];
+      /**
+       * Place Id
+       * @description Only if the player is now in another place: its id, if it is one of the listed PLACES (also when they are back in it). Empty if they have not moved, or if the place is new (then location)
+       * @default
+       */
+      place_id: string;
       /**
        * Player Gains
        * @description Things the player now carries on them (took, was given, bought; id empty), or a carried item that changed (its state, a lasting property or visibility; with its id, replaces that item)

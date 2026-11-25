@@ -28,6 +28,8 @@ from .enums import (
     BeatKind,
     BeatStatus,
     ChapterChoice,
+    EntityKind,
+    EntitySource,
     EntryKind,
     EventSource,
     MilestoneStatus,
@@ -41,11 +43,30 @@ from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
 VERSION = "0.4.16"
 
 
+class Entity(BaseModel):
+    """TASK-035: one place, thing or faction of the story, with every name it goes by. Characters are entities by
+    their ids (``ids.cast``) and are not repeated here."""
+
+    id: str  # 'p3' a place, 'i2' an item (a carried item keeps its id), 'f1' a faction
+    kind: EntityKind
+    name: str  # short: "the Standing Stone, common room"
+    aliases: list[
+        str
+    ] = []  # other names it was written under; the cascade matches them exactly (``entities.key``)
+    description: str = ""  # the line a viewer who does not know the name gets (RES-010.F3)
+    source: EntitySource = EntitySource.PLAY
+    first_turn: int = 0
+    last_turn: int = (
+        0  # the last turn it was named or the scene was in it (the prompts list the recent ones)
+    )
+
+
 class EventRecord(BaseModel):
     id: str
     turn: int = 0
     scene: int = 0
-    location: str = ""
+    location: str = ""  # the place's name when it happened
+    place_id: str = ""  # TASK-035: the place's id (empty in saves from before)
     actor_ids: list[str] = []
     description: str = ""
     witness_ids: list[str] = []
@@ -188,9 +209,7 @@ class GameWorld(BaseModel):
     climax_answers: list[str] = Field(
         default_factory=list
     )  # the answers the restaged climax was put with, each an act (empty: not restaged)
-    climax_location: str = (
-        ""  # where the climax was last staged or re-framed (a move elsewhere re-frames it)
-    )
+    climax_location: str = ""  # the place id where the climax was last staged or re-framed (a move elsewhere re-frames it)
     climax_put_turn: int = (
         0  # the turn the director last staged or restaged the question (0: not yet)
     )
@@ -234,7 +253,7 @@ class GameWorld(BaseModel):
     ] = {}  # milestone id -> the turn it was last marked active (in view)
     # --- the clock: since when the scene's time has stood, and the places visited meanwhile ---
     time_set_turn: int = 0
-    time_places: list[str] = []
+    time_places: list[str] = []  # place ids (TASK-035; before, location strings)
     # --- TASK-022: what each NPC has asked for, and what came of it (``stages.asks``), shown to its actor and the
     # director so a settled point is not put again ---
     asks: dict[
@@ -250,6 +269,10 @@ class GameWorld(BaseModel):
     calendar: CardCalendar | None = None
     calendar_day: int = 0  # today: an index into calendar.days
     calendar_played: dict[str, int] = {}  # the calendar's events played, by id ('d2e1') -> the turn
+    # --- TASK-035: the entity registry: every place, thing and faction with its aliases (``entities``), and the ids
+    # merged into another (old id -> the id it became), so an id a model saw before the merge still resolves ---
+    entities: list[Entity] = []
+    entity_merges: dict[str, str] = {}
 
     @property
     def scene_turns(self) -> int:

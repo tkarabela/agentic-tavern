@@ -189,7 +189,7 @@ def test_carried_items_are_deduplicated_and_replaced(game):
     carry("a brass key")  # a different key
     assert len(game.inventory) == 4
     carry("a brass key", loses=("brass key",), concealed=True)  # hidden in a boot
-    assert game.inventory[-1] == CarriedItem(id="i4", name="a brass key", concealed=True)
+    assert game.inventory[-1] == CarriedItem(id="i5", name="a brass key", concealed=True)
 
 
 def test_assumed_items_are_not_established(game):

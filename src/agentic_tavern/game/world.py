@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 from agentic_tavern.models import MilestoneWeight
 
 from . import card_calendar as cal
-from .enums import ArcState, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
+from .entities import add, get, key, next_id, touch
+from .enums import ArcState, EntityKind, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
 from .state import NPCRuntime, PendingRecord
@@ -209,7 +210,7 @@ def may_restage(game: GameState, action: PlayerAction | None = None) -> bool:
         or game.scene_start_turn > max(game.climax_restaged_turn, game.finale_turn)
         # the player walked on within the scene: a condition tied to the last place went stale for 15 turns
         # (devel/docs/experiments/0.4.x-chapter-pacing-live.md, fourth run, Thistle ch. 2)
-        or bool(game.climax_location and game.scene.location != game.climax_location)
+        or bool(game.climax_location and game.scene.place_id != game.climax_location)
     )
 
 
@@ -421,15 +422,21 @@ def find_item(items: list[CarriedItem], ref: str) -> CarriedItem | None:
     return best if best and _same_item(best.name, ref) >= ITEM_OVERLAP else None
 
 
-def next_item_id(items: list[CarriedItem]) -> str:
-    """A carried-item id none of ``items`` has ('i1', 'i2', …)."""
-    taken = [int(m[1]) for i in items if (m := re.fullmatch(r"i(\d+)", i.id))]
-    return f"i{max(taken, default=0) + 1}"
-
-
 def item_label(item: CarriedItem) -> str:
     """The item with its momentary state: 'a phone (in hand)'."""
     return f"{item.name} ({item.state})" if item.state else item.name
+
+
+def _register_item(game: GameState, item: CarriedItem) -> None:
+    """What the player carries is in the registry under the id it has; a new name keeps the old one as an alias."""
+    e = get(game, item.id)
+    if e is None:
+        add(game, EntityKind.ITEM, item.name, eid=item.id)
+    elif e.kind == EntityKind.ITEM:
+        if key(item.name) != key(e.name) and e.name not in e.aliases:
+            e.aliases.append(e.name)
+        e.name = item.name
+        touch(game, e.id)
 
 
 def carry(game: GameState, item: CarriedItem, *, assumed: bool = False) -> str:
@@ -443,13 +450,15 @@ def carry(game: GameState, item: CarriedItem, *, assumed: bool = False) -> str:
     if old is None and not name:
         return ""
     new = CarriedItem(
-        id=old.id if old and old.id else next_item_id(game.inventory),
+        # a new id is one no item ever had: a thing put down keeps its id in the registry (TASK-035.8)
+        id=old.id if old and old.id else next_id(game, EntityKind.ITEM),
         name=name or (old.name if old else ""),
         state=state,
         concealed=item.concealed,
         assumed=assumed,
     )
     marks = (" (hidden)" if new.concealed else "") + (" (assumed)" if assumed else "")
+    _register_item(game, new)
     if old is None:
         game.inventory.append(new)
         return f"+ carried: {item_label(new)}{marks}"

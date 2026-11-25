@@ -225,7 +225,7 @@ async def _player_independent_stages(
                 cache.save(card.card_id, analysis, characters, state.trace)
         return analysis, characters
 
-    async with _stage(state, IngestStage.ANALYZE):
+    async with _stage(state, IngestStage.ANALYZE) as stage:
         analysis = await llm.structured(
             stage="analyze",
             label="card analysis",
@@ -237,6 +237,15 @@ async def _player_independent_stages(
             session=state.run_id,
         )
         analysis.calendar = await _calendar(state, card, llm)
+        # the entity registry's seeds (TASK-035.7), each as the card writes it
+        stage.detail = "; ".join(
+            f"{label}: {', '.join(n.name for n in named) or 'none'}"
+            for label, named in (
+                ("places", analysis.places),
+                ("things", analysis.things),
+                ("factions", analysis.factions),
+            )
+        )
     state.analysis = analysis
 
     async with _stage(state, IngestStage.CHARACTERS) as stage:

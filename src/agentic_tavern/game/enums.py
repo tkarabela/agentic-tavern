@@ -58,6 +58,22 @@ class StepStatus(StrEnum):
     ERROR = "error"
 
 
+class EntityKind(StrEnum):
+    """What an entity of the registry is (TASK-035): one kind never matches another."""
+
+    CHARACTER = "character"
+    PLACE = "place"
+    ITEM = "item"
+    FACTION = "faction"
+
+
+class EntitySource(StrEnum):
+    """Where an entity of the registry came from."""
+
+    CARD = "card"  # named on the card, taken by the ingestion
+    PLAY = "play"  # a model named it in play, or an old save's location string (provisional)
+
+
 class EventSource(StrEnum):
     """Who put an event in the ledger."""
 
