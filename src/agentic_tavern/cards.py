@@ -10,7 +10,7 @@ import json
 import re
 import struct
 import zlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 CARD_SUFFIXES = (".png", ".json")
+EXTENSION = (
+    "agentic_tavern"  # the card's extension field this engine reads (``extensions.agentic_tavern``)
+)
 
 
 class CardParseError(ValueError):
@@ -61,6 +64,9 @@ class NormalizedCard(BaseModel):
     tags: list[str] = Field(default_factory=list)
     character_book: list[LoreEntry] = Field(default_factory=list)
     depth_prompt: str = ""
+    # TASK-034: the card's calendar as its author set it (``extensions.agentic_tavern.calendar``, in the form of
+    # ``models.CardCalendar``); ingestion takes it in place of extracting one. None: not set
+    calendar: dict[str, Any] | None = None
 
     @property
     def greetings(self) -> list[str]:
@@ -183,6 +189,8 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
     extensions = data.get("extensions") if isinstance(data.get("extensions"), dict) else {}
     depth_prompt = extensions.get("depth_prompt")
     depth_prompt = _str(depth_prompt.get("prompt")) if isinstance(depth_prompt, dict) else ""
+    ours = extensions.get(EXTENSION)
+    calendar = ours.get("calendar") if isinstance(ours, dict) else None
 
     digest = hashlib.sha256(card_json.encode("utf-8")).hexdigest()[:10]
     return NormalizedCard(
@@ -203,6 +211,7 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
         tags=[t for t in data.get("tags") or [] if isinstance(t, str)],
         character_book=_lore_entries(data.get("character_book")),
         depth_prompt=depth_prompt,
+        calendar=calendar if isinstance(calendar, dict) else None,
     )
 
 

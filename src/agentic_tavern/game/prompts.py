@@ -22,6 +22,7 @@ from agentic_tavern.prompts import MILESTONE_WEIGHT_RULE, player_profile_text
 from agentic_tavern.settings import GameSettings, NlpSettings
 
 from . import budget as B
+from . import card_calendar as cal
 from . import knowledge as K
 from .enums import (
     OPEN_MILESTONES,
@@ -851,6 +852,7 @@ def director_user(
             "status": game.milestone_status.get(m.id, MilestoneStatus.PENDING),
             "weight": m.weight,
         }
+        | ({"day": day} if (day := cal.milestone_day(game, m)) else {})  # TASK-034
         for m in arc.milestones
     ]
     surprises = [
@@ -908,7 +910,9 @@ def director_user(
             B.Section(
                 f"NPC STATE NOW (private):\n{_json(npc_now)}\n\n{asks_note(game)}"
                 f"CURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
-                f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game, chapter_turns, slow=slows_down(action))}\n\n"
+                f"SCENE:\n{public_scene(game)}\n\n"
+                + (f"{calendar}\n\n" if (calendar := cal.turn_section(game)) else "")  # TASK-034
+                + f"PACING:\n{pacing(game, chapter_turns, slow=slows_down(action))}\n\n"
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
@@ -1299,6 +1303,7 @@ def adjudicator_user(
             "status": game.milestone_status.get(m.id, MilestoneStatus.PENDING),
             "weight": m.weight,
         }
+        | ({"day": day} if (day := cal.milestone_day(game, m)) else {})  # TASK-034
         for m in game.arc.milestones
         if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     ]
@@ -1390,7 +1395,13 @@ def adjudicator_user(
             who_knows_section(game),
             B.Section(
                 f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
-                f"SCENE:\n{public_scene(game)}\n\nPACING:\n{pacing(game)}\n\n"
+                f"SCENE:\n{public_scene(game)}\n\n"
+                + (
+                    f"{calendar}\n\n"
+                    if (calendar := cal.turn_section(game, adjudicator=True))
+                    else ""
+                )
+                + f"PACING:\n{pacing(game)}\n\n"
                 + (f"{clock}\n\n" if (clock := clock_note(game)) else "")
                 + (
                     f"RECENT CLOSING IMAGES kept returning to: {', '.join(motifs)}. End this beat on something "
@@ -1991,8 +2002,28 @@ def chapter_user(game: GameState) -> str:
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
         f"UNUSED SURPRISES:\n{_json([s.model_dump(include={'id', 'title', 'description'}) for s in game.arc.surprises if s.id not in used])}\n\n"
         f"OPEN QUESTIONS:\n{_json(game.arc.open_questions)}\n\nCHARACTERS NOW (private):\n{_json(npcs)}\n\n"
-        f"CURRENT SCENE:\n{public_scene(game)}\n\nThe new chapter is number {game.chapter + 1}; "
-        f"use '{game.chapter + 1}' for {{n}} in new ids."
+        f"CURRENT SCENE:\n{public_scene(game)}\n\n"
+        + (f"{calendar}\n\n" if (calendar := _chapter_calendar(game)) else "")  # TASK-034
+        + f"The new chapter is number {game.chapter + 1}; use '{game.chapter + 1}' for {{n}} in new ids."
+    )
+
+
+def _chapter_calendar(game: GameState) -> str:
+    """TASK-034: the calendar for the next chapter's arc, with the day it opens on ("" without a calendar)."""
+    calendar = cal.active(game)
+    if calendar is None:
+        return ""
+    day = cal.opening_day(game)
+    why = (
+        "today's events have all been played"
+        if day > game.calendar_day
+        else "events are still due today"
+        if cal.due(game)
+        else "it is the calendar's last day"
+    )
+    return (
+        f"{cal.plan_section(calendar, day, list(game.calendar_played))}\n"
+        f"THE NEW CHAPTER OPENS ON {calendar.days[day].name.upper()} ({why}): its scene.time names that day."
     )
 
 

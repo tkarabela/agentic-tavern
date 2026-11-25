@@ -20,6 +20,7 @@ from openai import (
     PermissionDeniedError,
 )
 from pydantic import BaseModel, ValidationError
+from pydantic.json_schema import SkipJsonSchema
 
 from .context import (
     RECOMMENDED_CONTEXT,
@@ -76,7 +77,13 @@ def schema_hint(model: type[BaseModel], indent: int = 0) -> str:
     """Render a pydantic model as a commented JSON skeleton the LLM can fill in."""
     pad = "  " * (indent + 1)
     lines = ["{"]
-    items = list(model.model_fields.items())
+    # a field kept out of the JSON schema is kept out of the skeleton too: the engine fills it, or a variant of the
+    # model shows it (TASK-034: ``models.DatedMilestone``)
+    items = [
+        (name, field)
+        for name, field in model.model_fields.items()
+        if not any(isinstance(m, SkipJsonSchema) for m in field.metadata)  # pyrefly: ignore[invalid-argument] - a class at runtime, typed as an Annotated alias
+    ]
     for i, (name, field) in enumerate(items):
         value = _type_hint(field.annotation, indent + 1)
         comma = "," if i < len(items) - 1 else ""

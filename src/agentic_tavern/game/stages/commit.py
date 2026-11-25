@@ -5,6 +5,7 @@ import re
 from typing import TYPE_CHECKING
 
 from agentic_tavern import nlp
+from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import (
     OPEN_MILESTONES,
@@ -199,6 +200,10 @@ def commit(
     su = res.scene_update
     present_before = set(game.scene.present_character_ids)
     carried_before = [i.model_dump() for i in game.inventory]
+    # TASK-034: the calendar's events this beat played belong to today, before the day can turn
+    played = cal.mark_played(game, res.calendar_played)
+    calendar = [f"played: {', '.join(played)}"] if played else []
+    time_before = game.scene.time
     moved = elapsed = False
     for field in ("location", "time", "atmosphere"):
         value = getattr(su, field).strip()
@@ -207,6 +212,8 @@ def commit(
             scene_changes.append(f"{field} → {value}")
             moved = moved or field == "location"
             elapsed = elapsed or field == "time"
+    if elapsed and (turned := cal.turn_day(game, time_before)):
+        calendar.append(turned)
     # the clock (prompts.clock_note): a new time restarts it, a new place under the same time adds to it
     if elapsed:
         game.time_set_turn, game.time_places = game.turn, [game.scene.location]
@@ -346,6 +353,9 @@ def commit(
     elif (
         game.arc_state == ArcState.ACTIVE
         and not held(game)  # the finale waits for a held moment to be let go (TASK-020)
+        and not cal.waits_for_day(
+            game, climax(game)
+        )  # TASK-034: nor is a climax staged before its day
         and (arc_complete(game, chapter_turns) or budget_spent(game, chapter_turns))
     ):
         game.arc_state, game.force_director, game.finale_turn = ArcState.FINALE, True, game.turn
@@ -393,6 +403,7 @@ def commit(
         beat=res.beat_status,
         scene_closed=closed,
         arc=arc,
+        calendar=calendar,
     )
 
 

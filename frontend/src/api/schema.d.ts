@@ -937,6 +937,35 @@ export interface components {
      * @enum {string}
      */
     BeatStatus: "in_progress" | "landed" | "blocked";
+    /** CalendarDay */
+    CalendarDay: {
+      /**
+       * Events
+       * @description The day's events, in the card's order, each word for word
+       */
+      events: components["schemas"]["CalendarEvent"][];
+      /**
+       * Name
+       * @description The day's name as the card gives it ('Monday', 'Day 1')
+       * @default
+       */
+      name: string;
+    };
+    /** CalendarEvent */
+    CalendarEvent: {
+      /**
+       * Part
+       * @description The part of the day the card puts it in, in the card's own word ('night'); else empty
+       * @default
+       */
+      part: string;
+      /**
+       * Text
+       * @description The event, copied word for word from the card (one sentence or a few that belong together)
+       * @default
+       */
+      text: string;
+    };
     /**
      * CandidateRecord
      * @description A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded).
@@ -1026,10 +1055,35 @@ export interface components {
        */
       style_directives: string[];
     };
+    /**
+     * CardCalendar
+     * @description TASK-034: the days a card's story is played over, each with its own events, as the card states them.
+     */
+    CardCalendar: {
+      /**
+       * Days
+       * @description The card's days in order, only when the card itself sets out its story day by day, with each day's own events to be played on that day; empty when it does not (a backstory dated by days, a single date, a deadline or a daily routine is no calendar)
+       */
+      days: components["schemas"]["CalendarDay"][];
+      /**
+       * Parts
+       * @description The parts of a day the card names for its calendar ('morning', 'afternoon', 'night'); else empty
+       */
+      parts: string[];
+      /**
+       * Rules
+       * @description The card's own rules about its calendar, word for word ('Never skip a day'); else empty
+       */
+      rules: string[];
+    };
     /** CardDetail */
     CardDetail: {
       /** Alternate Greetings */
       alternate_greetings: string[];
+      /** Calendar */
+      calendar: {
+        [key: string]: unknown;
+      } | null;
       /** Card Id */
       card_id: string;
       /** Char Counts */
@@ -1323,6 +1377,11 @@ export interface components {
        * @default
        */
       beat: string;
+      /**
+       * Calendar
+       * @default []
+       */
+      calendar: string[];
       /**
        * Events
        * @default []
@@ -1883,6 +1942,19 @@ export interface components {
        * @default false
        */
       busy: boolean;
+      calendar: components["schemas"]["CardCalendar"] | null;
+      /**
+       * Calendar Day
+       * @default 0
+       */
+      calendar_day: number;
+      /**
+       * Calendar Played
+       * @default {}
+       */
+      calendar_played: {
+        [key: string]: number;
+      };
       /**
        * Card First Mes
        * @default

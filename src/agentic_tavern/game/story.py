@@ -7,6 +7,7 @@ from agentic_tavern import ingest
 from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState
 from agentic_tavern.util import local_time
 
+from . import card_calendar as cal
 from . import prompts as P
 from .enums import (
     PROSE_KINDS,
@@ -20,7 +21,7 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import resolve
-from .llm_schemas import ChapterPlan
+from .llm_schemas import ChapterPlan, DatedChapterPlan
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
@@ -88,6 +89,7 @@ def apply_base(game: GameState, base: SessionState) -> None:
     if PLAYER_ID not in game.scene.present_character_ids:
         game.scene.present_character_ids.append(PLAYER_ID)
     game.time_set_turn, game.time_places = 0, [game.scene.location]
+    cal.start(game, base.analysis.calendar if base.analysis else None)  # TASK-034
     game.npc_state = {
         c.id: NPCRuntime(
             current_intent=c.goals.immediate[0] if c.goals.immediate else "",
@@ -198,18 +200,26 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
     game.turn += 1
     await take_offer(game, ctx)
     async with step(game, StepKind.ARC_PLANNER) as st:
+        calendar = cal.active(game)
+        opens_on = cal.opening_day(
+            game
+        )  # TASK-034: the day the new chapter's milestones start from
         plan = await ctx.planner.structured(
             stage="arc_planner",
             label="plan next chapter",
             system=P.system(game, P.ARC_PLANNER_SYSTEM),
             user=P.chapter_user(game),
-            output=ChapterPlan,
+            output=ChapterPlan if calendar is None else DatedChapterPlan,
             trace=st.calls,
             temperature=0.8,
             require=CHAPTER_PLAN_REQUIRED,
+            check=None
+            if calendar is None
+            else lambda p: cal.plan_problems(calendar, opens_on, p.arc.milestones),
             session=game.game_id,
         )
-        changes = apply_chapter(game, plan)
+        dated = cal.fix_plan(calendar, opens_on, plan.arc.milestones)
+        changes = apply_chapter(game, plan) + dated
         st.summary = (
             f"Chapter {game.chapter}: {plan.title} · {len(plan.arc.milestones)} milestones · {', '.join(changes)}"
             + (
@@ -270,6 +280,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
         scene.present_character_ids.append(PLAYER_ID)
     scene.notable_objects, _ = strip_triggers(scene.notable_objects)
     game.scene = scene
+    opened = cal.open_day(game)  # TASK-034: today, or the next day once today's events are played
     game.time_set_turn, game.time_places = game.turn, [scene.location]
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
@@ -283,4 +294,8 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     game.avoid_phrases = []
     game.pending_ooc = ""
     game.ooc_scene_notes = []
-    return [f"new threads: {', '.join(new_threads) or 'none'}", f"opens at {scene.location}"]
+    return [
+        f"new threads: {', '.join(new_threads) or 'none'}",
+        f"opens at {scene.location}",
+        *([opened] if opened else []),
+    ]

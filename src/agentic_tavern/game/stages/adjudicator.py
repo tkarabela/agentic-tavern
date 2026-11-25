@@ -3,10 +3,11 @@ writer narrates."""
 
 from typing import TYPE_CHECKING
 
+from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import ArcState, FinaleAnswer, StepKind
-from agentic_tavern.game.llm_schemas import Adjudication, FinaleRead
+from agentic_tavern.game.llm_schemas import Adjudication, DatedAdjudication, FinaleRead
 from agentic_tavern.game.planner_checks import (
     adjudication_problems,
     fix_belongings,
@@ -82,6 +83,16 @@ def _held_marks(game: GameState, turn: Turn, res: Adjudication) -> list[str]:
     return [f"applied the director's mark of the climax ({top.id}) after the answer read"]
 
 
+def _fix_calendar(game: GameState, turn: Turn, res: Adjudication) -> list[str]:
+    """TASK-034: what the calendar's checks still find after the retry: no milestone of a later day moves, only due
+    events count as played, and a time that leaves today against the rules stays as it was (the day named in it)."""
+    if cal.active(game) is None:
+        return []
+    fixed = cal.fix_updates(game, res.milestone_updates) + cal.fix_played(game, res.calendar_played)
+    res.scene_update.time, timed = cal.fix_time(game, res.scene_update.time, turn.action)
+    return fixed + timed
+
+
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     # the present people introduced in play speak through the adjudicator: [nlp] memory recalls for them as for actors
     voiced = P.voiced_present(game)
@@ -94,6 +105,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         if read is not None and read.answer != FinaleAnswer.NONE:
             game.finale_reads[game.turn] = read
         system = P.system(game, P.ADJUDICATOR_SYSTEM)
+        output = Adjudication if cal.active(game) is None else DatedAdjudication  # TASK-034
         res = await ctx.planner.structured(
             stage="adjudicator",
             label="adjudicate beat",
@@ -106,10 +118,10 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 recalled,
                 settings=ctx.game,
                 nlp=ctx.nlp,
-                budget=planner_budget(ctx, "adjudicator", system, Adjudication),
+                budget=planner_budget(ctx, "adjudicator", system, output),
                 read=read,
             ),
-            output=Adjudication,
+            output=output,
             trace=st.calls,
             temperature=0.6,
             check=lambda r: adjudication_problems(game, turn.proposals, r, turn.action, read),
@@ -124,6 +136,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             + _held_marks(game, turn, res)
             + fix_finale(game, res, turn.action, read)
             + fix_belongings(game, res, turn.action)
+            + _fix_calendar(game, turn, res)
         )
         st.summary = (
             (f"answer {read.answer} · " if read is not None else "")

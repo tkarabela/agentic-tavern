@@ -5,10 +5,13 @@ descriptions are prompt text. Persisted state (``state``) embeds a few of them (
 and step records extend them (``steps``)."""
 
 from pydantic import Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from agentic_tavern.models import (
     BaseModel,
     CharacterExtraction,
+    DatedArc,
+    DatedMilestone,
     DirectorArc,
     Knowledge,
     Milestone,
@@ -433,6 +436,8 @@ class Adjudication(BaseModel):
     scene_update: SceneUpdate = Field(default_factory=SceneUpdate)
     thread_updates: list[ThreadUpdate] = []
     milestone_updates: list[MilestoneUpdate] = []
+    # TASK-034: the calendar's events this beat plays; asked for only on a card with a calendar (``DatedAdjudication``)
+    calendar_played: SkipJsonSchema[list[str]] = []
     npc_updates: list[NPCUpdate] = []
     beat_status: BeatStatus = _f(
         "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress",
@@ -563,3 +568,25 @@ class AsksList(BaseModel):
     """TASK-022: what each non-player character has asked for, demanded or offered, and what came of it."""
 
     characters: list[CharacterAsks] = []
+
+
+# --- TASK-034: the outputs on a card with a calendar ----------------------------------------------------------------
+# Each shows a field the plain model keeps out of its schema, so the prompts of a card without a calendar do not change.
+
+
+class DatedDirectorTurn(DirectorTurn):
+    new_milestones: list[DatedMilestone] = _f(  # pyrefly: ignore[bad-override-mutable-attribute] - a pydantic field narrowed for the planner's schema; the engine stores it as the parent type
+        DirectorTurn.model_fields["new_milestones"].description or "", []
+    )
+
+
+class DatedAdjudication(Adjudication):
+    calendar_played: list[str] = _f(
+        "Ids of the calendar's events due today (THE CARD'S CALENDAR, e.g. 'd2e1') that this beat plays out, in what "
+        "happens or what someone says or does; never an event of a later day. Empty if none",
+        [],
+    )
+
+
+class DatedChapterPlan(ChapterPlan):
+    arc: DatedArc = Field(default_factory=DatedArc)  # pyrefly: ignore[bad-override-mutable-attribute] - a pydantic field narrowed for the planner's schema; the engine stores it as the parent type

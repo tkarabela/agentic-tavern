@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.models import PLAYER_ID
 
+from . import card_calendar as cal
+from .clock import NEXT_DAY, WEEKDAY, day_part
 from .enums import (
     OPEN_MILESTONES,
     STORY_KINDS,
@@ -20,7 +22,6 @@ from .enums import (
     FinaleAnswer,
     FinaleMove,
     MilestoneStatus,
-    OOCRequest,
     PendingKind,
 )
 from .ids import is_adhoc, resolve, resolve_one
@@ -380,6 +381,10 @@ def adjudication_problems(
     problems += _clock_problems(game, res, action)
     problems += _player_act_problems(game, res, action)
     problems += _belongings_problems(game, res, action)
+    # TASK-034: the card's calendar (none of these apply to a card without one)
+    problems += cal.time_problems(game, res.scene_update.time, action)
+    problems += cal.update_problems(game, res.milestone_updates)
+    problems += cal.played_problems(game, res.calendar_played)
     return (
         problems  # lines for an actor who made no proposal: ``fix_silent_lines``, without a retry
     )
@@ -549,52 +554,14 @@ def fix_belongings(game: GameState, res: Adjudication, action: PlayerAction | No
     return [f"kept carried: {', '.join(kept)} (the player did not part with it)"]
 
 
-_WEEKDAY = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)day\b", re.IGNORECASE)
-_NEXT_DAY = re.compile(
-    r"\b(?:next|following)\s+(?:day|morning|afternoon|evening|night)\b|\btomorrow\b|\bovernight\b|\bwakes?\b",
-    re.IGNORECASE,
-)
-# a part of the day, by its words; the first that matches names it ("pre-dawn" is dawn, "near midnight" night)
-_DAY_PARTS = (
-    ("dawn", re.compile(r"\b(?:dawn|daybreak|sunrise|first light)\b", re.IGNORECASE)),
-    ("morning", re.compile(r"\bmorning\b", re.IGNORECASE)),
-    ("noon", re.compile(r"\b(?:noon|midday)\b", re.IGNORECASE)),
-    ("afternoon", re.compile(r"\bafternoon\b", re.IGNORECASE)),
-    ("evening", re.compile(r"\b(?:evening|dusk|sunset|twilight|nightfall)\b", re.IGNORECASE)),
-    ("night", re.compile(r"\b(?:night|midnight|small hours)\b", re.IGNORECASE)),
-)
-_CLOCK_TIME = re.compile(r"\b(\d{1,2})(?::\d{2})?\s*([ap])\.?\s?m\b", re.IGNORECASE)
-# hours of the day (24 h) at which each part begins; the last part runs on past midnight
-_PART_STARTS = (
-    (5, "dawn"),
-    (7, "morning"),
-    (12, "noon"),
-    (13, "afternoon"),
-    (17, "evening"),
-    (21, "night"),
-)
-_NOON = 12
-
-
-def _day_part(text: str) -> str:
-    """The part of the day a scene time names ("Monday night, later": night; "9:40 p.m.": night), else ""."""
-    for part, words in _DAY_PARTS:
-        if words.search(text):
-            return part
-    if m := _CLOCK_TIME.search(text):
-        hour = int(m[1]) % _NOON + (_NOON if m[2].lower() == "p" else 0)
-        return next((p for start, p in reversed(_PART_STARTS) if hour >= start), "night")
-    return ""
-
-
 def _leave_problems(now: str, new: str) -> list[str]:
     """The player left, but did not choose to wait or ask to skip ahead: the way there takes some time, not a night
     (0.4.x-phase0-final-run.md, Leo g31c t13: a cab ride home became "Tuesday morning, as you wake")."""
-    day_now, day_new = _WEEKDAY.search(now), _WEEKDAY.search(new)
-    other_day = bool(_NEXT_DAY.search(new) and not _NEXT_DAY.search(now)) or bool(
+    day_now, day_new = WEEKDAY.search(now), WEEKDAY.search(new)
+    other_day = bool(NEXT_DAY.search(new) and not NEXT_DAY.search(now)) or bool(
         day_now and day_new and day_now[1].lower() != day_new[1].lower()
     )
-    part_now, part_new = _day_part(now), _day_part(new)
+    part_now, part_new = day_part(now), day_part(new)
     if not other_day and not (part_now and part_new and part_now != part_new):
         return []
     return [
@@ -958,9 +925,10 @@ def _asker_problems(game: GameState, d: DirectorTurn, chosen: BeatCandidate | No
 
 
 def _open_milestones(game: GameState) -> set[str]:
+    """The open milestones a beat may move toward: not those of a later day (TASK-034)."""
     return {
         m.id
-        for m in game.arc.milestones
+        for m in cal.due_milestones(game, game.arc.milestones)
         if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     }
 
@@ -1086,6 +1054,11 @@ def director_problems(
                 "milestone: tag a beat only with the milestone it plays toward, through what the player is doing "
                 "here, and choose such a beat (PACING), or abandon a milestone the story has moved past"
             )
+    # TASK-034: the card's calendar (none of these apply to a card without one)
+    problems += cal.update_problems(game, d.milestone_updates)
+    problems += cal.beat_problems(game, chosen.milestone_id if chosen else "")
+    if d.arc_revision_reason and d.new_milestones:
+        problems += cal.plan_problems(cal.active(game), game.calendar_day, d.new_milestones)
     return problems
 
 
@@ -1103,11 +1076,7 @@ def _unmoved_milestone(game: GameState, chosen: BeatCandidate) -> str:
 
 def _skip_is_players(game: GameState, action: PlayerAction | None) -> bool:
     """The player chose to let time pass, or asked (out of character) to skip ahead, this turn or just before."""
-    return action is None or (
-        action.lets_time_pass
-        or action.ooc_request == OOCRequest.SKIP_TIME
-        or bool(game.pending_ooc)
-    )
+    return cal.players_skip(game, action)
 
 
 def _player_time_problems(
@@ -1273,6 +1242,11 @@ def fix_director(game: GameState, d: DirectorTurn) -> list[str]:
     """Drop directions and urgency for characters who are neither present nor entering, and milestone ids that are
     not open milestones."""
     fixed = fix_early_climax(game, d.milestone_updates) + _drop_step_answers(d) + _cut_after_act(d)
+    fixed += cal.fix_updates(
+        game, d.milestone_updates
+    )  # TASK-034: nothing of a later day moves today
+    if d.arc_revision_reason and d.new_milestones:
+        fixed += cal.fix_plan(cal.active(game), game.calendar_day, d.new_milestones)
     open_ids = _open_milestones(game)
     bad = [
         c.milestone_id for c in d.candidates if c.milestone_id and c.milestone_id not in open_ids
