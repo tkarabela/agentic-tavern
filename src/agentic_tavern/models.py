@@ -181,6 +181,14 @@ class CardCalendar(BaseModel):
     )
 
 
+class NamedEntity(BaseModel):
+    name: str = _f("The name exactly as the card writes it")
+    description: str = _f(
+        "One short line on what it is, as someone who does not know the name would see it (e.g. 'a tavern by the "
+        "north gate')"
+    )
+
+
 class CardAnalysis(BaseModel):
     card_kind: CardKind = _f(
         "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person",
@@ -192,6 +200,17 @@ class CardAnalysis(BaseModel):
     )
     canon_facts: list[str] = _f(
         "Concrete, story-relevant facts the card establishes (places, events, factions, items)", []
+    )
+    places: list[NamedEntity] = _f(
+        "Every place the card names (a city, a building, a room, a ship), word for word; not invented ones",
+        [],
+    )
+    things: list[NamedEntity] = _f(
+        "Every particular object the card names or singles out (a ring, a ledger, a ship's key), word for word",
+        [],
+    )
+    factions: list[NamedEntity] = _f(
+        "Every group, house, guild, crew or organisation the card names, word for word", []
     )
     style_directives: list[str] = _f(
         "Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.",
@@ -315,6 +334,9 @@ class Thread(BaseModel):
 
 class SceneSnapshot(BaseModel):
     location: str = ""
+    # TASK-035: the place's id in the game's registry (``GameWorld.entities``); ``location`` is that place's name.
+    # Empty in the ingestion's scene and in saves from before (``entities.ensure_places`` fills it)
+    place_id: str = ""
     time: str = ""
     atmosphere: str = ""
     present_character_ids: list[str] = _f(

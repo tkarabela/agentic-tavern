@@ -277,6 +277,14 @@
             "title": "Rejected Reveals",
             "type": "array"
           },
+          "same_as": {
+            "description": "Rarely: a place or thing given its own id earlier that is really one listed under another id (the same room under another name). The newer id is merged into the older. Never for two things that are only alike",
+            "items": {
+              "$ref": "#/components/schemas/SameAs"
+            },
+            "title": "Same As",
+            "type": "array"
+          },
           "scene_closed": {
             "default": false,
             "description": "true if this beat ends the scene (location/time jump or scene goal resolved)",
@@ -318,6 +326,7 @@
           "rejected",
           "rejected_reveals",
           "scene_update",
+          "same_as",
           "thread_updates",
           "milestone_updates",
           "npc_updates",
@@ -930,6 +939,14 @@
             "title": "Content Notes",
             "type": "array"
           },
+          "factions": {
+            "description": "Every group, house, guild, crew or organisation the card names, word for word",
+            "items": {
+              "$ref": "#/components/schemas/NamedEntity"
+            },
+            "title": "Factions",
+            "type": "array"
+          },
           "implied_player_role": {
             "default": "",
             "description": "What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.",
@@ -942,6 +959,14 @@
             "title": "Opening Situation",
             "type": "string"
           },
+          "places": {
+            "description": "Every place the card names (a city, a building, a room, a ship), word for word; not invented ones",
+            "items": {
+              "$ref": "#/components/schemas/NamedEntity"
+            },
+            "title": "Places",
+            "type": "array"
+          },
           "setting": {
             "$ref": "#/components/schemas/Setting"
           },
@@ -952,6 +977,14 @@
             },
             "title": "Style Directives",
             "type": "array"
+          },
+          "things": {
+            "description": "Every particular object the card names or singles out (a ring, a ledger, a ship's key), word for word",
+            "items": {
+              "$ref": "#/components/schemas/NamedEntity"
+            },
+            "title": "Things",
+            "type": "array"
           }
         },
         "required": [
@@ -959,6 +992,9 @@
           "setting",
           "cast",
           "canon_facts",
+          "places",
+          "things",
+          "factions",
           "style_directives",
           "opening_situation",
           "implied_player_role",
@@ -1598,6 +1634,14 @@
             },
             "title": "Threads",
             "type": "array"
+          },
+          "unknown_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -1606,6 +1650,7 @@
           "events",
           "reveals",
           "scene",
+          "unknown_ids",
           "threads",
           "milestones",
           "planned_exits",
@@ -2013,6 +2058,81 @@
         "title": "Ending",
         "type": "object"
       },
+      "Entity": {
+        "description": "TASK-035: one place, thing or faction of the story, with every name it goes by. Characters are entities by\ntheir ids (``ids.cast``) and are not repeated here.",
+        "properties": {
+          "aliases": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "first_turn": {
+            "default": 0,
+            "title": "First Turn",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "last_turn": {
+            "default": 0,
+            "title": "Last Turn",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntitySource",
+            "default": "play"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "aliases",
+          "description",
+          "source",
+          "first_turn",
+          "last_turn"
+        ],
+        "title": "Entity",
+        "type": "object"
+      },
+      "EntityKind": {
+        "description": "What an entity of the registry is (TASK-035): one kind never matches another.",
+        "enum": [
+          "character",
+          "place",
+          "item",
+          "faction"
+        ],
+        "title": "EntityKind",
+        "type": "string"
+      },
+      "EntitySource": {
+        "description": "Where an entity of the registry came from.",
+        "enum": [
+          "card",
+          "play"
+        ],
+        "title": "EntitySource",
+        "type": "string"
+      },
       "EntryView": {
         "description": "One transcript entry. 0.1.0's narration and dialogue entries come as prose.",
         "properties": {
@@ -2124,6 +2244,11 @@
             "title": "Location",
             "type": "string"
           },
+          "place_id": {
+            "default": "",
+            "title": "Place Id",
+            "type": "string"
+          },
           "public": {
             "default": true,
             "title": "Public",
@@ -2157,6 +2282,7 @@
           "turn",
           "scene",
           "location",
+          "place_id",
           "actor_ids",
           "description",
           "witness_ids",
@@ -2618,6 +2744,22 @@
             "title": "Current Step",
             "type": "string"
           },
+          "entities": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "entity_merges": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Entity Merges",
+            "type": "object"
+          },
           "epoch": {
             "default": 0,
             "title": "Epoch",
@@ -2976,7 +3118,9 @@
           "pending_acts",
           "calendar",
           "calendar_day",
-          "calendar_played"
+          "calendar_played",
+          "entities",
+          "entity_merges"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -4024,6 +4168,28 @@
         "title": "NPCView",
         "type": "object"
       },
+      "NamedEntity": {
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "One short line on what it is, as someone who does not know the name would see it (e.g. 'a tavern by the north gate')",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "The name exactly as the card writes it",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "NamedEntity",
+        "type": "object"
+      },
       "NarrationStep": {
         "description": "The plan for a passage without a player turn: the opening, a chapter's opening, the epilogue.",
         "properties": {
@@ -4832,6 +4998,28 @@
         "title": "RunSummary",
         "type": "object"
       },
+      "SameAs": {
+        "properties": {
+          "id": {
+            "default": "",
+            "description": "The id of a place or thing that turned out to be one already listed (e.g. 'p7')",
+            "title": "Id",
+            "type": "string"
+          },
+          "same_as": {
+            "default": "",
+            "description": "The listed id it is (e.g. 'p2')",
+            "title": "Same As",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "same_as"
+        ],
+        "title": "SameAs",
+        "type": "object"
+      },
       "SceneSnapshot": {
         "properties": {
           "active_thread_ids": {
@@ -4860,6 +5048,11 @@
             "title": "Notable Objects",
             "type": "array"
           },
+          "place_id": {
+            "default": "",
+            "title": "Place Id",
+            "type": "string"
+          },
           "present_character_ids": {
             "description": "character ids present at the opening (may include 'player')",
             "items": {
@@ -4882,6 +5075,7 @@
         },
         "required": [
           "location",
+          "place_id",
           "time",
           "atmosphere",
           "present_character_ids",
@@ -4910,7 +5104,7 @@
           },
           "location": {
             "default": "",
-            "description": "new location, only if it changed",
+            "description": "Only if the player is now in a place that is not listed: its short name, a few words that name it and nothing else (e.g. 'the Standing Stone, common room'). Never a new description of the place they are in: how it looks now goes in atmosphere",
             "title": "Location",
             "type": "string"
           },
@@ -4921,6 +5115,12 @@
             },
             "title": "Objects",
             "type": "array"
+          },
+          "place_id": {
+            "default": "",
+            "description": "Only if the player is now in another place: its id, if it is one of the listed PLACES (also when they are back in it). Empty if they have not moved, or if the place is new (then location)",
+            "title": "Place Id",
+            "type": "string"
           },
           "player_gains": {
             "description": "Things the player now carries on them (took, was given, bought; id empty), or a carried item that changed (its state, a lasting property or visibility; with its id, replaces that item)",
@@ -4954,6 +5154,7 @@
           }
         },
         "required": [
+          "place_id",
           "location",
           "time",
           "atmosphere",
@@ -5922,7 +6123,7 @@
   },
   "info": {
     "title": "Agentic Tavern",
-    "version": "0.4.16"
+    "version": "0.4.15"
   },
   "openapi": "3.1.0",
   "paths": {

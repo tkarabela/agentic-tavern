@@ -32,6 +32,7 @@ export function recentBeats(kinds: string[], pressures: string[], n = 6): string
 /** An adjudicated scene update as readable lines ("location → the docks", "+ Lucy"). */
 export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string): string[] {
   return [
+    su.place_id && `place → ${su.place_id}`,
     su.location && `location → ${su.location}`,
     su.time && `time → ${su.time}`,
     su.atmosphere && `atmosphere → ${su.atmosphere}`,

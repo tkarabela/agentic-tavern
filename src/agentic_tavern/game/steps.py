@@ -149,6 +149,9 @@ class CommitStep(BaseModel):
     events: list[str] = []
     reveals: list[str] = []
     scene: list[str] = []
+    unknown_ids: list[
+        str
+    ] = []  # TASK-035.4: ids the adjudicator named that nothing resolves, left out
     threads: list[str] = []
     milestones: list[str] = []
     planned_exits: list[str] = []

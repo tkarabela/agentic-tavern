@@ -2,6 +2,7 @@
 line, no empty chapter plans, the player's time and exits, the clock, the next chapter from the last one's end, and
 the smaller checks (silent NPCs' words in the events, triggers in scene objects, milestone marks, examples)."""
 
+from agentic_tavern.game import entities as E
 from agentic_tavern.game import planner_checks as PC
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import prose_checks as C
@@ -160,11 +161,15 @@ def test_the_clock_counts_turns_and_places_under_one_time(game):
     game.turn = 3
     for where in ("Alley", "Clinic"):
         commit.commit(game, {}, Adjudication(scene_update=SceneUpdate(location=where)))
-    assert game.time_places == ["Bar", "Alley", "Clinic"]
+    assert [E.name(game, p) for p in game.time_places] == ["Bar", "Alley", "Clinic"]
     note = P.clock_note(game)
     assert "'Late night' for 3 turns, across 3 places" in note and "scene_update.time" in note
     commit.commit(game, {}, Adjudication(scene_update=SceneUpdate(time="Dawn")))
-    assert (game.time_set_turn, game.time_places, P.clock_note(game)) == (3, ["Clinic"], "")
+    assert (game.time_set_turn, game.time_places, P.clock_note(game)) == (
+        3,
+        [game.scene.place_id],
+        "",
+    )
 
 
 def test_the_adjudicator_moves_the_clock_when_it_is_due(game):

@@ -70,6 +70,8 @@ Rules:
 "never break character", reply-length rules); the latter go to style_directives only.
 - A card may describe one character, several characters (a group card), or a narrator/world. Classify it.
 - List every named character in the cast. Characters the card is designed to portray are 'primary'.
+- List the places, particular things and factions (groups, houses, guilds, crews) the card names in places, things \
+and factions, each under the name the card uses, word for word; leave out what the card does not name.
 - Stick to what the card establishes; do not invent canon. Use well-known franchise canon only to clarify, briefly.
 - {_PLACEHOLDER_NOTE}"""
 

@@ -23,6 +23,7 @@ from agentic_tavern.settings import GameSettings, NlpSettings
 
 from . import budget as B
 from . import card_calendar as cal
+from . import entities as E
 from . import knowledge as K
 from .enums import (
     OPEN_MILESTONES,
@@ -196,6 +197,15 @@ def carried(game: GameState, viewer: str | None = None) -> str:
     )
 
 
+def places_list(game: GameState, text: str = "") -> str:
+    """The places the adjudicator may name by id (TASK-035.6): the scene's, those ``text`` names, the most recent,
+    to ``entities.LISTED_PLACES``; the ids for ``scene_update.place_id``."""
+    return "\n".join(
+        f"- [{e.id}] {e.name}" + (" (here)" if e.id == game.scene.place_id else "")
+        for e in E.listed_places(game, text)
+    )
+
+
 def assumed(game: GameState) -> str:
     """Items the engine assumed the player has (planner roles only): the player may confirm or deny them."""
     return "; ".join(_item(i, with_id=True) for i in K.assumed_items(game))
@@ -220,8 +230,10 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
         else ""
     )
     introduced = introduced_people(game) if viewer is None else ""
+    # planner roles see the place's id (TASK-035); a viewer only its name
+    where = (E.label(game, sc.place_id) or sc.location) if viewer is None else sc.location
     return (
-        f"Location: {sc.location}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
+        f"Location: {where}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
         f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}{unconfirmed}"
         + (
             f"\nPeople introduced in play (not on the card; use these ids for them):\n{introduced}"
@@ -1157,6 +1169,11 @@ From then on they stand as stated unless someone changes them in the story.
 ledger events each proposing NPC witnessed or was told that bear on its proposal. Accept recall that matches them \
 (a paraphrase is fine); modify or reject only recall that they contradict or that the NPC could not know. When an \
 NPC says it does not remember, record that as what it said, never as a fact about what the player did or did not say.
+- The place: when the player goes somewhere else, give its id in scene_update.place_id if PLACES lists it (also \
+when they return to it), else its short name in scene_update.location: a few words that name the place, never a \
+description. A place that looks different now (the light, the crowd, what is on the table) is the same place: that \
+is atmosphere or objects, never a new location. Only if a place given its own id earlier is really a listed one \
+under another name, say so in same_as.
 - scene_update only for real changes. Close the scene (scene_closed + scene_summary) on a location/time jump, when \
 the scene goal is resolved, or — once the scene has run long — at the first natural pause.
 - Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
@@ -1399,6 +1416,15 @@ def adjudicator_user(
                 + (
                     f"{calendar}\n\n"
                     if (calendar := cal.turn_section(game, adjudicator=True))
+                    else ""
+                )
+                + (
+                    f"PLACES (ids for scene_update.place_id):\n{places}\n\n"
+                    if (
+                        places := places_list(
+                            game, f"{action.speech} {' '.join(action.physical_actions)}"
+                        )
+                    )
                     else ""
                 )
                 + f"PACING:\n{pacing(game)}\n\n"

@@ -9,6 +9,7 @@ from agentic_tavern.util import local_time
 
 from . import card_calendar as cal
 from . import prompts as P
+from .entities import place_of, seed, set_place
 from .enums import (
     PROSE_KINDS,
     ArcState,
@@ -88,8 +89,10 @@ def apply_base(game: GameState, base: SessionState) -> None:
     game.scene.present_character_ids = resolve(game, game.scene.present_character_ids)
     if PLAYER_ID not in game.scene.present_character_ids:
         game.scene.present_character_ids.append(PLAYER_ID)
-    game.time_set_turn, game.time_places = 0, [game.scene.location]
     cal.start(game, base.analysis.calendar if base.analysis else None)  # TASK-034
+    game.entities, game.entity_merges = [], {}
+    seed(game)
+    game.time_set_turn, game.time_places = 0, [game.scene.place_id]
     game.npc_state = {
         c.id: NPCRuntime(
             current_intent=c.goals.immediate[0] if c.goals.immediate else "",
@@ -105,6 +108,7 @@ def apply_base(game: GameState, base: SessionState) -> None:
             turn=0,
             scene=0,
             location=e.where,
+            place_id=place_of(game, e.where) if e.where.strip() else "",
             actor_ids=resolve(game, e.actor_ids),
             description=e.description,
             witness_ids=resolve(game, e.witness_ids),
@@ -281,7 +285,8 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     scene.notable_objects, _ = strip_triggers(scene.notable_objects)
     game.scene = scene
     opened = cal.open_day(game)  # TASK-034: today, or the next day once today's events are played
-    game.time_set_turn, game.time_places = game.turn, [scene.location]
+    set_place(game, place_of(game, scene.location))
+    game.time_set_turn, game.time_places = game.turn, [scene.place_id]
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
     game.milestone_active_since = {}
