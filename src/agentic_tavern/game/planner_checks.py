@@ -347,6 +347,7 @@ def _unknown_people(
     game: GameState,
     fields: list[tuple[str, list[str]]],
     newcomers: frozenset[str] | set[str] = frozenset(),
+    new_hint: str = "A named person who is new to the story goes in new_people and is then used by that name",
 ) -> list[str]:
     """Character ids in ``fields`` that nothing resolves (``newcomers``: the names and ids this answer brings in).
     A moment's ``who`` may also be a passer-by's label: only what looks like an id is checked there."""
@@ -368,8 +369,7 @@ def _unknown_people(
     ids = ", ".join([PLAYER_ID, *(c.id for c in cast(game))])
     return [
         (
-            f"{'; '.join(dict.fromkeys(bad))}: no character has that id. Use only these ids: {ids}. A named "
-            "person who is new to the story goes in new_people and is then used by that name"
+            f"{'; '.join(dict.fromkeys(bad))}: no character has that id. Use only these ids: {ids}. {new_hint}"
         )
     ]
 
@@ -1043,7 +1043,12 @@ def director_problems(
     or the answer must close one (reached or abandoned). ``action``: the player's interpreted input. In the finale
     the chosen beat stays in the present unless the player moves the scene on."""
     _, directed, urgent = _absent(game, d)
-    problems = _unknown_people(game, _director_ids(d))
+    problems = _unknown_people(
+        game,
+        _director_ids(d),
+        new_hint="Someone not yet in the story has no id: say in the chosen beat's description who comes in, and the "
+        "Game Master brings them in by name",
+    )
     problems += [
         f"{name_of(game, cid)} ({cid}) is not present but is in {field}: add them to enter_character_ids if they "
         "should come in now, else leave them out"
