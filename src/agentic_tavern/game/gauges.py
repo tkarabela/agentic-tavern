@@ -822,11 +822,14 @@ def strip(game: GameState, text: str) -> str:
 
 
 def _location(game: GameState) -> str:
+    """The line's place: "parent, place" ("Deck 2, galley"), or the place's name alone when it already names where
+    it is (a comma in it, as old saves' and some new names have: "the Deck 7 run, deck 1"), so two qualified names
+    are never joined (EXP-082)."""
     e = E.get(game, game.scene.place_id) if game.scene.place_id else None
     if e is None:
         return game.scene.location
     up = E.get(game, e.parent_id) if e.parent_id else None
-    if up is not None and E.key(up.name) not in E.key(e.name):
+    if up is not None and "," not in e.name and E.key(up.name) not in E.key(e.name):
         return f"{up.name}, {e.name}"
     return e.name
 

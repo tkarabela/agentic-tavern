@@ -389,6 +389,12 @@ def test_the_engine_writes_the_line_from_state(gauged):
     E.set_place(gauged, galley)
     assert G.line(gauged) == "[O₂: 100% | Hull: 98% | Location: Deck 2, Galley]"
     assert G.render(gauged, "You step in.") == "You step in.\n\n" + G.line(gauged)
+    # EXP-082: a place whose name already says where it is is shown alone, never joined to a qualified parent
+    run = E.register(gauged, EntityKind.PLACE, "the Deck 7 run, deck 1")
+    assert run
+    PL.set_parent(gauged, run, galley)
+    E.set_place(gauged, run)
+    assert G.line(gauged) == "[O₂: 100% | Hull: 98% | Location: the Deck 7 run, deck 1]"
 
 
 @pytest.mark.parametrize(
