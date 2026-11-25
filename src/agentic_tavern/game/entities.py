@@ -199,6 +199,7 @@ def merge(game: GameState, newer: str, older: str) -> str:
             b.aliases.append(alias)
     b.description = b.description or a.description
     b.last_turn = max(a.last_turn, b.last_turn)
+    _merge_records(game, a, b)
     if game.scene.place_id == a.id:
         game.scene.place_id = (
             b.id
@@ -212,6 +213,38 @@ def merge(game: GameState, newer: str, older: str) -> str:
     game.entities.remove(a)
     game.entity_merges[a.id] = b.id
     return f"{a.name} [{a.id}] is {b.name} [{b.id}]"
+
+
+def _merge_records(game: GameState, a: Entity, b: Entity) -> None:
+    """TASK-037: what the records of ``a`` hold goes to ``b``. Two places: the things of both (the older's first), the
+    ways of both (merged; one between them is dropped), its parent and its parts, where characters were last seen.
+    Two things: the older takes the newer's place in whichever place held it."""
+    for p in of_kind(game, EntityKind.PLACE):
+        if a.id in p.thing_ids:  # a thing merged: one entry, the older's
+            p.thing_ids = [b.id if t == a.id else t for t in p.thing_ids]
+            p.thing_ids = list(dict.fromkeys(p.thing_ids))
+    if a.kind != EntityKind.PLACE:
+        return
+    b.thing_ids = list(dict.fromkeys([*b.thing_ids, *a.thing_ids]))
+    a.thing_ids = []
+    for lk in a.links:
+        if lk.to != b.id and not any(x.to == lk.to for x in b.links):
+            b.links.append(lk)
+    b.links = [lk for lk in b.links if lk.to != a.id]
+    for p in of_kind(game, EntityKind.PLACE):
+        if p.id == b.id:
+            continue
+        if any(lk.to == a.id for lk in p.links):
+            moved = [lk for lk in p.links if lk.to == a.id]
+            p.links = [lk for lk in p.links if lk.to != a.id]
+            if not any(lk.to == b.id for lk in p.links):
+                p.links.append(moved[0].model_copy(update={"to": b.id}))
+        if p.parent_id == a.id:
+            p.parent_id = b.id
+    b.parent_id = b.parent_id or (a.parent_id if a.parent_id != b.id else "")
+    b.note = b.note or a.note
+    b.visited_turn = max(a.visited_turn, b.visited_turn)
+    game.last_seen = {cid: b.id if pid == a.id else pid for cid, pid in game.last_seen.items()}
 
 
 def listed_places(game: GameState, text: str = "", limit: int = LISTED_PLACES) -> list[Entity]:

@@ -15,6 +15,7 @@ from agentic_tavern.game.llm_schemas import (
     BeatSheet,
     CarriedItem,
     Moment,
+    SameAs,
     SceneUpdate,
     WayUpdate,
 )
@@ -332,3 +333,24 @@ def test_a_snapshot_taken_before_a_turn_takes_its_place_changes_back(game):
     assert restored.entities == GameState.model_validate_json(before).entities
     assert restored.last_seen == {} and _ids(restored, "p1") == ["i1"]
     assert _t(restored, "i1").name == "a shard"
+
+
+def test_a_place_declared_the_same_as_another_brings_its_things_and_ways(game):
+    bar = game.scene.place_id
+    _go(game, location="the back alley", remove_present_ids=["maine"])
+    _go(game, objects=["a dumpster"])
+    _go(game, location="the bar again")  # the model named the bar anew
+    _go(game, objects=["a fresh glass"])
+    again = game.scene.place_id
+    game.turn += 1
+    commit(game, {}, Adjudication(same_as=[SameAs(id=again, same_as=bar)]))
+    assert (
+        game.scene.place_id == bar and E.get(game, again) is not None
+    )  # resolves through the merge
+    assert [t.name for t in PL.things(game, bar)] == ["a shard", "a fresh glass"]
+    assert game.scene.notable_objects == ["a shard", "a fresh glass"]
+    alley = _p(game, "p2")
+    assert [lk.to for lk in alley.links] == [bar] and [lk.to for lk in _p(game, bar).links] == [
+        "p2"
+    ]
+    assert game.last_seen["maine"] == bar

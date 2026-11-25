@@ -265,14 +265,17 @@ def calendar_user(card: NormalizedCard) -> str:
 
 
 LAYOUT_SYSTEM = f"""You read a character card for an interactive-fiction engine and extract its layout, if it \
-states one. A layout is the card setting out places and how they fit together: the decks of a ship and what is on \
-each, the floors and rooms of a house, the streets and addresses of a town. Most cards have none: a card that names a \
-place or two without saying how they fit together states no layout. When it states none, answer with empty lists.
+states one. A layout is the card setting out places and where they are: the decks of a ship and what is on each, \
+the floors and rooms of a house, a list of a town's places each with what is there (a diner, a speakeasy behind a \
+florist's, City Hall), streets and addresses. Most cards have none: a card that names a place or two in passing \
+states no layout. When it states none, answer with empty lists.
 
 When it states one:
-- places: every place it lays out, in the card's order, each under the name the card uses, word for word. A place \
-the card puts inside another (a galley on a deck, a room in a house) names that one in inside; the whole (the ship, \
-the house) is a place too when the card names it.
+- places: every place it lays out, in the card's order, each under the name the card uses, word for word; also any \
+other place the card describes with what is there or where it is (a character's office on a named street), and the \
+place the opening scene is in when the card names it (an opening's status line counts). A place the card puts inside \
+another (a galley on a deck, a room in a house, an airlock on a docking ring of the ship) names that one in inside; \
+the whole (the ship, the house, the town) is a place too when the card names it.
 - contents: the card's own words on what is in the place, copied word for word; never summarise or reword.
 - note: the card's own words on what the player does not know about the place at the start (who is really there, \
 what it hides), copied word for word; else empty.

@@ -409,7 +409,8 @@ def seed_layout(game: GameState) -> list[str]:
         p = place(game, here_id)
         if p is not None and not p.parent_id:
             set_parent(game, here_id, opening)
-            E.set_place(game, here_id)  # its title names its parent
+    if here_id:
+        E.set_place(game, here_id)  # its title names its parent, whichever way it got one
     return notes
 
 
