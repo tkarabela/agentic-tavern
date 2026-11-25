@@ -10,6 +10,10 @@ The recorded answer is served whatever the request says; a request that differs 
 parameters), an attempt the recording does not have, or a call it never made is a ``Divergence``. A replay of an
 unchanged engine has none; a replay after an engine change lists where its prompts drifted (``agentic_tavern.replay``
 runs whole games this way).
+
+The model name is not part of the comparison. A replayed call keeps the name the recording gives it, and a game whose
+calls were made under other names than the replay's clients carry (it changed model or provider part-way) is noted
+once per pair of names (``Cassette.notes``), not once per call.
 """
 
 import difflib
@@ -128,6 +132,10 @@ class Cassette:
                 slot.series.append([])
             slot.series[-1].append(call)
         self.divergences: list[Divergence] = []
+        self.notes: list[
+            str
+        ] = []  # what differs without being a divergence (a model name), once each
+        self._noted: set[tuple[str, str, str]] = set()
         self.served = 0
         self._turn: Callable[[], int] = lambda: 0
 
@@ -151,8 +159,10 @@ class Cassette:
         if call.attempt > len(slot.current):
             self._diverge("attempt", key, call, f"recorded {len(slot.current)} attempt(s)")
             self.served += 1
+            self._note_model(key, call, slot.current[-1])
             return slot.current[-1]
         recorded = slot.current[call.attempt - 1]
+        self._note_model(key, call, recorded)
         if recorded.messages and recorded.messages != call.messages:
             self._diverge("prompt", key, call, _first_difference(recorded.messages, call.messages))
         if recorded.params and recorded.params != _jsonable(call.params):
@@ -161,6 +171,17 @@ class Cassette:
             )
         self.served += 1
         return recorded
+
+    def _note_model(self, key: Key, call: LLMCall, recorded: LLMCall) -> None:
+        """Note, once per pair of names, that the recording asked another model than the replay's client."""
+        names = (call.role, recorded.model, call.model)
+        if not recorded.model or recorded.model == call.model or names in self._noted:
+            return
+        self._noted.add(names)
+        self.notes.append(
+            f"model name: {call.role} calls from turn {key[0]} on were recorded under '{recorded.model}', "
+            f"the replay's client is '{call.model}' (the recorded name is kept on each call)"
+        )
 
     def unused(self, *, until_turn: int | None = None) -> list[Divergence]:
         """The recorded calls (series) the replay never asked for, in turns up to ``until_turn``."""
@@ -254,6 +275,9 @@ class ReplayClient(LLMClient):
         # a replayed call was not served by this process's endpoints: it keeps the recorded ones (nothing, for a
         # recording from before these were kept)
         call.served_model, call.fingerprint, call.host = rec.served_model, rec.fingerprint, rec.host
+        call.model = (
+            rec.model or call.model
+        )  # the name asked then, not the client's (see the module doc)
         call.replayed = True
         error = _raised(rec)
         if request.get("stream"):
