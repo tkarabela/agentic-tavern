@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from .llm_schemas import Adjudication, PlayerAction, TimeSet
     from .state import GameState
 
-# the minutes of each labelled step (TASK-042.2; fitted on the archived turns, EXP-nnn rung 0)
+# the minutes of each labelled step (TASK-042.2)
 STEP_MINUTES = {
     Elapsed.MOMENTS: 1,
     Elapsed.MINUTES: 5,
@@ -36,8 +36,10 @@ STEP_MINUTES = {
     Elapsed.AN_HOUR: 60,
     Elapsed.HOURS: 180,
 }
-# a turn the adjudicator gives no step for: by what the player's input is
-DEFAULT_MINUTES = {Materiality.MINOR: 2, Materiality.MATERIAL: 5, Materiality.SCENE_CHANGE: 20}
+# a turn the adjudicator gives no step for: by what the player's input is (EXP-080: fitted on the 11 long runs of the
+# archive a reader timed, all within a factor of 2 of the reading; a turn of play is 1.5 to 5 minutes of business)
+DEFAULT_MINUTES = {Materiality.MINOR: 2, Materiality.MATERIAL: 4, Materiality.SCENE_CHANGE: 20}
+WAIT_MINUTES = 20  # a wait the player chose, when the adjudicator gives no step for it
 PLAYERS = (Elapsed.HOURS, Elapsed.UNTIL)  # steps only the player's choice takes
 LARGEST_OWN = Elapsed.AN_HOUR  # the largest step without it
 DAWN = 5 * HOUR  # a game's day runs from dawn to the end of the night after it
@@ -276,14 +278,15 @@ def turn_step(
     game: GameState, res: Adjudication, action: PlayerAction | None, *, moved: bool
 ) -> tuple[int, str, str, bool]:
     """(minutes, the step as labelled, by whom, the player's skip) for this turn: the adjudicator's label, the
-    default of the player's input when it gives none, a wait the player chose when the label is too small for it."""
+    default of the player's input when it gives none. A wait the player chose is as long as they asked ("let a few
+    minutes pass", "wait for dawn": EXP-080), so it has no hours by default."""
     su = res.scene_update
     skip = players_skip(game, action)
     own = skip or journey(action, moved)
     if "elapsed" not in su.model_fields_set:
         kind = action.materiality if action is not None else Materiality.MINOR
         if action is not None and action.lets_time_pass:
-            return STEP_MINUTES[Elapsed.HOURS], "default (the player waits)", "player", skip
+            return WAIT_MINUTES, "default (the player waits)", "player", skip
         return DEFAULT_MINUTES[kind], f"default ({kind})", "default", skip
     e = su.elapsed
     if e in PLAYERS and not own:
@@ -469,8 +472,8 @@ def planner_lines(game: GameState, viewer: str | None = None) -> str:
 
 def problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
     """What the adjudicator's answer does with the time against the rules: a step of hours that is not the
-    player's, a wait of the player's given minutes, an until that names no time or goes past the day the player
-    may turn to, a time set that names no time."""
+    player's, an until that names no time or goes past the day the player may turn to, a time set that names no
+    time."""
     su = res.scene_update
     out = []
     given = "elapsed" in su.model_fields_set
@@ -481,16 +484,6 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
             f"scene_update.elapsed is {su.elapsed}, but the player has not chosen to wait, rest or sleep, asked to "
             "skip ahead, or set out on a journey: hours pass only by their choice. Give the time this beat's "
             f"business takes ({', '.join(e for e in STEP_MINUTES if e not in PLAYERS)})"
-        )
-    elif (
-        action is not None
-        and action.lets_time_pass
-        and given
-        and su.elapsed not in (*PLAYERS, Elapsed.AN_HOUR)
-    ):
-        out.append(
-            f"scene_update.elapsed is {su.elapsed}, but the player lets the time pass (they wait, rest or sleep): "
-            "give hours, or until with the time they wait for"
         )
     if given and su.elapsed == Elapsed.UNTIL and (skip or journey(action, moved)):
         at = time_of(game, su.until) if su.until.strip() else None

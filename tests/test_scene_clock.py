@@ -10,7 +10,7 @@ from agentic_tavern.game import prompts as P
 from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game import story
 from agentic_tavern.game import time_labels as T
-from agentic_tavern.game.enums import Elapsed, Materiality
+from agentic_tavern.game.enums import Materiality
 from agentic_tavern.game.llm_schemas import (
     Adjudication,
     ChapterPlan,
@@ -170,14 +170,12 @@ def test_hours_are_the_players(game):
     assert not any("elapsed" in p for p in adjudication_problems(game, {}, step("hours"), sleeps()))
 
 
-def test_a_wait_is_not_minutes(game):
+def test_a_wait_is_as_long_as_the_player_asked(game):
+    # EXP-080: "let a few minutes pass" is a wait the interpreter marks, and minutes are what it takes
     at(game, "Late evening")
-    assert any(
-        "lets the time pass" in p
-        for p in adjudication_problems(game, {}, step("minutes"), sleeps())
-    )
-    play(game, step(), sleeps())  # no step given on a wait: hours
-    assert SC.of(game).steps[-1].minutes == SC.STEP_MINUTES[Elapsed.HOURS]
+    assert not adjudication_problems(game, {}, step("minutes"), sleeps())
+    play(game, step(), sleeps())  # no step given on a wait: a while
+    assert SC.of(game).steps[-1].minutes == SC.WAIT_MINUTES
 
 
 def test_the_day_turns_only_by_the_player(game):
