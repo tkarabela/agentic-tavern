@@ -445,13 +445,21 @@ def carry(game: GameState, item: CarriedItem, *, assumed: bool = False) -> str:
     ``assumed``: the opening only implied it."""
     name, state = item.name.strip(), item.state.strip()
     old = find_item(game.inventory, item.id) if item.id.strip() else None
-    if old is None and name:
+    # TASK-037.3: a thing of the registry the player does not carry (one taken from a place) keeps its id
+    taken = (
+        get(game, item.id.strip().strip("[]").lower()) if item.id.strip() and old is None else None
+    )
+    if taken is not None and taken.kind != EntityKind.ITEM:
+        taken = None
+    if old is None and taken is None and name:
         old = find_item(game.inventory, name)
     if old is None and not name:
-        return ""
+        if taken is None:
+            return ""
+        name = taken.name
     new = CarriedItem(
         # a new id is one no item ever had: a thing put down keeps its id in the registry (TASK-035.8)
-        id=old.id if old and old.id else next_id(game, EntityKind.ITEM),
+        id=old.id if old and old.id else (taken.id if taken else next_id(game, EntityKind.ITEM)),
         name=name or (old.name if old else ""),
         state=state,
         concealed=item.concealed,

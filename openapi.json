@@ -1181,6 +1181,31 @@
         "title": "CardKind",
         "type": "string"
       },
+      "CardLayout": {
+        "description": "TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states\nthem.",
+        "properties": {
+          "opening_in": {
+            "default": "",
+            "description": "The listed place the card's opening scene is in or part of, by its name; else empty",
+            "title": "Opening In",
+            "type": "string"
+          },
+          "places": {
+            "description": "Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a town's streets and addresses): every such place, in the card's order. Empty when it names places without laying them out",
+            "items": {
+              "$ref": "#/components/schemas/LayoutPlace"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places",
+          "opening_in"
+        ],
+        "title": "CardLayout",
+        "type": "object"
+      },
       "CardList": {
         "properties": {
           "cards": {
@@ -1598,6 +1623,14 @@
             "title": "Nlp Names",
             "type": "object"
           },
+          "places": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          },
           "planned_exits": {
             "default": [],
             "items": {
@@ -1658,6 +1691,7 @@
           "scene_closed",
           "arc",
           "calendar",
+          "places",
           "nlp_names"
         ],
         "title": "CommitStep",
@@ -2079,6 +2113,11 @@
             "title": "First Turn",
             "type": "integer"
           },
+          "gone": {
+            "default": "",
+            "title": "Gone",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2091,13 +2130,49 @@
             "title": "Last Turn",
             "type": "integer"
           },
+          "links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlaceLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "parent_id": {
+            "default": "",
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "previous_visit": {
+            "default": -1,
+            "title": "Previous Visit",
+            "type": "integer"
+          },
           "source": {
             "$ref": "#/components/schemas/EntitySource",
             "default": "play"
+          },
+          "thing_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Thing Ids",
+            "type": "array"
+          },
+          "visited_turn": {
+            "default": -1,
+            "title": "Visited Turn",
+            "type": "integer"
           }
         },
         "required": [
@@ -2108,7 +2183,14 @@
           "description",
           "source",
           "first_turn",
-          "last_turn"
+          "last_turn",
+          "parent_id",
+          "note",
+          "links",
+          "thing_ids",
+          "visited_turn",
+          "previous_visit",
+          "gone"
         ],
         "title": "Entity",
         "type": "object"
@@ -2859,6 +2941,14 @@
             "title": "Last Milestone Turn",
             "type": "integer"
           },
+          "last_seen": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Last Seen",
+            "type": "object"
+          },
           "ledger": {
             "default": [],
             "items": {
@@ -3120,7 +3210,8 @@
           "calendar_day",
           "calendar_played",
           "entities",
-          "entity_merges"
+          "entity_merges",
+          "last_seen"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -3722,6 +3813,83 @@
         ],
         "title": "LastAction",
         "type": "object"
+      },
+      "LayoutPlace": {
+        "properties": {
+          "contents": {
+            "default": "",
+            "description": "The card's own words on what is there, copied word for word ('Galley, mess hall and crew quarters.'); else empty",
+            "title": "Contents",
+            "type": "string"
+          },
+          "inside": {
+            "default": "",
+            "description": "The name of the listed place it is part of, when the card puts it in one (the Galley is on Deck 2); else empty",
+            "title": "Inside",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "The place's name exactly as the card writes it ('Deck 2', 'the Galley')",
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "description": "The card's own words about the place that the player does not know at the start (a secret, a hidden truth), copied word for word; else empty",
+            "title": "Note",
+            "type": "string"
+          },
+          "ways": {
+            "description": "The ways the card gives from it to other listed places; else empty",
+            "items": {
+              "$ref": "#/components/schemas/LayoutWay"
+            },
+            "title": "Ways",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "inside",
+          "contents",
+          "note",
+          "ways"
+        ],
+        "title": "LayoutPlace",
+        "type": "object"
+      },
+      "LayoutWay": {
+        "properties": {
+          "how": {
+            "default": "",
+            "description": "The card's words for the way, if it names one ('the spine ladder'); else empty",
+            "title": "How",
+            "type": "string"
+          },
+          "to": {
+            "default": "",
+            "description": "The other place's name, as listed in places",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "how"
+        ],
+        "title": "LayoutWay",
+        "type": "object"
+      },
+      "LinkState": {
+        "description": "TASK-037: how a way from one place to another stands.",
+        "enum": [
+          "open",
+          "blocked",
+          "hidden"
+        ],
+        "title": "LinkState",
+        "type": "string"
       },
       "LoreEntry": {
         "properties": {
@@ -4410,6 +4578,31 @@
           "turn"
         ],
         "title": "PendingRecord",
+        "type": "object"
+      },
+      "PlaceLink": {
+        "description": "TASK-037: a way from a place to another, and how it stands.",
+        "properties": {
+          "how": {
+            "default": "",
+            "title": "How",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LinkState",
+            "default": "open"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "state",
+          "how"
+        ],
+        "title": "PlaceLink",
         "type": "object"
       },
       "PlayerDeleted": {
@@ -5102,6 +5295,12 @@
             "title": "Atmosphere",
             "type": "string"
           },
+          "inside": {
+            "default": "",
+            "description": "Only with a new location: the id of the listed place it is part of, if it is one (a room in a listed house, a galley on a listed deck). Else empty",
+            "title": "Inside",
+            "type": "string"
+          },
           "location": {
             "default": "",
             "description": "Only if the player is now in a place that is not listed: its short name, a few words that name it and nothing else (e.g. 'the Standing Stone, common room'). Never a new description of the place they are in: how it looks now goes in atmosphere",
@@ -5109,7 +5308,7 @@
             "type": "string"
           },
           "objects": {
-            "description": "Only if the notable objects in this place changed: the complete new list of what is here now, with its state (e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.",
+            "description": "Only if the notable objects in this place changed: the complete new list of what is here now, each with its state. Keep the id in front of a thing already listed, in its new state ('[i4] the planner, closed'); a new thing has none ('a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.",
             "items": {
               "type": "string"
             },
@@ -5151,6 +5350,14 @@
             "description": "new time, only if it changed meaningfully",
             "title": "Time",
             "type": "string"
+          },
+          "ways": {
+            "description": "Only if a way from this place to another changed or was found this beat (a hatch locked or forced, a passage found). Empty = unchanged.",
+            "items": {
+              "$ref": "#/components/schemas/WayUpdate"
+            },
+            "title": "Ways",
+            "type": "array"
           }
         },
         "required": [
@@ -5161,6 +5368,8 @@
           "add_present_ids",
           "remove_present_ids",
           "objects",
+          "inside",
+          "ways",
           "player_gains",
           "player_loses"
         ],
@@ -6057,6 +6266,35 @@
           "sample_lines"
         ],
         "title": "Voice",
+        "type": "object"
+      },
+      "WayUpdate": {
+        "description": "TASK-037.5: a way from the scene's place that changed or was found.",
+        "properties": {
+          "how": {
+            "default": "",
+            "description": "What the way is, a few words ('the inner hatch', 'the back stairs'); else empty",
+            "title": "How",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LinkState",
+            "default": "open",
+            "description": "open = passable; blocked = locked, sealed or jammed; hidden = only the planners know of it"
+          },
+          "to": {
+            "default": "",
+            "description": "The listed place it leads to (its id, e.g. 'p7')",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "state",
+          "how"
+        ],
+        "title": "WayUpdate",
         "type": "object"
       },
       "WriterStep": {

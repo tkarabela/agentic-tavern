@@ -1176,6 +1176,24 @@ export interface components {
      * @enum {string}
      */
     CardKind: "single_character" | "multi_character" | "scenario_narrator";
+    /**
+     * CardLayout
+     * @description TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states
+     *     them.
+     */
+    CardLayout: {
+      /**
+       * Opening In
+       * @description The listed place the card's opening scene is in or part of, by its name; else empty
+       * @default
+       */
+      opening_in: string;
+      /**
+       * Places
+       * @description Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a town's streets and addresses): every such place, in the card's order. Empty when it names places without laying them out
+       */
+      places: components["schemas"]["LayoutPlace"][];
+    };
     /** CardList */
     CardList: {
       /** Cards */
@@ -1429,6 +1447,11 @@ export interface components {
       nlp_names: {
         [key: string]: unknown;
       };
+      /**
+       * Places
+       * @default []
+       */
+      places: string[];
       /**
        * Planned Exits
        * @default []
@@ -1736,6 +1759,11 @@ export interface components {
        * @default 0
        */
       first_turn: number;
+      /**
+       * Gone
+       * @default
+       */
+      gone: string;
       /** Id */
       id: string;
       kind: components["schemas"]["EntityKind"];
@@ -1744,10 +1772,40 @@ export interface components {
        * @default 0
        */
       last_turn: number;
+      /**
+       * Links
+       * @default []
+       */
+      links: components["schemas"]["PlaceLink"][];
       /** Name */
       name: string;
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /**
+       * Parent Id
+       * @default
+       */
+      parent_id: string;
+      /**
+       * Previous Visit
+       * @default -1
+       */
+      previous_visit: number;
       /** @default play */
       source: components["schemas"]["EntitySource"];
+      /**
+       * Thing Ids
+       * @default []
+       */
+      thing_ids: string[];
+      /**
+       * Visited Turn
+       * @default -1
+       */
+      visited_turn: number;
     };
     /**
      * EntityKind
@@ -2190,6 +2248,13 @@ export interface components {
        * @default 0
        */
       last_milestone_turn: number;
+      /**
+       * Last Seen
+       * @default {}
+       */
+      last_seen: {
+        [key: string]: string;
+      };
       /**
        * Ledger
        * @default []
@@ -2661,6 +2726,59 @@ export interface components {
        */
       text: string;
     };
+    /** LayoutPlace */
+    LayoutPlace: {
+      /**
+       * Contents
+       * @description The card's own words on what is there, copied word for word ('Galley, mess hall and crew quarters.'); else empty
+       * @default
+       */
+      contents: string;
+      /**
+       * Inside
+       * @description The name of the listed place it is part of, when the card puts it in one (the Galley is on Deck 2); else empty
+       * @default
+       */
+      inside: string;
+      /**
+       * Name
+       * @description The place's name exactly as the card writes it ('Deck 2', 'the Galley')
+       * @default
+       */
+      name: string;
+      /**
+       * Note
+       * @description The card's own words about the place that the player does not know at the start (a secret, a hidden truth), copied word for word; else empty
+       * @default
+       */
+      note: string;
+      /**
+       * Ways
+       * @description The ways the card gives from it to other listed places; else empty
+       */
+      ways: components["schemas"]["LayoutWay"][];
+    };
+    /** LayoutWay */
+    LayoutWay: {
+      /**
+       * How
+       * @description The card's words for the way, if it names one ('the spine ladder'); else empty
+       * @default
+       */
+      how: string;
+      /**
+       * To
+       * @description The other place's name, as listed in places
+       * @default
+       */
+      to: string;
+    };
+    /**
+     * LinkState
+     * @description TASK-037: how a way from one place to another stands.
+     * @enum {string}
+     */
+    LinkState: "open" | "blocked" | "hidden";
     /** LoreEntry */
     LoreEntry: {
       /**
@@ -3095,6 +3213,21 @@ export interface components {
        */
       turn: number;
     };
+    /**
+     * PlaceLink
+     * @description TASK-037: a way from a place to another, and how it stands.
+     */
+    PlaceLink: {
+      /**
+       * How
+       * @default
+       */
+      how: string;
+      /** @default open */
+      state: components["schemas"]["LinkState"];
+      /** To */
+      to: string;
+    };
     /** PlayerDeleted */
     PlayerDeleted: {
       /** Deleted */
@@ -3519,6 +3652,12 @@ export interface components {
        */
       atmosphere: string;
       /**
+       * Inside
+       * @description Only with a new location: the id of the listed place it is part of, if it is one (a room in a listed house, a galley on a listed deck). Else empty
+       * @default
+       */
+      inside: string;
+      /**
        * Location
        * @description Only if the player is now in a place that is not listed: its short name, a few words that name it and nothing else (e.g. 'the Standing Stone, common room'). Never a new description of the place they are in: how it looks now goes in atmosphere
        * @default
@@ -3526,7 +3665,7 @@ export interface components {
       location: string;
       /**
        * Objects
-       * @description Only if the notable objects in this place changed: the complete new list of what is here now, with its state (e.g. 'a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.
+       * @description Only if the notable objects in this place changed: the complete new list of what is here now, each with its state. Keep the id in front of a thing already listed, in its new state ('[i4] the planner, closed'); a new thing has none ('a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.
        */
       objects: string[];
       /**
@@ -3556,6 +3695,11 @@ export interface components {
        * @default
        */
       time: string;
+      /**
+       * Ways
+       * @description Only if a way from this place to another changed or was found this beat (a hatch locked or forced, a passage found). Empty = unchanged.
+       */
+      ways: components["schemas"]["WayUpdate"][];
     };
     /** ScheduleScore */
     ScheduleScore: {
@@ -3998,6 +4142,29 @@ export interface components {
        * @default
        */
       vocabulary: string;
+    };
+    /**
+     * WayUpdate
+     * @description TASK-037.5: a way from the scene's place that changed or was found.
+     */
+    WayUpdate: {
+      /**
+       * How
+       * @description What the way is, a few words ('the inner hatch', 'the back stairs'); else empty
+       * @default
+       */
+      how: string;
+      /**
+       * @description open = passable; blocked = locked, sealed or jammed; hidden = only the planners know of it
+       * @default open
+       */
+      state: components["schemas"]["LinkState"];
+      /**
+       * To
+       * @description The listed place it leads to (its id, e.g. 'p7')
+       * @default
+       */
+      to: string;
     };
     /** WriterStep */
     WriterStep: {

@@ -25,6 +25,7 @@ from . import budget as B
 from . import card_calendar as cal
 from . import entities as E
 from . import knowledge as K
+from . import places as PL
 from .enums import (
     OPEN_MILESTONES,
     PROSE_KINDS,
@@ -171,8 +172,15 @@ def shared_context(game: GameState) -> str:
     """Identical for every planner role and every call of a game: keep it free of anything that changes."""
     a = game.base.analysis
     style = "\n".join(f"- {s}" for s in (a.style_directives if a else [])) or "(none)"
+    # TASK-037.4: the card's layout, when it states one (stable for the whole game, so it stays in the prefix)
+    layout = PL.layout_section(game)
+    places = (
+        f"## Places as the card lays them out (the ids are the places' ids)\n{layout}\n\n"
+        if layout
+        else ""
+    )
     return (
-        f"# SHARED CONTEXT — an interactive story\n\n## World\n{world_brief(game)}\n\n## Cast\n{cast_list(game)}\n\n"
+        f"# SHARED CONTEXT — an interactive story\n\n## World\n{world_brief(game)}\n\n{places}## Cast\n{cast_list(game)}\n\n"
         f"## The player\n{player_profile_text(game.player)}\n(Respect the player's tone preferences and content "
         f"boundaries in everything you do.)\n\n## Style directives from the card\n{style}"
     )
@@ -199,11 +207,17 @@ def carried(game: GameState, viewer: str | None = None) -> str:
 
 def places_list(game: GameState, text: str = "") -> str:
     """The places the adjudicator may name by id (TASK-035.6): the scene's, those ``text`` names, the most recent,
-    to ``entities.LISTED_PLACES``; the ids for ``scene_update.place_id``."""
-    return "\n".join(
-        f"- [{e.id}] {e.name}" + (" (here)" if e.id == game.scene.place_id else "")
-        for e in E.listed_places(game, text)
-    )
+    to ``entities.LISTED_PLACES``; the ids for ``scene_update.place_id``. A place that is part of another says so
+    (TASK-037.1)."""
+    out = []
+    for e in E.listed_places(game, text):
+        up = E.get(game, e.parent_id) if e.parent_id else None
+        out.append(
+            f"- [{e.id}] {e.name}"
+            + (f", in {up.name} [{up.id}]" if up is not None else "")
+            + (" (here)" if e.id == game.scene.place_id else "")
+        )
+    return "\n".join(out)
 
 
 def assumed(game: GameState) -> str:
@@ -216,7 +230,11 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
     Only planner roles (no viewer) see the assumed items; nobody may treat them as established."""
     sc = game.scene
     present = ", ".join(f"{name_of(game, i)} ({i})" for i in sc.present_character_ids) or "(nobody)"
-    objects = "; ".join(sc.notable_objects) or "(none noted)"
+    # TASK-037.6: the things of the scene's place; a planner sees each one's id, by which it keeps it
+    if held := PL.things(game, sc.place_id):
+        objects = "; ".join(PL.thing_line(t, with_id=viewer is None) for t in held)
+    else:
+        objects = "; ".join(sc.notable_objects) or "(none noted)"
     if viewer == PLAYER_ID:
         holder = "You carry"
     elif viewer:
@@ -230,10 +248,21 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
         else ""
     )
     introduced = introduced_people(game) if viewer is None else ""
-    # planner roles see the place's id (TASK-035); a viewer only its name
-    where = (E.label(game, sc.place_id) or sc.location) if viewer is None else sc.location
+    # planner roles see the place's id (TASK-035), its parent, ways and note (TASK-037.6); a viewer its name and the
+    # ways it can see
+    if viewer is None:
+        where = PL.planner_place(game) or sc.location
+    else:
+        ways = PL.leads_to(game, sc.place_id, viewer)
+        where = sc.location + (f"\nLeads to: {ways}" if ways else "")
+    people = ""
+    if viewer is None:  # TASK-037.7: who was left where
+        if left := PL.left_here(game):
+            people += f"\nLast seen here, not in the scene now: {', '.join(left)}"
+        if away := PL.elsewhere(game):
+            people += f"\nElsewhere, where last seen: {'; '.join(away[-8:])}"
     return (
-        f"Location: {where}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}\n"
+        f"Location: {where}\nTime: {sc.time}\nAtmosphere: {sc.atmosphere}\nPresent: {present}{people}\n"
         f"Notable things here: {objects}\n{holder}: {carried(game, viewer)}{unconfirmed}"
         + (
             f"\nPeople introduced in play (not on the card; use these ids for them):\n{introduced}"
@@ -1177,7 +1206,14 @@ under another name, say so in same_as.
 - scene_update only for real changes. Close the scene (scene_closed + scene_summary) on a location/time jump, when \
 the scene goal is resolved, or — once the scene has run long — at the first natural pause.
 - Notable things = objects in this place right now, with their state (not people: who is here is tracked separately). \
-When that changes (or the location changes), give the complete new list in scene_update.objects.
+When that changes, give the complete new list in scene_update.objects, each listed thing with its id in front \
+('[i4] the planner, closed'), a new thing without one. A thing is in one place: never list here a thing that is \
+elsewhere or carried. What the player puts down here goes in player_loses and in the list with its id; what they \
+take from here goes in player_gains with its id. A place keeps its things: on a move to a new place, list what is \
+there; back in a known place, what was left there is still there as it was, and the list only adds what is new.
+- A way out of this place that changes or is found (a hatch locked or forced, a passage found) goes in \
+scene_update.ways; a new place that is part of a listed one (a room of a listed house, a galley on a listed deck) \
+names it in scene_update.inside.
 - What the player carries is listed with ids ([i2]). What they take, are given or buy goes to player_gains (id \
 empty); what they give away, drop or use up goes to player_loses (its id) — only by the player's own stated act, never \
 because an NPC wants it; when they give or use part of an item, give the rest in player_gains with its id. An item's name says what it is, with \

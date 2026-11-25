@@ -153,12 +153,22 @@ def label(game: GameState, eid: str) -> str:
     return f"{e.name} [{e.id}]" if e else ""
 
 
+def title(game: GameState, eid: str) -> str:
+    """'Galley (Deck 2)': a place's name and, when it is part of another (TASK-037.1), that one's; '' for none."""
+    e = get(game, eid)
+    if e is None:
+        return ""
+    up = get(game, e.parent_id) if e.parent_id else None
+    return f"{e.name} ({up.name})" if up is not None and key(up.name) not in key(e.name) else e.name
+
+
 def set_place(game: GameState, eid: str) -> None:
-    """Put the scene in the place ``eid``: its id and, for every reader of ``scene.location``, its name."""
+    """Put the scene in the place ``eid``: its id and, for every reader of ``scene.location`` (the header, every
+    viewer), its name with its parent's (``title``)."""
     e = get(game, eid)
     if e is None:
         return
-    game.scene.place_id, game.scene.location = e.id, e.name
+    game.scene.place_id, game.scene.location = e.id, title(game, e.id)
     touch(game, e.id)
 
 

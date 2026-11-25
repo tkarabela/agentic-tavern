@@ -166,8 +166,8 @@ def test_opening_sorts_scene_objects_from_what_the_player_carries(game):
         story.start_game(game, models(planner, FakeLLM({}, prose=['Lucy looks up. "Hey."'])))
     )
     assert game.scene.notable_objects == ["a cigar in an ashtray"] and game.inventory == [
-        CarriedItem(id="i1", name="a map case")
-    ]
+        CarriedItem(id="i3", name="a map case")
+    ]  # i1, i2: the card's shard and the opening's cigar, things of the place (TASK-037)
 
 
 def test_the_opening_records_assumed_items(game):
@@ -184,8 +184,8 @@ def test_the_opening_records_assumed_items(game):
         )
     )
     assert game.inventory == [
-        CarriedItem(id="i1", name="a map case"),
-        CarriedItem(id="i2", name="a phone", assumed=True),
+        CarriedItem(id="i2", name="a map case"),  # i1: the shard in the scene (TASK-037)
+        CarriedItem(id="i3", name="a phone", assumed=True),
     ]
 
 

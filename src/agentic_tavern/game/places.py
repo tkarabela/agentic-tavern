@@ -1,0 +1,430 @@
+"""Places with state (TASK-037): a place keeps its things and its links, and the scene's return to it restores them.
+
+A thing (an item of the registry) is in one place (the place's ``thing_ids``), or carried by the player (the
+inventory), or gone, with the reason (``Entity.gone``). The scene's notable objects are the names of the things in the
+scene's place (``sync``): leaving a place leaves its things in it, and entering a known place shows them again. The
+adjudicator keeps a thing by writing its id in front of it (``[i4] the planner, closed``); a line with no id is a new
+thing, unless it names a thing here exactly (``entities.key``). A thing listed in a second place is refused at the
+check (``planner_checks``) and, if it is still there after the retry, moved.
+
+Every change is state: undo and a fork take it back with the snapshot, like the registry's merges (RES-006 §3 rule 2).
+"""
+
+import re
+from typing import TYPE_CHECKING
+
+from . import entities as E
+from .enums import EntityKind, EntitySource, LinkState
+from .ids import cast
+from .state import PlaceLink
+
+if TYPE_CHECKING:
+    from .state import Entity, GameState
+
+# the most things a place keeps: past it, the thing named least recently is dropped (it is gone, 'not kept')
+PLACE_THINGS = 12
+# where a thing is, other than a place
+CARRIED, GONE = "player", "gone"
+
+_ID = re.compile(r"\s*\[?(i\d+)\]?(?![\w'])\W*", re.IGNORECASE)
+
+
+def split_id(text: str) -> tuple[str, str]:
+    """('i4', 'the planner, closed') from '[i4] the planner, closed'; ('', text) if it starts with no item id."""
+    if m := _ID.match(text or ""):
+        return m[1].lower(), text[m.end() :].strip()
+    return "", (text or "").strip()
+
+
+def place(game: GameState, pid: str) -> Entity | None:
+    e = E.get(game, pid)
+    return e if e is not None and e.kind == EntityKind.PLACE else None
+
+
+def here(game: GameState) -> Entity | None:
+    return place(game, game.scene.place_id)
+
+
+def things(game: GameState, pid: str) -> list[Entity]:
+    """The things in the place ``pid``, in their order."""
+    p = place(game, pid)
+    return [t for tid in (p.thing_ids if p else []) if (t := E.get(game, tid)) is not None]
+
+
+def where(game: GameState, tid: str) -> str:
+    """Where the thing ``tid`` is: a place id, CARRIED, GONE, or '' (no such thing)."""
+    tid = E.current_id(game, (tid or "").strip().strip("[]").lower())
+    if any(i.id == tid for i in game.inventory):
+        return CARRIED
+    for p in E.of_kind(game, EntityKind.PLACE):
+        if tid in p.thing_ids:
+            return p.id
+    t = E.get(game, tid)
+    return GONE if t is not None and t.kind == EntityKind.ITEM else ""
+
+
+def _remove(game: GameState, tid: str) -> str:
+    """Take ``tid`` out of whichever place holds it; returns that place's id ('' if none did)."""
+    for p in E.of_kind(game, EntityKind.PLACE):
+        if tid in p.thing_ids:
+            p.thing_ids.remove(tid)
+            return p.id
+    return ""
+
+
+def put(game: GameState, tid: str, pid: str) -> None:
+    """Put the thing ``tid`` in the place ``pid`` (out of any other: one home)."""
+    p = place(game, pid)
+    t = E.get(game, tid)
+    if p is None or t is None:
+        return
+    _remove(game, t.id)
+    p.thing_ids.append(t.id)
+    t.gone = ""
+
+
+def take(game: GameState, tid: str) -> str:
+    """The thing ``tid`` leaves its place (the player takes it); returns the place it was in ('' if none)."""
+    return _remove(game, E.current_id(game, tid))
+
+
+def lose(game: GameState, tid: str, why: str) -> None:
+    """The thing ``tid`` is gone: in no place and not carried."""
+    _remove(game, tid)
+    if (t := E.get(game, tid)) is not None:
+        t.gone = why
+
+
+def sync(game: GameState) -> None:
+    """The scene's notable objects are the things in its place."""
+    if here(game) is not None:
+        game.scene.notable_objects = [t.name for t in things(game, game.scene.place_id)]
+
+
+def _cap(game: GameState, pid: str) -> list[str]:
+    p = place(game, pid)
+    dropped: list[str] = []
+    while p is not None and len(p.thing_ids) > PLACE_THINGS:
+        oldest = min(things(game, pid), key=lambda t: t.last_turn)
+        lose(game, oldest.id, f"not kept (more than {PLACE_THINGS} things in one place)")
+        dropped.append(oldest.name)
+    return dropped
+
+
+def _free(game: GameState, text: str) -> Entity | None:
+    """A thing of the registry that ``text`` names exactly and that is nowhere yet: in no place, not carried and not
+    gone (one the card names, before the story puts it somewhere)."""
+    tid = E.find(game, EntityKind.ITEM, text)
+    t = E.get(game, tid) if tid else None
+    return t if t is not None and not t.gone and where(game, t.id) == GONE else None
+
+
+def set_things(
+    game: GameState,
+    lines: list[str],
+    *,
+    arriving: bool = False,
+    put_down: frozenset[str] | set[str] = frozenset(),
+) -> list[str]:
+    """The adjudicator's complete list of what is in the scene's place now. A line with a thing's id keeps that thing
+    (its new wording replaces the old); one with no id is the thing here it names exactly, else a new thing. A thing
+    here that the list leaves out is gone. ``arriving``: the scene entered the place this turn and the list was written
+    before its things were shown, so nothing stored is dropped and the list only adds. ``put_down``: the carried items
+    the player parts with this turn (``player_loses``); one of them listed here is put down here. A carried item listed
+    and not parted with stays carried. Returns the change notes."""
+    p = here(game)
+    if p is None:
+        return []
+    before = list(p.thing_ids)
+    kept: list[str] = []
+    notes: list[str] = []
+    carried = {i.id for i in game.inventory}
+    for raw in dict.fromkeys(line.strip() for line in lines if line.strip()):
+        tid, text = split_id(raw)
+        tid = E.current_id(game, tid) if tid else ""
+        t = E.get(game, tid) if tid else None
+        if t is not None and t.kind != EntityKind.ITEM:
+            t, tid = None, ""
+        if t is None:
+            # no id, or an id nothing has: the thing here it names exactly, else a new one
+            match = next((x for x in things(game, p.id) if E.key(x.name) == E.key(text)), None)
+            t = match or _free(game, text) or E.add(game, EntityKind.ITEM, text or raw)
+            tid = t.id
+        if tid in carried and tid not in put_down:
+            notes.append(f"kept carried, not listed here: {t.name} [{tid}]")
+            continue
+        if text and text != t.name:
+            t.name = " ".join(text.split())
+        E.touch(game, tid)
+        was = where(game, tid)
+        if was not in (p.id, CARRIED, GONE, ""):
+            notes.append(f"moved here from {E.label(game, was)}: {t.name} [{tid}]")
+        elif was == CARRIED:
+            notes.append(f"put down here: {t.name} [{tid}]")
+        if tid not in kept:
+            kept.append(tid)
+    if arriving:
+        kept = [*before, *(t for t in kept if t not in before)]
+    for tid in before:
+        if tid not in kept:
+            lose(game, tid, f"left out of the place's list at turn {game.turn}")
+    for tid in kept:
+        _remove(game, tid)
+        if (t := E.get(game, tid)) is not None:
+            t.gone = ""
+    p.thing_ids = kept
+    if dropped := _cap(game, p.id):
+        notes.append(f"not kept (over {PLACE_THINGS}): {'; '.join(dropped)}")
+    sync(game)
+    return notes
+
+
+def add_things(game: GameState, pid: str, lines: list[str]) -> None:
+    """Things in the place ``pid`` that no list named before (an opening's, a chapter's, an old save's scene)."""
+    p = place(game, pid)
+    if p is None:
+        return
+    for raw in dict.fromkeys(line.strip() for line in lines if line.strip()):
+        _, text = split_id(raw)
+        if any(E.key(x.name) == E.key(text) for x in things(game, pid)):
+            continue
+        p.thing_ids.append((_free(game, text) or E.add(game, EntityKind.ITEM, text)).id)
+    _cap(game, pid)
+
+
+# --- links (TASK-037.5) ----------------------------------------------------------------------------------------------
+
+
+def related(game: GameState, a: str, b: str) -> bool:
+    """A place and one of its parts (or its parent): they need no link of their own."""
+    pa, pb = place(game, a), place(game, b)
+    return bool(pa and pb and (pa.parent_id == pb.id or pb.parent_id == pa.id))
+
+
+def link(game: GameState, a: str, b: str, *, state: LinkState | None = None, how: str = "") -> str:
+    """Link the places ``a`` and ``b`` both ways, merged with what is known: a new link is added, a known one keeps
+    its state unless ``state`` is given, and its ``how`` unless a new one is. Returns a change note ('' if none)."""
+    pa, pb = place(game, a), place(game, b)
+    if pa is None or pb is None or pa.id == pb.id:
+        return ""
+    changed = False
+    for x, y in ((pa, pb), (pb, pa)):
+        known = next((lk for lk in x.links if lk.to == y.id), None)
+        if known is None:
+            x.links.append(PlaceLink(to=y.id, state=state or LinkState.OPEN, how=how.strip()))
+            changed = True
+        else:
+            if state is not None and known.state != state:
+                known.state, changed = state, True
+            if how.strip() and known.how != how.strip():
+                known.how, changed = how.strip(), True
+    if not changed:
+        return ""
+    lk = next(lk for lk in pa.links if lk.to == pb.id)
+    return f"link: {pa.name} [{pa.id}] ↔ {pb.name} [{pb.id}] ({lk.state}{', ' + lk.how if lk.how else ''})"
+
+
+def set_parent(game: GameState, pid: str, parent: str) -> str:
+    """The place ``pid`` is part of ``parent`` (the galley is on Deck 2); a parent of its own parent is refused."""
+    p, q = place(game, pid), place(game, parent)
+    if p is None or q is None or q.id in {p.id, p.parent_id}:
+        return ""
+    up, seen = q, set()
+    while up is not None and up.id not in seen:
+        if up.id == p.id:
+            return ""  # a loop
+        seen.add(up.id)
+        up = place(game, up.parent_id)
+    p.parent_id = q.id
+    return f"{p.name} [{p.id}] is in {q.name} [{q.id}]"
+
+
+def enter(game: GameState, pid: str, came_from: str) -> list[str]:
+    """The scene is now in ``pid``, from ``came_from``: a new place is linked from the one the scene was in, unless
+    one is a part of the other (TASK-037.5); a known place that was not linked is linked too, and the move noted
+    (a move need not follow a link: the first games show how often it does not)."""
+    notes = []
+    if came_from and pid != came_from and not related(game, pid, came_from):
+        a = place(game, came_from)
+        if a is not None and not any(lk.to == pid for lk in a.links):
+            p = place(game, pid)
+            if p is not None and p.visited_turn >= 0:
+                notes.append(
+                    f"moved along no known link: {E.label(game, came_from)} → {E.label(game, pid)}"
+                )
+            if note := link(game, came_from, pid):
+                notes.append(note)
+    return notes
+
+
+def arrive(game: GameState, pid: str, *, entering: bool = True) -> int:
+    """Mark the place visited this turn; returns the turn it was last visited before (-1: never). ``entering``: the
+    scene comes into it this turn, so the turn it was last played before is kept for the planners."""
+    p = place(game, pid)
+    if p is None:
+        return -1
+    last = p.visited_turn
+    if entering:
+        p.previous_visit = last
+    p.visited_turn = game.turn
+    return last
+
+
+# --- views (TASK-037.6): every view takes a viewer ------------------------------------------------------------------
+
+
+title = E.title
+
+
+def leads_to(game: GameState, pid: str, viewer: str | None = None) -> str:
+    """'Deck 2 corridor [p5]; the inner hatch to Deck 7 [p7] (blocked)': the ways out of a place. A planner (no viewer)
+    sees ids and hidden ways; a viewer sees names, and no hidden way."""
+    p = place(game, pid)
+    if p is None:
+        return ""
+    out = []
+    for lk in p.links:
+        q = place(game, lk.to)
+        if q is None or (viewer is not None and lk.state == LinkState.HIDDEN):
+            continue
+        name = (E.label(game, q.id) if viewer is None else q.name) + (
+            f" by {lk.how}" if lk.how else ""
+        )
+        out.append(name + ("" if lk.state == LinkState.OPEN else f" ({lk.state})"))
+    parts = [q for q in E.of_kind(game, EntityKind.PLACE) if q.parent_id == p.id]
+    if parts:
+        out.append(
+            "inside: "
+            + ", ".join(E.label(game, q.id) if viewer is None else q.name for q in parts[:8])
+        )
+    if (up := place(game, p.parent_id)) is not None:
+        out.append("part of " + (E.label(game, up.id) if viewer is None else up.name))
+    return "; ".join(out)
+
+
+def planner_place(game: GameState) -> str:
+    """The planners' lines on the scene's place (TASK-037.6): where it is, when it was last played (on a return), its
+    ways, and its private note."""
+    p = here(game)
+    if p is None:
+        return ""
+    up = place(game, p.parent_id)
+    lines = [E.label(game, p.id) + (f", in {E.label(game, up.id)}" if up is not None else "")]
+    if 0 <= p.previous_visit < game.turn:
+        lines.append(
+            f"Back here: last played at turn {p.previous_visit}; what was left here is listed below"
+        )
+    if ways := leads_to(game, p.id):
+        lines.append(f"Leads to: {ways}")
+    if p.note:
+        lines.append(f"Note (private): {p.note}")
+    return "\n".join(lines)
+
+
+def thing_line(t: Entity, *, with_id: bool) -> str:
+    return f"[{t.id}] {t.name}" if with_id else t.name
+
+
+def _name(game: GameState, cid: str) -> str:
+    return next((c.name for c in cast(game) if c.id == cid), cid)
+
+
+def left_here(game: GameState) -> list[str]:
+    """The characters last seen in the scene's place who are not in the scene now (TASK-037.7), for the planners."""
+    present = set(game.scene.present_character_ids)
+    return [
+        f"{_name(game, cid)} ({cid})"
+        for cid, pid in game.last_seen.items()
+        if pid == game.scene.place_id and cid not in present
+    ]
+
+
+def elsewhere(game: GameState) -> list[str]:
+    """The characters not in the scene, with where they were last seen, for the planners."""
+    present = set(game.scene.present_character_ids)
+    return [
+        f"{_name(game, cid)} ({cid}): {title(game, pid)}"
+        for cid, pid in game.last_seen.items()
+        if pid
+        and pid != game.scene.place_id
+        and cid not in present
+        and place(game, pid) is not None
+    ]
+
+
+# --- the card's layout (TASK-037.4) ----------------------------------------------------------------------------------
+
+
+def seed_layout(game: GameState) -> list[str]:
+    """The places the card lays out, into the registry: each with what the card says is there (its description)
+    and its private note, the place it is part of, and the card's ways between them; the opening scene's place goes
+    in the place the card opens in. Nothing for a card that states no layout. Returns the change notes."""
+    a = game.base.analysis
+    layout = a.layout if a else None
+    if layout is None or not layout.places:
+        return []
+    notes = []
+    ids: dict[str, str] = {}
+    for lp in layout.places:
+        pid = E.find(game, EntityKind.PLACE, lp.name)
+        if pid is None:
+            pid = E.add(game, EntityKind.PLACE, lp.name, source=EntitySource.CARD).id
+            notes.append(f"layout: {lp.name} [{pid}]")
+        e = E.get(game, pid)
+        if e is not None:
+            e.description = e.description or lp.contents.strip()
+            e.note = lp.note.strip()
+        ids[E.key(lp.name)] = pid
+    for lp in layout.places:
+        pid = ids[E.key(lp.name)]
+        if lp.inside.strip() and (up := ids.get(E.key(lp.inside))):
+            set_parent(game, pid, up)
+        for w in lp.ways:
+            if (to := ids.get(E.key(w.to))) and not related(game, pid, to):
+                link(game, pid, to, how=w.how)
+    here_id = game.scene.place_id
+    if (opening := ids.get(E.key(layout.opening_in))) and here_id and here_id != opening:
+        p = place(game, here_id)
+        if p is not None and not p.parent_id:
+            set_parent(game, here_id, opening)
+            E.set_place(game, here_id)  # its title names its parent
+    return notes
+
+
+def layout_section(game: GameState) -> str:
+    """The card's layout for the planners (TASK-037.6), the same on every call of a game: each place with its id,
+    what it is part of, what the card says is there, its ways and its private note. '' on a card without one."""
+    a = game.base.analysis
+    layout = a.layout if a else None
+    if layout is None or not layout.places:
+        return ""
+    lines = []
+    for lp in layout.places:
+        pid = E.find(game, EntityKind.PLACE, lp.name)
+        e = E.get(game, pid) if pid else None
+        if e is None:
+            continue
+        head = f"- [{e.id}] {lp.name}" + (f", in {lp.inside}" if lp.inside.strip() else "")
+        body = f": {lp.contents.strip()}" if lp.contents.strip() else ""
+        ways = "; ".join(w.to + (f" by {w.how}" if w.how.strip() else "") for w in lp.ways)
+        lines.append(
+            head
+            + body
+            + (f" Ways: {ways}." if ways else "")
+            + (f" (Private: {lp.note.strip()})" if lp.note.strip() else "")
+        )
+    return "\n".join(lines)
+
+
+def ensure_things(game: GameState) -> None:
+    """A save from before places kept their things: the scene's notable objects become the things of its place.
+    Does nothing for a game whose place has its things, or that has nothing listed."""
+    p = here(game)
+    if p is None or p.thing_ids or not game.scene.notable_objects:
+        return
+    if any(q.thing_ids for q in E.of_kind(game, EntityKind.PLACE)):
+        return
+    add_things(game, p.id, game.scene.notable_objects)
+    if p.visited_turn < 0:
+        p.visited_turn = game.turn
+    sync(game)

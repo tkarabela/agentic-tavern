@@ -74,6 +74,14 @@ class EntitySource(StrEnum):
     PLAY = "play"  # a model named it in play, or an old save's location string (provisional)
 
 
+class LinkState(StrEnum):
+    """TASK-037: how a way from one place to another stands."""
+
+    OPEN = "open"
+    BLOCKED = "blocked"  # locked, sealed, jammed: known, but not passable now
+    HIDDEN = "hidden"  # there, but only the planners know of it
+
+
 class EventSource(StrEnum):
     """Who put an event in the ledger."""
 

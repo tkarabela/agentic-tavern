@@ -41,11 +41,13 @@ test("scene update lines", () => {
     {
       place_id: "",
       location: "the docks",
+      inside: "p1",
       time: "",
       atmosphere: "",
       add_present_ids: ["lucy"],
       remove_present_ids: [],
       objects: [],
+      ways: [{ to: "p1", state: "blocked", how: "the gate" }],
       player_gains: [
         { id: "", name: "a shard", state: "", concealed: true, assumed: false },
         { id: "i2", name: "a phone", state: "in hand", concealed: false, assumed: false },
@@ -56,7 +58,9 @@ test("scene update lines", () => {
   );
   expect(lines).toEqual([
     "location → the docks",
+    "inside → p1",
     "+ LUCY",
+    "way → p1 (blocked, the gate)",
     "+ carried: a shard (hidden)",
     "~ carried: [i2] a phone (in hand)",
     "− carried: i1",

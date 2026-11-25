@@ -262,3 +262,24 @@ nothing; never summarise or reword.
 
 def calendar_user(card: NormalizedCard) -> str:
     return card_text(card)
+
+
+LAYOUT_SYSTEM = f"""You read a character card for an interactive-fiction engine and extract its layout, if it \
+states one. A layout is the card setting out places and how they fit together: the decks of a ship and what is on \
+each, the floors and rooms of a house, the streets and addresses of a town. Most cards have none: a card that names a \
+place or two without saying how they fit together states no layout. When it states none, answer with empty lists.
+
+When it states one:
+- places: every place it lays out, in the card's order, each under the name the card uses, word for word. A place \
+the card puts inside another (a galley on a deck, a room in a house) names that one in inside; the whole (the ship, \
+the house) is a place too when the card names it.
+- contents: the card's own words on what is in the place, copied word for word; never summarise or reword.
+- note: the card's own words on what the player does not know about the place at the start (who is really there, \
+what it hides), copied word for word; else empty.
+- ways: only the ways the card itself gives between listed places (a ladder, a hatch, a street); never invent one.
+- opening_in: the listed place the card's opening scene is in, or part of, if the card says so.
+{_PLACEHOLDER_NOTE}"""
+
+
+def layout_user(card: NormalizedCard) -> str:
+    return card_text(card)
