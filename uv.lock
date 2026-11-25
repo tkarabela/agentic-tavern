@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "agentic-tavern"
-version = "0.4.18"
+version = "0.4.19"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
