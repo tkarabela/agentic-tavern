@@ -3,6 +3,7 @@ revises the arc when the player has gone their own way."""
 
 from typing import TYPE_CHECKING
 
+from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import (
@@ -16,7 +17,7 @@ from agentic_tavern.game.enums import (
     StepStatus,
 )
 from agentic_tavern.game.ids import is_adhoc, resolve, resolve_one
-from agentic_tavern.game.llm_schemas import DirectorTurn
+from agentic_tavern.game.llm_schemas import DatedDirectorTurn, DirectorTurn
 from agentic_tavern.game.planner_checks import director_problems, fix_director
 from agentic_tavern.game.state import ArcRevision
 from agentic_tavern.game.steps import DirectorStep
@@ -299,6 +300,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
         else:
             system = P.system(game, P.DIRECTOR_SYSTEM)
+            output = DirectorTurn if cal.active(game) is None else DatedDirectorTurn  # TASK-034
             direction = await ctx.planner.structured(
                 stage="director",
                 label="director turn",
@@ -308,9 +310,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                     action,
                     reason,
                     budget,
-                    planner_budget(ctx, "director", system, DirectorTurn),
+                    planner_budget(ctx, "director", system, output),
                 ),
-                output=DirectorTurn,
+                output=output,
                 trace=st.calls,
                 temperature=0.8,
                 require=("candidates",),

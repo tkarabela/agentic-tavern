@@ -8,6 +8,7 @@ import json
 from typing import TYPE_CHECKING
 
 from .cards import NormalizedCard, render_macros
+from .game.card_calendar import plan_section
 from .models import PLAYER_ID, CardAnalysis, CharacterRecord, PlayerIntegration, PlayerProfile
 from .util import USER_PLACEHOLDER
 
@@ -221,6 +222,41 @@ def director_user(
         + "\n".join(f"- {f}" for f in analysis.canon_facts)
         + f"\n\nCONTENT NOTES: {'; '.join(analysis.content_notes) or '(none)'}\n\n"
         f"CHARACTERS:\n{json.dumps(char_view, ensure_ascii=False, indent=1)}\n\n"
-        f"CARD OPENING ({_opening_label(greeting).lower()}):\n"
+        + (f"{calendar}\n\n" if (calendar := _plan_calendar(analysis)) else "")  # TASK-034
+        + f"CARD OPENING ({_opening_label(greeting).lower()}):\n"
         f"{render_macros(card.greeting(greeting), card.name, player.name)}"
     )
+
+
+def _plan_calendar(analysis: CardAnalysis) -> str:
+    """TASK-034: the card's calendar for the first chapter's arc ("" when the card states none)."""
+    text = plan_section(analysis.calendar, 0)
+    if not text:
+        return ""
+    return (
+        f"{text}\nThe story opens on the calendar's first day unless the card's opening is set on another day; the "
+        "opening scene's time names its day."
+    )
+
+
+# --- TASK-034: the card's calendar -----------------------------------------------------------------------------------
+
+CALENDAR_SYSTEM = f"""You read a character card for an interactive-fiction engine and extract its calendar, if it \
+states one. A calendar is the card setting out its story day by day: an ordered list of days, each with its own \
+events to be played on that day ("Monday: … Tuesday: …", "Day 1: … Day 2: …"). Most cards have none: a backstory \
+with dates, a single date, a deadline, a countdown, a daily routine or opening hours is not a calendar. When the card \
+states none, answer with empty lists.
+
+When it states one:
+- days: every day, in the card's order, with its name as the card writes it, and its events: the card's own \
+sentences, copied word for word, split where the card moves from one happening to the next. A conditional event \
+("If {{{{user}}}} has been honest …") stays whole with its condition. Leave nothing of a day's text out and add \
+nothing; never summarise or reword.
+- part: the part of the day an event falls in when the card says so ("That night he visits …": night), else empty.
+- parts: the parts every day has, when the card names them.
+- rules: the card's sentences that say how its calendar is played ("Never skip a day …"), word for word.
+{_PLACEHOLDER_NOTE}"""
+
+
+def calendar_user(card: NormalizedCard) -> str:
+    return card_text(card)

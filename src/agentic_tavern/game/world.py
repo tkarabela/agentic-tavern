@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.models import MilestoneWeight
 
+from . import card_calendar as cal
 from .enums import ArcState, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
@@ -81,9 +82,15 @@ def add_threads(game: GameState, threads: Iterable[Thread], prefix: str) -> list
 
 
 def apply_milestone_updates(game: GameState, updates: Iterable[MilestoneUpdate]) -> list[str]:
+    """Apply milestone status changes; a later day's milestone never becomes active or reached before its day
+    (TASK-034: the callers' checks and fixes keep such updates out; this holds it whatever comes)."""
     known = {m.id for m in game.arc.milestones}
+    updates = list(updates)
+    later = cal.later_updates(game, updates)
     progressed = []
     for u in updates:
+        if u in later:
+            continue
         if u.milestone_id in known and game.milestone_status.get(u.milestone_id) != u.status:
             game.milestone_status[u.milestone_id] = u.status
             if u.status in (MilestoneStatus.REACHED, MilestoneStatus.ACTIVE):
@@ -358,6 +365,13 @@ def behind_budget(game: GameState, budget: int) -> bool:
     turns = chapter_turn(game)
     main_done, main_total = arc_progress(game)
     if not budget or not total or main_done == main_total or turns < budget * BUDGET_GRACE:
+        return False
+    if cal.active(
+        game
+    ) and all(  # TASK-034: what is open belongs to a later day: nothing to press today
+        game.milestone_status.get(m.id) in DONE_MILESTONES
+        for m in cal.due_milestones(game, required_milestones(game))
+    ):
         return False
     return turns / budget - done / total >= BEHIND_MARGIN
 

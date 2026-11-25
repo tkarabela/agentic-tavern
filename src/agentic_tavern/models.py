@@ -9,6 +9,7 @@ from typing import Any, get_args, get_origin
 
 from pydantic import BaseModel as _PydanticBaseModel
 from pydantic import ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from .llm.trace import LLMCall
 
@@ -145,6 +146,41 @@ class CastEntry(BaseModel):
     summary: str = _f("One-sentence summary")
 
 
+class CalendarEvent(BaseModel):
+    text: str = _f(
+        "The event, copied word for word from the card (one sentence or a few that belong together)"
+    )
+    part: str = _f(
+        "The part of the day the card puts it in, in the card's own word ('night'); else empty"
+    )
+
+
+class CalendarDay(BaseModel):
+    name: str = _f("The day's name as the card gives it ('Monday', 'Day 1')")
+    events: list[CalendarEvent] = _f(
+        "The day's events, in the card's order, each word for word", []
+    )
+
+
+class CardCalendar(BaseModel):
+    """TASK-034: the days a card's story is played over, each with its own events, as the card states them."""
+
+    days: list[CalendarDay] = _f(
+        "The card's days in order, only when the card itself sets out its story day by day, with each day's own "
+        "events to be played on that day; empty when it does not (a backstory dated by days, a single date, a "
+        "deadline or a daily routine is no calendar)",
+        [],
+    )
+    parts: list[str] = _f(
+        "The parts of a day the card names for its calendar ('morning', 'afternoon', 'night'); else empty",
+        [],
+    )
+    rules: list[str] = _f(
+        "The card's own rules about its calendar, word for word ('Never skip a day'); else empty",
+        [],
+    )
+
+
 class CardAnalysis(BaseModel):
     card_kind: CardKind = _f(
         "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person",
@@ -171,6 +207,9 @@ class CardAnalysis(BaseModel):
         "Mature themes or sensitive content present in the card that the director should handle deliberately",
         [],
     )
+    # TASK-034: filled by a call of its own after the analysis (``ingest``), never by the analysis call itself.
+    # None: not extracted (an analysis cached before it); a calendar without days: the card states none
+    calendar: SkipJsonSchema[CardCalendar | None] = None
 
 
 # --- stage 3: per-character records ------------------------------------------
@@ -302,6 +341,19 @@ class Milestone(BaseModel):
         "at low pressure",
         MilestoneWeight.MAIN,
     )
+    # TASK-034: the calendar day it belongs to (1 = the first; 0: none). The planners are shown the field only on a
+    # card with a calendar (``DatedMilestone``), so the other cards' prompts do not change
+    day: SkipJsonSchema[int] = 0
+
+
+class DatedMilestone(Milestone):
+    """A milestone as the planners give it on a card with a calendar (TASK-034)."""
+
+    day: int = _f(
+        "The number of the calendar day it belongs to (THE CARD'S CALENDAR, 1 = the first day): the day whose "
+        "events it plays. It cannot happen before that day",
+        0,
+    )
 
 
 class Surprise(BaseModel):
@@ -343,6 +395,14 @@ class DirectorArc(BaseModel):
     pacing_notes: str = ""
 
 
+class DatedArc(DirectorArc):
+    """The arc as the planners give it on a card with a calendar (TASK-034)."""
+
+    milestones: list[DatedMilestone] = _f(  # pyrefly: ignore[bad-override-mutable-attribute] - a pydantic field narrowed for the planner's schema; the engine stores it as the parent type
+        DirectorArc.model_fields["milestones"].description or "", []
+    )
+
+
 class SeedEvent(BaseModel):
     id: str = ""
     when: str = _f("'backstory', 'opening', or a relative time")
@@ -360,6 +420,12 @@ class DirectorPlan(BaseModel):
     seed_events: list[SeedEvent] = _f(
         "Events that already happened (backstory) or start the story (opening)", []
     )
+
+
+class DatedDirectorPlan(DirectorPlan):
+    """The ingestion's director plan on a card with a calendar (TASK-034)."""
+
+    arc: DatedArc = Field(default_factory=DatedArc)  # pyrefly: ignore[bad-override-mutable-attribute] - a pydantic field narrowed for the planner's schema; the engine stores it as the parent type
 
 
 # --- session -----------------------------------------------------------------

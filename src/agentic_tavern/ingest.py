@@ -13,14 +13,17 @@ from typing import TYPE_CHECKING
 
 from . import defaults, prompts
 from .cards import NormalizedCard, load_cards
+from .game.card_calendar import clean, extraction_problems, fix_plan, plan_problems
 from .llm.client import LLMClient
 from .models import (
     PLAYER_ID,
     CardAnalysis,
+    CardCalendar,
     CardKind,
     CastRole,
     CharacterExtraction,
     CharacterRecord,
+    DatedDirectorPlan,
     DirectorPlan,
     IngestStage,
     IngestStatus,
@@ -179,6 +182,26 @@ def validate_state(state: SessionState) -> list[str]:
 # --- pipeline -----------------------------------------------------------------
 
 
+async def _calendar(state: SessionState, card: NormalizedCard, llm: LLMClient) -> CardCalendar:
+    """TASK-034: the card's calendar (no days: it states none). One set in the card's extension field
+    (``extensions.agentic_tavern.calendar``, in the stored form) is taken as it is; else a call of its own extracts it
+    word for word, and what is not word for word from the card is left out."""
+    if card.calendar is not None:
+        return CardCalendar.model_validate(card.calendar)
+    text = prompts.card_text(card)
+    extracted = await llm.structured(
+        stage="analyze",  # player-independent: cached with the analysis
+        label="card calendar",
+        system=prompts.CALENDAR_SYSTEM,
+        user=prompts.calendar_user(card),
+        output=CardCalendar,
+        trace=state.trace,
+        check=lambda c: extraction_problems(c, text),
+        session=state.run_id,
+    )
+    return clean(extracted, text)
+
+
 async def _player_independent_stages(
     state: SessionState,
     card: NormalizedCard,
@@ -194,6 +217,12 @@ async def _player_independent_stages(
         for name in CACHED_STAGES:
             state.stages[name].status = IngestStatus.CACHED
             state.stages[name].detail = "loaded from cache"
+        if (
+            analysis.calendar is None
+        ):  # cached before TASK-034: the calendar alone is extracted, and kept
+            analysis.calendar = await _calendar(state, card, llm)
+            if cache is not None:
+                cache.save(card.card_id, analysis, characters, state.trace)
         return analysis, characters
 
     async with _stage(state, IngestStage.ANALYZE):
@@ -207,6 +236,7 @@ async def _player_independent_stages(
             require=("cast", "setting.name", "opening_situation"),
             session=state.run_id,
         )
+        analysis.calendar = await _calendar(state, card, llm)
     state.analysis = analysis
 
     async with _stage(state, IngestStage.CHARACTERS) as stage:
@@ -274,6 +304,10 @@ async def _opening_stages(
         state.characters = [substitute_player(c, player.name) for c in characters]
 
     async with _stage(state, IngestStage.DIRECTOR):
+        calendar = (state.analysis or analysis).calendar
+        dated = calendar is not None and bool(
+            calendar.days
+        )  # TASK-034: each milestone carries its day
         plan = await llm.structured(
             stage="director",
             label="director plan",
@@ -286,7 +320,7 @@ async def _opening_stages(
                 player,
                 state.greeting,
             ),
-            output=DirectorPlan,
+            output=DatedDirectorPlan if dated else DirectorPlan,
             trace=state.trace,
             temperature=0.8,
             require=(
@@ -296,8 +330,10 @@ async def _opening_stages(
                 "arc.milestones",
                 "arc.surprises",
             ),
+            check=(lambda p: plan_problems(calendar, 0, p.arc.milestones)) if dated else None,
             session=state.run_id,
         )
+        fix_plan(calendar, 0, plan.arc.milestones)
         plan = substitute_player(plan, player.name)
         state.threads, state.scene, state.arc, state.events = (
             plan.threads,

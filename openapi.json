@@ -778,6 +778,52 @@
         "title": "BeatStatus",
         "type": "string"
       },
+      "CalendarDay": {
+        "properties": {
+          "events": {
+            "description": "The day's events, in the card's order, each word for word",
+            "items": {
+              "$ref": "#/components/schemas/CalendarEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "description": "The day's name as the card gives it ('Monday', 'Day 1')",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "events"
+        ],
+        "title": "CalendarDay",
+        "type": "object"
+      },
+      "CalendarEvent": {
+        "properties": {
+          "part": {
+            "default": "",
+            "description": "The part of the day the card puts it in, in the card's own word ('night'); else empty",
+            "title": "Part",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "description": "The event, copied word for word from the card (one sentence or a few that belong together)",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "part"
+        ],
+        "title": "CalendarEvent",
+        "type": "object"
+      },
       "CandidateRecord": {
         "description": "A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded).",
         "properties": {
@@ -921,6 +967,42 @@
         "title": "CardAnalysis",
         "type": "object"
       },
+      "CardCalendar": {
+        "description": "TASK-034: the days a card's story is played over, each with its own events, as the card states them.",
+        "properties": {
+          "days": {
+            "description": "The card's days in order, only when the card itself sets out its story day by day, with each day's own events to be played on that day; empty when it does not (a backstory dated by days, a single date, a deadline or a daily routine is no calendar)",
+            "items": {
+              "$ref": "#/components/schemas/CalendarDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "parts": {
+            "description": "The parts of a day the card names for its calendar ('morning', 'afternoon', 'night'); else empty",
+            "items": {
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "rules": {
+            "description": "The card's own rules about its calendar, word for word ('Never skip a day'); else empty",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "parts",
+          "rules"
+        ],
+        "title": "CardCalendar",
+        "type": "object"
+      },
       "CardDetail": {
         "properties": {
           "alternate_greetings": {
@@ -929,6 +1011,18 @@
             },
             "title": "Alternate Greetings",
             "type": "array"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
           },
           "card_id": {
             "title": "Card Id",
@@ -1036,6 +1130,7 @@
           "tags",
           "character_book",
           "depth_prompt",
+          "calendar",
           "char_counts"
         ],
         "title": "CardDetail",
@@ -1423,6 +1518,14 @@
             "title": "Beat",
             "type": "string"
           },
+          "calendar": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Calendar",
+            "type": "array"
+          },
           "events": {
             "default": [],
             "items": {
@@ -1509,6 +1612,7 @@
           "beat",
           "scene_closed",
           "arc",
+          "calendar",
           "nlp_names"
         ],
         "title": "CommitStep",
@@ -2402,6 +2506,29 @@
             "title": "Busy",
             "type": "boolean"
           },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardCalendar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calendar_day": {
+            "default": 0,
+            "title": "Calendar Day",
+            "type": "integer"
+          },
+          "calendar_played": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Calendar Played",
+            "type": "object"
+          },
           "card_first_mes": {
             "default": "",
             "title": "Card First Mes",
@@ -2846,7 +2973,10 @@
           "asks",
           "asks_turn",
           "asks_failed_turn",
-          "pending_acts"
+          "pending_acts",
+          "calendar",
+          "calendar_day",
+          "calendar_played"
         ],
         "title": "GameWorld",
         "type": "object"

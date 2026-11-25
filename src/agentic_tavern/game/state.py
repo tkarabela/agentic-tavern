@@ -11,6 +11,7 @@ from pydantic import Field, PrivateAttr
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import (
     BaseModel,
+    CardCalendar,
     CharacterRecord,
     DirectorArc,
     PlayerProfile,
@@ -244,6 +245,11 @@ class GameWorld(BaseModel):
     # --- TASK-004: what the player announced, made conditional, proposed, asked or offered and has not done; the
     # adjudicator may not carry it out for them (set by the interpreter, cleared when the scene closes) ---
     pending_acts: list[PendingRecord] = []
+    # --- TASK-034: the card's calendar (``calendar``), its days with their events, and which day it is; None on a
+    # card that states none, and in a game started before it, which plays as it did ---
+    calendar: CardCalendar | None = None
+    calendar_day: int = 0  # today: an index into calendar.days
+    calendar_played: dict[str, int] = {}  # the calendar's events played, by id ('d2e1') -> the turn
 
     @property
     def scene_turns(self) -> int:
