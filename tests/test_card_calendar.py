@@ -220,11 +220,24 @@ def test_a_new_time_on_the_same_day_does_not_turn_it(dated):
 
 
 def test_events_played_are_today_s_and_marked_before_the_day_turns(dated):
-    dated.scene.time = "Monday night"
-    res = Adjudication(calendar_played=["d1e2"], scene_update=SceneUpdate(time="Tuesday morning"))
-    commit(dated, {}, res, sleeps())
+    res = Adjudication(calendar_played=["d1e2"], scene_update=SceneUpdate(time="Monday night"))
+    commit(dated, {}, res, talks())
     assert dated.calendar_played == {"d1e2": dated.turn}
-    assert dated.calendar_day == 1
+    assert dated.calendar_day == 0
+
+
+def test_an_event_the_skip_passes_over_stays_due(dated):
+    # EXP-067 Result 9: on the player's skip the adjudicator listed the night's event the beat never staged
+    dated.calendar_played = {"d1e1": 1}
+    dated.scene.time = "Monday evening"
+    res = Adjudication(calendar_played=["d1e2"], scene_update=SceneUpdate(time="Tuesday morning"))
+    changes = commit(dated, {}, res, sleeps())
+    assert dated.calendar_day == 1 and dated.calendar_played == {"d1e1": 1}
+    assert next(eid for eid, _, _ in cal.due(dated)) == "d1e2"
+    assert changes.calendar == [
+        "the day turns: Tuesday (day 2 of 3); still due from before: d1e2",
+        "passed over by the skip, still due: d1e2",
+    ]
 
 
 def test_a_later_day_s_event_is_never_played_early(dated):
@@ -438,9 +451,10 @@ def test_a_whole_turn_on_a_calendar_card_asks_for_its_fields_and_turns_the_day(d
     )
     writer = FakeLLM({}, prose=["Morning comes grey."], model="fake-writer")
     asyncio.run(run_turn(dated, "I sleep.", models(planner, writer)))
-    assert dated.calendar_day == 1 and dated.calendar_played == {"d1e2": 1}
+    # the night the skip passes over plays nothing: d1e2 stays due (EXP-067 Result 9)
+    assert dated.calendar_day == 1 and dated.calendar_played == {}
     commit_step = next(e.step for e in dated.transcript if e.step and e.step.name == "commit")
-    assert (
-        "the day turns: Tuesday (day 2 of 3); still due from before: d1e1"
-        in commit_step.data["calendar"]
-    )
+    assert commit_step.data["calendar"] == [
+        "the day turns: Tuesday (day 2 of 3); still due from before: d1e1, d1e2",
+        "passed over by the skip, still due: d1e2",
+    ]

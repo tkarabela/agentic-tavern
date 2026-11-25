@@ -196,6 +196,11 @@ def turn_day(game: GameState, before: str) -> str:
     )
     if day != game.calendar_day + 1 or day >= len(cal.days):
         return ""
+    # the player's skip passes over the rest of the day: an event of it marked on this same turn was skipped, not
+    # played (EXP-067 Result 9: the adjudicator marks what the night passes over), so it stays due
+    for eid, _, _ in events(cal):
+        if game.calendar_played.get(eid) == game.turn:
+            del game.calendar_played[eid]
     left = [eid for eid, _, _ in due(game)]
     game.calendar_day = day
     return f"the day turns: {day_label(cal, day)}" + (
@@ -466,8 +471,9 @@ def turn_section(game: GameState, *, adjudicator: bool = False) -> str:
         )
     if adjudicator:
         lines.append(
-            "In calendar_played, list the ids of the due events this beat plays out (what happens, or what someone "
-            f"says or does). Name the day in scene_update.time when you give one ('{cal.days[today].name}, late "
+            "In calendar_played, list the ids of the due events this beat plays out on the page (what happens in "
+            "it, or what someone says or does in it). An event the beat passes over, in time skipped or off the "
+            "page, is not played: leave it out, and it stays due. Name the day in scene_update.time when you give one ('{cal.days[today].name}, late "
             "morning')."
         )
     return "\n".join(lines)

@@ -213,7 +213,10 @@ def commit(
             moved = moved or field == "location"
             elapsed = elapsed or field == "time"
     if elapsed and (turned := cal.turn_day(game, time_before)):
-        calendar.append(turned)
+        kept = [eid for eid in played if game.calendar_played.get(eid) == game.turn]
+        calendar = ([f"played: {', '.join(kept)}"] if kept else []) + [turned]
+        if skipped := [eid for eid in played if eid not in kept]:
+            calendar.append(f"passed over by the skip, still due: {', '.join(skipped)}")
     # the clock (prompts.clock_note): a new time restarts it, a new place under the same time adds to it
     if elapsed:
         game.time_set_turn, game.time_places = game.turn, [game.scene.location]

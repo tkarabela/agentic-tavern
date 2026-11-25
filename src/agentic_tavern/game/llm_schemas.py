@@ -582,8 +582,9 @@ class DatedDirectorTurn(DirectorTurn):
 
 class DatedAdjudication(Adjudication):
     calendar_played: list[str] = _f(
-        "Ids of the calendar's events due today (THE CARD'S CALENDAR, e.g. 'd2e1') that this beat plays out, in what "
-        "happens or what someone says or does; never an event of a later day. Empty if none",
+        "Ids of the calendar's events due today (THE CARD'S CALENDAR, e.g. 'd2e1') that this beat plays out on the "
+        "page, in what happens or what someone says or does; never one the time skips over off the page (it stays "
+        "due), never an event of a later day. Empty if none",
         [],
     )
 
