@@ -34,6 +34,8 @@ from .schemas import (
     GameCreated,
     GameSummary,
     GameView,
+    GaugeEdit,
+    GaugeEdited,
     MakeActorRequest,
     NewGame,
     RerollAccepted,
@@ -209,6 +211,13 @@ async def make_actor(
     player, backstory events); the brief is canon. Runs in the background, recorded as a step."""
     games.make_actor(game_id, character_id, req.brief)
     return Accepted()
+
+
+@router.post("/{game_id}/gauges/{gauge_id}")
+async def edit_gauge(game_id: str, gauge_id: str, req: GaugeEdit, games: GamesDep) -> GaugeEdited:
+    """Set one of the card's gauges (the status line's numbers) to a value, or remove it (no value). It goes through
+    the gauges' one write path, clamped to the range and logged; the next reply's status line shows it."""
+    return GaugeEdited(change=games.edit_gauge(game_id, gauge_id, req.value, req.note))
 
 
 @router.post("/{game_id}/undo")

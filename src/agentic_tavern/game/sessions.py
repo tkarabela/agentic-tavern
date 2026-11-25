@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundError
 
+from . import gauges as G
 from .context import TurnContext
 from .enums import ActionKind, ArcState, ChapterChoice, StepStatus
 from .ids import is_adhoc
@@ -264,6 +265,20 @@ class GameSessions:
                 await promote_character(game, ctx, character_id, brief, manual=True)
 
         self._spawn(game, work())
+
+    def edit_gauge(self, game_id: str, gauge_id: str, value: int | None, note: str = "") -> str:
+        """TASK-036: the player sets one of the card's gauges to ``value``, or (None) removes it, through the gauges'
+        one write path; recorded in the transcript. Not a turn: no snapshot, so undoing the next turn keeps it.
+        Returns what changed."""
+        game = self._idle(game_id)
+        if len(note) > MAX_BRIEF:
+            raise InvalidRequestError(f"the note is longer than {MAX_BRIEF} characters")
+        changed = G.edit(game, gauge_id, value, note.strip())
+        if not changed:
+            raise NotFoundError(f"this game keeps no gauge '{gauge_id}'")
+        add_system(game, f"Gauge: {changed}" + (f" ({note.strip()})" if note.strip() else ""))
+        self.store.save(game)
+        return changed
 
     def undo(self, game_id: str) -> int:
         """Return to the state before the latest turn; returns the turn now current."""

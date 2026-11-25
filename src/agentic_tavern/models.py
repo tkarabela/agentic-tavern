@@ -247,6 +247,73 @@ class CardLayout(BaseModel):
     )
 
 
+class GaugeThreshold(BaseModel):
+    at: int = _f(
+        "The value at which it takes hold, a number in the gauge's range (for a gauge that falls: it holds at this "
+        "value and below)",
+        0,
+    )
+    direction: str = _f(
+        "One short line on what it changes in the story while it holds, in the card's terms ('the air is thin: "
+        "breath comes short, speech is short')"
+    )
+
+
+class CardGauge(BaseModel):
+    """TASK-036: one number the card keeps in its status line, as the card states it."""
+
+    label: str = _f("The value's label exactly as the card's status line writes it ('O₂', 'Hull')")
+    unit: str = _f("Its unit as the card writes it ('%'); else empty", "")
+    minimum: int = _f("The lowest value it can have (0 for a percentage)", 0)
+    maximum: int = _f("The highest value it can have (100 for a percentage)", 100)
+    start: int = _f("Its value in the card's first message's own status line", 0)
+    measures: str = _f(
+        "One line on what the number measures in the story, in the card's terms ('the breathable air aboard the "
+        "Orison, which MARGUERITE controls'): one thing, never the player's mood"
+    )
+    driver: str = _f(
+        "The card's own sentence that says what moves it, copied word for word ('Oxygen falls when MARGUERITE is "
+        "displeased.'); empty when the card states none",
+        "",
+    )
+    driver_direction: str = _f(
+        "With a driver: 'down' if the driver makes it fall, 'up' if it makes it rise; else empty",
+        "",
+    )
+    thresholds: list[GaugeThreshold] = _f(
+        "Only with a driver: 2 or 3 values where it starts to matter in the story, the last at its floor (the "
+        "minimum for a gauge that falls), each with what it changes while it holds. The floor's line is what "
+        "the floor means in the story, and it must be playable: the party cannot stay, someone collapses; never "
+        "the end of the game. Empty without a driver",
+        [],
+    )
+    perceived_by: list[str] = _f(
+        "Who in the story can read the number, by name as the card writes them, when the card limits it; empty: "
+        "everyone present can (a readout, a gauge on the wall)",
+        [],
+    )
+
+
+class CardGauges(BaseModel):
+    """TASK-036: the numbers a card keeps in a status line it asks for, with the line's format."""
+
+    format: str = _f(
+        "The status line's format, copied word for word from the card ('[O₂: 00% | Hull: 00% | Location: deck, "
+        "area]'); empty when the card asks for no status line with numbers",
+        "",
+    )
+    gauges: list[CardGauge] = _f(
+        "Every number in that status line, in its order; empty when the card states none. Not a place, a time or a "
+        "name: those are not gauges",
+        [],
+    )
+    card_sentences: list[str] = _f(
+        "Every sentence of the card about the status line or its values (how to write it, when to update it, what "
+        "moves the values), copied word for word; else empty",
+        [],
+    )
+
+
 class CardAnalysis(BaseModel):
     card_kind: CardKind = _f(
         "single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person",
@@ -289,6 +356,8 @@ class CardAnalysis(BaseModel):
     calendar: SkipJsonSchema[CardCalendar | None] = None
     # TASK-037.4: the same for the card's layout. None: not extracted; a layout without places: the card states none
     layout: SkipJsonSchema[CardLayout | None] = None
+    # TASK-036: the same for the card's gauges. None: not extracted; no gauges: the card states none
+    gauges: SkipJsonSchema[CardGauges | None] = None
 
 
 # --- stage 3: per-character records ------------------------------------------

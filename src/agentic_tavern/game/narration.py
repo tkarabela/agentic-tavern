@@ -9,6 +9,7 @@ from agentic_tavern import nlp
 from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import PLAYER_ID
 
+from . import gauges as G
 from . import places as PL
 from . import prompts as P
 from . import prose_checks as C
@@ -87,7 +88,11 @@ async def write_prose(
     warnings: list[str] = []
     facts = facts or []
     previous = next(
-        (e.text for e in reversed(game.transcript) if e.kind in PROSE_KINDS and e.text),
+        (
+            G.strip(game, e.text)
+            for e in reversed(game.transcript)
+            if e.kind in PROSE_KINDS and e.text
+        ),
         "",
     )
     holder: dict[str, Entry] = {}
@@ -113,7 +118,9 @@ async def write_prose(
         touch(game, entry)
         raise
     entry = holder["entry"]
-    entry.text, entry.streaming = text, False
+    # TASK-036: on a card with gauges the engine writes the status line: the writer's own is cut, and one from state
+    # is appended (``gauges.render``); the checks below read the prose without it
+    entry.text, entry.streaming = G.render(game, text), False
     entry.speaker_ids = C.prose_speakers(game, text, sheet)
     touch(game, entry)
 
@@ -126,7 +133,9 @@ async def write_prose(
     missing = C.missing_speakers(game, text, sheet)
     if missing:
         warnings.append(f"Planned characters missing from the prose: {', '.join(missing)}")
-    earlier = [e.text for e in game.transcript if e.kind in PROSE_KINDS and e is not entry][-5:]
+    earlier = [
+        G.strip(game, e.text) for e in game.transcript if e.kind in PROSE_KINDS and e is not entry
+    ][-5:]
     repeats = C.repeated_phrases(text, earlier)
     if repeats:
         warnings.append("Repeated phrasing: " + " | ".join(f"“{r}”" for r in repeats))
@@ -206,6 +215,9 @@ async def _draft(
                 f"Writer model failed; the planner model wrote this passage instead. ({exc})"[:500]
             )
             text = await ctx.planner.prose(**kwargs)
+        text = G.strip(
+            game, text
+        )  # TASK-036: a status line of the writer's own is cut before any check
         entry.text = text
         entry.prompt = messages[-1][
             "content"

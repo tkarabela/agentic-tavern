@@ -14,6 +14,7 @@ from agentic_tavern.models import (
     CardCalendar,
     CharacterRecord,
     DirectorArc,
+    GaugeThreshold,
     PlayerProfile,
     SceneSnapshot,
     SessionState,
@@ -32,6 +33,9 @@ from .enums import (
     EntitySource,
     EntryKind,
     EventSource,
+    GaugeDirection,
+    GaugeSource,
+    GaugeStep,
     LinkState,
     MilestoneStatus,
     Pressure,
@@ -81,6 +85,51 @@ class Entity(BaseModel):
     )  # the last turn it was played before the scene's present stay in it (-1: none)
     # --- TASK-037: a thing's end; it is in a place (``thing_ids``), carried (``GameWorld.inventory``) or gone ---
     gone: str = ""  # why it is in no place and not carried: 'left out at turn 12', 'used up'
+
+
+class GaugeDef(BaseModel):
+    """TASK-036: a number the game keeps (O₂ on The Orison), declared at ingestion from the card's status line."""
+
+    id: str  # 'o2', 'hull'
+    label: str  # as the card's status line writes it: 'O₂'
+    unit: str = ""
+    minimum: int = 0
+    maximum: int = 100
+    measures: str = ""  # what it is in the story, for a viewer who does not know the label
+    driver: str = ""  # the card's own rule, word for word ('Oxygen falls when MARGUERITE is displeased.'); '' none
+    direction: GaugeDirection | None = None  # which way the driver moves it; None without a driver
+    thresholds: list[
+        GaugeThreshold
+    ] = []  # where it starts to matter, the last at the floor (with a driver only)
+    perceived_by: list[
+        str
+    ] = []  # the character ids who can read the number; empty: everyone present
+    removed: bool = False  # the player removed it: it is no longer kept, shown or moved
+
+
+class GaugeChange(BaseModel):
+    """TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``)."""
+
+    gauge_id: str
+    turn: int
+    source: GaugeSource
+    set_to: int | None = (
+        None  # an absolute value (the start, a player's edit); else ``delta`` is added
+    )
+    delta: int = 0  # as applied, after the clamp
+    step: GaugeStep | None = None
+    event_id: str = ""  # the ledger event that caused it ('T12.2')
+    cause: str = ""  # that event's description, or the player's note
+    clamped: bool = False  # the clamp cut it at the gauge's range or the turn's cap
+
+
+class Gauges(BaseModel):
+    """TASK-036: the game's gauges, the card's status line they are shown in, and the card's sentences about it
+    (which the engine's prompts leave out of the card's style directives: the engine writes the line)."""
+
+    format: str = ""
+    defs: list[GaugeDef] = []
+    card_sentences: list[str] = []
 
 
 class EventRecord(BaseModel):
@@ -298,6 +347,11 @@ class GameWorld(BaseModel):
     # --- TASK-037: where each character was last in the scene (character id -> place id), so one added elsewhere
     # comes in by an entrance and the planners are shown who was left in a place ---
     last_seen: dict[str, str] = {}
+    # --- TASK-036: the card's gauges and their log (``gauges``); None on a card that states none, and in a game
+    # started before it, which plays as it did. ``gauge_alerts``: thresholds crossed since the director last ran
+    gauges: Gauges | None = None
+    gauge_log: list[GaugeChange] = []
+    gauge_alerts: list[str] = []
 
     @property
     def scene_turns(self) -> int:

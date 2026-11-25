@@ -8,6 +8,7 @@ from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, Session
 from agentic_tavern.util import local_time
 
 from . import card_calendar as cal
+from . import gauges as G
 from . import places as PL
 from . import prompts as P
 from .entities import place_of, seed, set_place
@@ -94,6 +95,7 @@ def apply_base(game: GameState, base: SessionState) -> None:
     game.entities, game.entity_merges = [], {}
     seed(game)
     PL.seed_layout(game)  # TASK-037.4
+    G.start(game, base.analysis.gauges if base.analysis else None)  # TASK-036
     game.last_seen = {}
     # TASK-037: the opening scene's objects are the things of its place
     PL.add_things(game, game.scene.place_id, game.scene.notable_objects)

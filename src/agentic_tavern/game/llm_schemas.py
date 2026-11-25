@@ -27,6 +27,8 @@ from .enums import (
     Feasibility,
     FinaleAnswer,
     FinaleMove,
+    GaugeDirection,
+    GaugeStep,
     IssueKind,
     LinkState,
     Materiality,
@@ -461,6 +463,20 @@ class BeatSheet(BaseModel):
     length: ProseLength = _f("short = 1 paragraph, medium = 2-3, long = 4-5", ProseLength.MEDIUM)
 
 
+class GaugeChangeRequest(BaseModel):
+    """TASK-036: a change of one of the card's gauges, labelled by the adjudicator; the engine gives the amount."""
+
+    id: str = _f("The gauge's id, as listed under GAUGES (e.g. 'o2')")
+    direction: GaugeDirection = _f("down or up", GaugeDirection.DOWN)
+    step: GaugeStep = _f(
+        "small = a slight change; moderate = a clear one; major = a sharp one (a single cause at its worst)",
+        GaugeStep.SMALL,
+    )
+    event: str = _f(
+        "The accepted event of this beat that causes it, copied word for word from accepted_events above"
+    )
+
+
 class Adjudication(BaseModel):
     new_people: list[NewPerson] = _f(
         "Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by "
@@ -483,6 +499,8 @@ class Adjudication(BaseModel):
     milestone_updates: list[MilestoneUpdate] = []
     # TASK-034: the calendar's events this beat plays; asked for only on a card with a calendar (``DatedAdjudication``)
     calendar_played: SkipJsonSchema[list[str]] = []
+    # TASK-036: the gauges this beat moves; asked for only on a card with gauges (``GaugedAdjudication``)
+    gauge_changes: SkipJsonSchema[list[GaugeChangeRequest]] = []
     npc_updates: list[NPCUpdate] = []
     beat_status: BeatStatus = _f(
         "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress",
@@ -632,6 +650,29 @@ class DatedAdjudication(Adjudication):
         "due), never an event of a later day. Empty if none",
         [],
     )
+
+
+GAUGE_CHANGES = (
+    "Only for a cause in this beat (GAUGES): each gauge this beat moves, once, with the accepted event that moves "
+    "it. A gauge moves only when one of this beat's accepted events causes it; with none, leave it out. Empty if "
+    "nothing moves one"
+)
+
+
+class GaugedAdjudication(Adjudication):
+    gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - the field asked for on a card with gauges; the engine reads it as the parent's
+
+
+class DatedGaugedAdjudication(DatedAdjudication):
+    gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as above
+
+
+def adjudication_output(*, dated: bool, gauged: bool) -> type[Adjudication]:
+    """The adjudicator's schema: the calendar's field on a card with a calendar (TASK-034), the gauges' on a card
+    with gauges (TASK-036); on a card with neither it is ``Adjudication``, as before."""
+    if gauged:
+        return DatedGaugedAdjudication if dated else GaugedAdjudication
+    return DatedAdjudication if dated else Adjudication
 
 
 class DatedChapterPlan(ChapterPlan):

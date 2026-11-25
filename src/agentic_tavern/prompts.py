@@ -292,3 +292,32 @@ above). No rulings without listed places.
 
 def layout_user(card: NormalizedCard) -> str:
     return card_text(card)
+
+
+# --- TASK-036: the card's gauges -------------------------------------------------------------------------------------
+
+GAUGES_SYSTEM = f"""You read a character card for an interactive-fiction engine and extract its gauges, if it \
+states any. A gauge is a number the card asks to keep in a status line on every reply ("End every reply with \
+[HP: 00 | Mana: 00]"), or a number it gives a range and a rule of its own ("Trust goes from 0 to 10 and rises when \
+…"). The engine keeps these numbers itself and writes the status line. Most cards have none: a count, a date, a \
+price, an age or a number in the story's text is not a gauge. When the card states none, answer with empty fields.
+
+When it states some:
+- format: the status line's format, copied word for word from the card.
+- gauges: each number in it, in its order, under its label exactly as written. A place, a time or a name in the \
+line is not a gauge. minimum and maximum: the card's range, else the natural one (0 to 100 for a percentage). start: \
+the value in the first message's own status line.
+- measures: one line on what the number is in the story, one thing only (the ship's air, the suit's battery), in \
+the card's terms.
+- driver: the card's own sentence that says what moves this number, copied word for word, and driver_direction: \
+which way it moves it. A number with no rule of its own has no driver; never invent one.
+- thresholds: only for a gauge with a driver, 2 or 3 points where it starts to matter in the story, the last at its \
+floor, each with one short line on what it changes while it holds, drawn from the card. The floor's line says what \
+the floor means, playable in the story (the party cannot stay; someone collapses), never the end of the game.
+- perceived_by: who in the story can read the number, if the card limits it.
+- card_sentences: every sentence of the card about the status line or its values, word for word.
+{_PLACEHOLDER_NOTE}"""
+
+
+def gauges_user(card: NormalizedCard) -> str:
+    return card_text(card)

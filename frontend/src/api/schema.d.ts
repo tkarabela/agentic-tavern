@@ -189,6 +189,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/gauges/{gauge_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Edit Gauge
+     * @description Set one of the card's gauges (the status line's numbers) to a value, or remove it (no value). It goes through
+     *     the gauges' one write path, clamped to the range and logged; the next reply's status line shows it.
+     */
+    post: operations["edit_gauge"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}/portrait": {
     parameters: {
       query?: never;
@@ -1137,6 +1158,10 @@ export interface components {
        * @default
        */
       first_mes: string;
+      /** Gauges */
+      gauges: {
+        [key: string]: unknown;
+      } | null;
       /**
        * Mes Example
        * @default
@@ -1170,6 +1195,92 @@ export interface components {
       system_prompt: string;
       /** Tags */
       tags: string[];
+    };
+    /**
+     * CardGauge
+     * @description TASK-036: one number the card keeps in its status line, as the card states it.
+     */
+    CardGauge: {
+      /**
+       * Driver
+       * @description The card's own sentence that says what moves it, copied word for word ('Oxygen falls when MARGUERITE is displeased.'); empty when the card states none
+       * @default
+       */
+      driver: string;
+      /**
+       * Driver Direction
+       * @description With a driver: 'down' if the driver makes it fall, 'up' if it makes it rise; else empty
+       * @default
+       */
+      driver_direction: string;
+      /**
+       * Label
+       * @description The value's label exactly as the card's status line writes it ('O₂', 'Hull')
+       * @default
+       */
+      label: string;
+      /**
+       * Maximum
+       * @description The highest value it can have (100 for a percentage)
+       * @default 100
+       */
+      maximum: number;
+      /**
+       * Measures
+       * @description One line on what the number measures in the story, in the card's terms ('the breathable air aboard the Orison, which MARGUERITE controls'): one thing, never the player's mood
+       * @default
+       */
+      measures: string;
+      /**
+       * Minimum
+       * @description The lowest value it can have (0 for a percentage)
+       * @default 0
+       */
+      minimum: number;
+      /**
+       * Perceived By
+       * @description Who in the story can read the number, by name as the card writes them, when the card limits it; empty: everyone present can (a readout, a gauge on the wall)
+       */
+      perceived_by: string[];
+      /**
+       * Start
+       * @description Its value in the card's first message's own status line
+       * @default 0
+       */
+      start: number;
+      /**
+       * Thresholds
+       * @description Only with a driver: 2 or 3 values where it starts to matter in the story, the last at its floor (the minimum for a gauge that falls), each with what it changes while it holds. The floor's line is what the floor means in the story, and it must be playable: the party cannot stay, someone collapses; never the end of the game. Empty without a driver
+       */
+      thresholds: components["schemas"]["GaugeThreshold"][];
+      /**
+       * Unit
+       * @description Its unit as the card writes it ('%'); else empty
+       * @default
+       */
+      unit: string;
+    };
+    /**
+     * CardGauges
+     * @description TASK-036: the numbers a card keeps in a status line it asks for, with the line's format.
+     */
+    CardGauges: {
+      /**
+       * Card Sentences
+       * @description Every sentence of the card about the status line or its values (how to write it, when to update it, what moves the values), copied word for word; else empty
+       */
+      card_sentences: string[];
+      /**
+       * Format
+       * @description The status line's format, copied word for word from the card ('[O₂: 00% | Hull: 00% | Location: deck, area]'); empty when the card asks for no status line with numbers
+       * @default
+       */
+      format: string;
+      /**
+       * Gauges
+       * @description Every number in that status line, in its order; empty when the card states none. Not a place, a time or a name: those are not gauges
+       */
+      gauges: components["schemas"]["CardGauge"][];
     };
     /**
      * CardKind
@@ -1430,6 +1541,11 @@ export interface components {
        * @default []
        */
       events: string[];
+      /**
+       * Gauges
+       * @default []
+       */
+      gauges: string[];
       /**
        * Introduced
        * @default []
@@ -2216,6 +2332,17 @@ export interface components {
       /** Game Id */
       game_id: string;
       /**
+       * Gauge Alerts
+       * @default []
+       */
+      gauge_alerts: string[];
+      /**
+       * Gauge Log
+       * @default []
+       */
+      gauge_log: components["schemas"]["GaugeChange"][];
+      gauges: components["schemas"]["Gauges"] | null;
+      /**
        * Greeting
        * @default 0
        */
@@ -2404,6 +2531,191 @@ export interface components {
        * @default 0.4.19
        */
       version: string;
+    };
+    /**
+     * GaugeChange
+     * @description TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``).
+     */
+    GaugeChange: {
+      /**
+       * Cause
+       * @default
+       */
+      cause: string;
+      /**
+       * Clamped
+       * @default false
+       */
+      clamped: boolean;
+      /**
+       * Delta
+       * @default 0
+       */
+      delta: number;
+      /**
+       * Event Id
+       * @default
+       */
+      event_id: string;
+      /** Gauge Id */
+      gauge_id: string;
+      /** Set To */
+      set_to: number | null;
+      source: components["schemas"]["GaugeSource"];
+      step: components["schemas"]["GaugeStep"] | null;
+      /** Turn */
+      turn: number;
+    };
+    /**
+     * GaugeChangeRequest
+     * @description TASK-036: a change of one of the card's gauges, labelled by the adjudicator; the engine gives the amount.
+     */
+    GaugeChangeRequest: {
+      /**
+       * @description down or up
+       * @default down
+       */
+      direction: components["schemas"]["GaugeDirection"];
+      /**
+       * Event
+       * @description The accepted event of this beat that causes it, copied word for word from accepted_events above
+       * @default
+       */
+      event: string;
+      /**
+       * Id
+       * @description The gauge's id, as listed under GAUGES (e.g. 'o2')
+       * @default
+       */
+      id: string;
+      /**
+       * @description small = a slight change; moderate = a clear one; major = a sharp one (a single cause at its worst)
+       * @default small
+       */
+      step: components["schemas"]["GaugeStep"];
+    };
+    /**
+     * GaugeDef
+     * @description TASK-036: a number the game keeps (O₂ on The Orison), declared at ingestion from the card's status line.
+     */
+    GaugeDef: {
+      direction: components["schemas"]["GaugeDirection"] | null;
+      /**
+       * Driver
+       * @default
+       */
+      driver: string;
+      /** Id */
+      id: string;
+      /** Label */
+      label: string;
+      /**
+       * Maximum
+       * @default 100
+       */
+      maximum: number;
+      /**
+       * Measures
+       * @default
+       */
+      measures: string;
+      /**
+       * Minimum
+       * @default 0
+       */
+      minimum: number;
+      /**
+       * Perceived By
+       * @default []
+       */
+      perceived_by: string[];
+      /**
+       * Removed
+       * @default false
+       */
+      removed: boolean;
+      /**
+       * Thresholds
+       * @default []
+       */
+      thresholds: components["schemas"]["GaugeThreshold"][];
+      /**
+       * Unit
+       * @default
+       */
+      unit: string;
+    };
+    /**
+     * GaugeDirection
+     * @enum {string}
+     */
+    GaugeDirection: "down" | "up";
+    /**
+     * GaugeEdit
+     * @description TASK-036: the player's edit of one of the card's gauges.
+     */
+    GaugeEdit: {
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /** Value */
+      value?: number | null;
+    };
+    /** GaugeEdited */
+    GaugeEdited: {
+      /** Change */
+      change: string;
+    };
+    /**
+     * GaugeSource
+     * @description Who wrote a change of a gauge (``gauges.write``, the one write path).
+     * @enum {string}
+     */
+    GaugeSource: "start" | "adjudicator" | "player" | "removed";
+    /**
+     * GaugeStep
+     * @description How big a change of a gauge is: the adjudicator labels it, the gauge's definition gives the amount.
+     * @enum {string}
+     */
+    GaugeStep: "small" | "moderate" | "major";
+    /** GaugeThreshold */
+    GaugeThreshold: {
+      /**
+       * At
+       * @description The value at which it takes hold, a number in the gauge's range (for a gauge that falls: it holds at this value and below)
+       * @default 0
+       */
+      at: number;
+      /**
+       * Direction
+       * @description One short line on what it changes in the story while it holds, in the card's terms ('the air is thin: breath comes short, speech is short')
+       * @default
+       */
+      direction: string;
+    };
+    /**
+     * Gauges
+     * @description TASK-036: the game's gauges, the card's status line they are shown in, and the card's sentences about it
+     *     (which the engine's prompts leave out of the card's style directives: the engine writes the line).
+     */
+    Gauges: {
+      /**
+       * Card Sentences
+       * @default []
+       */
+      card_sentences: string[];
+      /**
+       * Defs
+       * @default []
+       */
+      defs: components["schemas"]["GaugeDef"][];
+      /**
+       * Format
+       * @default
+       */
+      format: string;
     };
     /** Goals */
     Goals: {
@@ -4835,6 +5147,78 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ForkResult"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  edit_gauge: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+        gauge_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GaugeEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GaugeEdited"];
         };
       };
       /** @description Bad Request */

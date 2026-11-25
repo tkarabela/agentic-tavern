@@ -1103,6 +1103,18 @@
             "title": "First Mes",
             "type": "string"
           },
+          "gauges": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gauges"
+          },
           "mes_example": {
             "default": "",
             "title": "Mes Example",
@@ -1167,9 +1179,127 @@
           "character_book",
           "depth_prompt",
           "calendar",
+          "gauges",
           "char_counts"
         ],
         "title": "CardDetail",
+        "type": "object"
+      },
+      "CardGauge": {
+        "description": "TASK-036: one number the card keeps in its status line, as the card states it.",
+        "properties": {
+          "driver": {
+            "default": "",
+            "description": "The card's own sentence that says what moves it, copied word for word ('Oxygen falls when MARGUERITE is displeased.'); empty when the card states none",
+            "title": "Driver",
+            "type": "string"
+          },
+          "driver_direction": {
+            "default": "",
+            "description": "With a driver: 'down' if the driver makes it fall, 'up' if it makes it rise; else empty",
+            "title": "Driver Direction",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "description": "The value's label exactly as the card's status line writes it ('O₂', 'Hull')",
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "default": 100,
+            "description": "The highest value it can have (100 for a percentage)",
+            "title": "Maximum",
+            "type": "integer"
+          },
+          "measures": {
+            "default": "",
+            "description": "One line on what the number measures in the story, in the card's terms ('the breathable air aboard the Orison, which MARGUERITE controls'): one thing, never the player's mood",
+            "title": "Measures",
+            "type": "string"
+          },
+          "minimum": {
+            "default": 0,
+            "description": "The lowest value it can have (0 for a percentage)",
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "perceived_by": {
+            "description": "Who in the story can read the number, by name as the card writes them, when the card limits it; empty: everyone present can (a readout, a gauge on the wall)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Perceived By",
+            "type": "array"
+          },
+          "start": {
+            "default": 0,
+            "description": "Its value in the card's first message's own status line",
+            "title": "Start",
+            "type": "integer"
+          },
+          "thresholds": {
+            "description": "Only with a driver: 2 or 3 values where it starts to matter in the story, the last at its floor (the minimum for a gauge that falls), each with what it changes while it holds. The floor's line is what the floor means in the story, and it must be playable: the party cannot stay, someone collapses; never the end of the game. Empty without a driver",
+            "items": {
+              "$ref": "#/components/schemas/GaugeThreshold"
+            },
+            "title": "Thresholds",
+            "type": "array"
+          },
+          "unit": {
+            "default": "",
+            "description": "Its unit as the card writes it ('%'); else empty",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "unit",
+          "minimum",
+          "maximum",
+          "start",
+          "measures",
+          "driver",
+          "driver_direction",
+          "thresholds",
+          "perceived_by"
+        ],
+        "title": "CardGauge",
+        "type": "object"
+      },
+      "CardGauges": {
+        "description": "TASK-036: the numbers a card keeps in a status line it asks for, with the line's format.",
+        "properties": {
+          "card_sentences": {
+            "description": "Every sentence of the card about the status line or its values (how to write it, when to update it, what moves the values), copied word for word; else empty",
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Sentences",
+            "type": "array"
+          },
+          "format": {
+            "default": "",
+            "description": "The status line's format, copied word for word from the card ('[O₂: 00% | Hull: 00% | Location: deck, area]'); empty when the card asks for no status line with numbers",
+            "title": "Format",
+            "type": "string"
+          },
+          "gauges": {
+            "description": "Every number in that status line, in its order; empty when the card states none. Not a place, a time or a name: those are not gauges",
+            "items": {
+              "$ref": "#/components/schemas/CardGauge"
+            },
+            "title": "Gauges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "gauges",
+          "card_sentences"
+        ],
+        "title": "CardGauges",
         "type": "object"
       },
       "CardKind": {
@@ -1604,6 +1734,14 @@
             "title": "Events",
             "type": "array"
           },
+          "gauges": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gauges",
+            "type": "array"
+          },
           "introduced": {
             "default": [],
             "items": {
@@ -1701,6 +1839,7 @@
           "arc",
           "calendar",
           "places",
+          "gauges",
           "nlp_names"
         ],
         "title": "CommitStep",
@@ -2896,6 +3035,32 @@
             "title": "Game Id",
             "type": "string"
           },
+          "gauge_alerts": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gauge Alerts",
+            "type": "array"
+          },
+          "gauge_log": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GaugeChange"
+            },
+            "title": "Gauge Log",
+            "type": "array"
+          },
+          "gauges": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Gauges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "greeting": {
             "default": 0,
             "title": "Greeting",
@@ -3220,9 +3385,321 @@
           "calendar_played",
           "entities",
           "entity_merges",
-          "last_seen"
+          "last_seen",
+          "gauges",
+          "gauge_log",
+          "gauge_alerts"
         ],
         "title": "GameWorld",
+        "type": "object"
+      },
+      "GaugeChange": {
+        "description": "TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``).",
+        "properties": {
+          "cause": {
+            "default": "",
+            "title": "Cause",
+            "type": "string"
+          },
+          "clamped": {
+            "default": false,
+            "title": "Clamped",
+            "type": "boolean"
+          },
+          "delta": {
+            "default": 0,
+            "title": "Delta",
+            "type": "integer"
+          },
+          "event_id": {
+            "default": "",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "gauge_id": {
+            "title": "Gauge Id",
+            "type": "string"
+          },
+          "set_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set To"
+          },
+          "source": {
+            "$ref": "#/components/schemas/GaugeSource"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GaugeStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gauge_id",
+          "turn",
+          "source",
+          "set_to",
+          "delta",
+          "step",
+          "event_id",
+          "cause",
+          "clamped"
+        ],
+        "title": "GaugeChange",
+        "type": "object"
+      },
+      "GaugeChangeRequest": {
+        "description": "TASK-036: a change of one of the card's gauges, labelled by the adjudicator; the engine gives the amount.",
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/GaugeDirection",
+            "default": "down",
+            "description": "down or up"
+          },
+          "event": {
+            "default": "",
+            "description": "The accepted event of this beat that causes it, copied word for word from accepted_events above",
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "description": "The gauge's id, as listed under GAUGES (e.g. 'o2')",
+            "title": "Id",
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/components/schemas/GaugeStep",
+            "default": "small",
+            "description": "small = a slight change; moderate = a clear one; major = a sharp one (a single cause at its worst)"
+          }
+        },
+        "required": [
+          "id",
+          "direction",
+          "step",
+          "event"
+        ],
+        "title": "GaugeChangeRequest",
+        "type": "object"
+      },
+      "GaugeDef": {
+        "description": "TASK-036: a number the game keeps (O₂ on The Orison), declared at ingestion from the card's status line.",
+        "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GaugeDirection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "driver": {
+            "default": "",
+            "title": "Driver",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "default": 100,
+            "title": "Maximum",
+            "type": "integer"
+          },
+          "measures": {
+            "default": "",
+            "title": "Measures",
+            "type": "string"
+          },
+          "minimum": {
+            "default": 0,
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "perceived_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Perceived By",
+            "type": "array"
+          },
+          "removed": {
+            "default": false,
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "thresholds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GaugeThreshold"
+            },
+            "title": "Thresholds",
+            "type": "array"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "unit",
+          "minimum",
+          "maximum",
+          "measures",
+          "driver",
+          "direction",
+          "thresholds",
+          "perceived_by",
+          "removed"
+        ],
+        "title": "GaugeDef",
+        "type": "object"
+      },
+      "GaugeDirection": {
+        "enum": [
+          "down",
+          "up"
+        ],
+        "title": "GaugeDirection",
+        "type": "string"
+      },
+      "GaugeEdit": {
+        "description": "TASK-036: the player's edit of one of the card's gauges.",
+        "properties": {
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "title": "GaugeEdit",
+        "type": "object"
+      },
+      "GaugeEdited": {
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change"
+        ],
+        "title": "GaugeEdited",
+        "type": "object"
+      },
+      "GaugeSource": {
+        "description": "Who wrote a change of a gauge (``gauges.write``, the one write path).",
+        "enum": [
+          "start",
+          "adjudicator",
+          "player",
+          "removed"
+        ],
+        "title": "GaugeSource",
+        "type": "string"
+      },
+      "GaugeStep": {
+        "description": "How big a change of a gauge is: the adjudicator labels it, the gauge's definition gives the amount.",
+        "enum": [
+          "small",
+          "moderate",
+          "major"
+        ],
+        "title": "GaugeStep",
+        "type": "string"
+      },
+      "GaugeThreshold": {
+        "properties": {
+          "at": {
+            "default": 0,
+            "description": "The value at which it takes hold, a number in the gauge's range (for a gauge that falls: it holds at this value and below)",
+            "title": "At",
+            "type": "integer"
+          },
+          "direction": {
+            "default": "",
+            "description": "One short line on what it changes in the story while it holds, in the card's terms ('the air is thin: breath comes short, speech is short')",
+            "title": "Direction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "direction"
+        ],
+        "title": "GaugeThreshold",
+        "type": "object"
+      },
+      "Gauges": {
+        "description": "TASK-036: the game's gauges, the card's status line they are shown in, and the card's sentences about it\n(which the engine's prompts leave out of the card's style directives: the engine writes the line).",
+        "properties": {
+          "card_sentences": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Card Sentences",
+            "type": "array"
+          },
+          "defs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GaugeDef"
+            },
+            "title": "Defs",
+            "type": "array"
+          },
+          "format": {
+            "default": "",
+            "title": "Format",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "defs",
+          "card_sentences"
+        ],
+        "title": "Gauges",
         "type": "object"
       },
       "Goals": {
@@ -7248,6 +7725,105 @@
           }
         },
         "summary": "Fork Game"
+      }
+    },
+    "/api/games/{game_id}/gauges/{gauge_id}": {
+      "post": {
+        "description": "Set one of the card's gauges (the status line's numbers) to a value, or remove it (no value). It goes through\nthe gauges' one write path, clamped to the range and logged; the next reply's status line shows it.",
+        "operationId": "edit_gauge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "gauge_id",
+            "required": true,
+            "schema": {
+              "title": "Gauge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GaugeEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GaugeEdited"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Edit Gauge"
       }
     },
     "/api/games/{game_id}/portrait": {
