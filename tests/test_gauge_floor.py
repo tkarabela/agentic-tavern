@@ -274,7 +274,7 @@ def test_the_writer_and_the_continuity_check_take_the_floor_as_a_fact(gauged):
     assert "IN FORCE" not in before
     to_floor(gauged)
     assert G.writer_note(gauged)[0].startswith(
-        "At its floor, a fact of this scene — show what it does"
+        "O₂ at its floor (the breathable air aboard the Orison, which MARGUERITE controls), a fact of this scene"
     )
     assert (
         FLOOR in G.writer_note(gauged)[0]
