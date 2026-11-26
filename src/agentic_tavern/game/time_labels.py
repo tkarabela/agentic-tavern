@@ -304,6 +304,41 @@ def countdown(text: str) -> int | None:
     return None
 
 
+_QUALIFIER = re.compile(r"(?:just\s+)?(?:under|over|about|some|roughly)\s+", re.IGNORECASE)
+
+
+def number_words(n: int) -> str:
+    """0 to 99 in words: 'seven', 'twenty-one'."""
+    if n < len(_UNITS):
+        return _UNITS[n]
+    tens = {v: k for k, v in _TENS.items()}.get(n // 10 * 10, str(n // 10 * 10))
+    return tens + (f"-{_UNITS[n % 10]}" if n % 10 else "")
+
+
+def recount(text: str, remaining: int) -> str | None:
+    """``text`` with its countdown set to ``remaining`` minutes ('roughly thirty-eight minutes before the fan-sign'
+    to 'roughly twenty-one minutes before the fan-sign'), its qualifier kept; None when it has no countdown or the
+    time has come."""
+    if remaining <= 0:
+        return None
+    for m in _COUNTDOWN.finditer(text or ""):
+        group = "a" if m["a"] else "b"
+        if duration(m[group]) is None:
+            continue
+        q = _QUALIFIER.match(m[group])
+        qual = q[0] if q else ""
+        if remaining < HOUR:
+            words = f"{number_words(remaining)} minute{'s' if remaining != 1 else ''}"
+        else:
+            words = span_words(remaining).removeprefix("about ")
+            qual = qual or "about "
+        new = f"{qual}{words}"
+        if m[group][:1].isupper():
+            new = new[:1].upper() + new[1:]
+        return f"{text[: m.start(group)]}{new}{text[m.end(group) :]}"
+    return None
+
+
 # --- rendering ---------------------------------------------------------------------------------------------------
 
 # a part of the day by the minute it starts at; the words hold until the next part starts

@@ -149,6 +149,31 @@ def test_a_label_without_a_time_is_kept_with_the_time_since(game):
     assert "Doors in eighteen minutes: at 19:18, a few minutes ago" in P.public_scene(game)
 
 
+def test_a_countdown_in_the_label_counts_down(game):
+    at(game, "Doors in eighteen minutes")
+    play(game, step("minutes"))
+    assert game.scene.time == "Doors in fourteen minutes"
+    at(game, "Late morning, roughly thirty-eight minutes before the Daegu fan-sign is due to begin")
+    for _ in range(4):
+        play(game, step("minutes"))
+    assert (
+        game.scene.time
+        == "Late morning, roughly twenty-two minutes before the Daegu fan-sign is due to begin"
+    )
+    for _ in range(6):
+        play(game, step("minutes"))
+    assert (
+        "minutes before" not in game.scene.time
+    )  # the time it counted to has come: the clock's own label
+
+
+def test_a_countdown_is_recounted_in_words():
+    assert T.recount("just under nine minutes left", 1) == "just under one minute left"
+    assert T.recount("Doors in eighteen minutes", 75) == "Doors in about an hour"
+    assert T.recount("Doors in eighteen minutes", 0) is None
+    assert T.number_words(38) == "thirty-eight" and T.number_words(40) == "forty"
+
+
 def test_a_mission_clock_counts_on(game):
     at(game, "T+0:22 on Abara's ten-minute sweep")
     play(game, step("a_while"))

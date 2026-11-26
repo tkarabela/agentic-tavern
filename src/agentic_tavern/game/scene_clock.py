@@ -114,6 +114,14 @@ def _day_name(game: GameState, c: SceneClock, d: int) -> str:
     return f"the {_ORDINALS[d]} day" if d < len(_ORDINALS) else f"day {d + 1}"
 
 
+def _recounted(c: SceneClock, since: int) -> str | None:
+    """The opening's label with its countdown counted down by ``since`` minutes, None when it has none or the time
+    it counts to has come."""
+    if (mins := T.countdown(c.opening)) is None:
+        return None
+    return T.recount(c.opening, mins - since)
+
+
 def render(game: GameState, c: SceneClock, minute: int | None = None) -> str:
     """The label of ``minute`` (default now), at the game's precision, with its day and era."""
     t = now(c) if minute is None else minute
@@ -124,8 +132,19 @@ def render(game: GameState, c: SceneClock, minute: int | None = None) -> str:
         if (m := _COUNT_UP.search(c.opening)) is not None:  # a mission clock: 'T+0:22' counts on
             at = int(m[1]) * 60 + int(m[2]) + since
             return f"{c.opening[: m.start(1)]}{at // 60}:{at % 60:02d}{c.opening[m.end(2) :]}"
+        if since and (left := _recounted(c, since)):  # 'Doors in eighteen minutes' counts down
+            return left
         return c.opening if since < 10 else f"{c.opening.rstrip('. ')} — {T.span_words(since)} on"  # noqa: PLR2004 - a few minutes
     time = T.render(t, c.precision, c.style)
+    if (
+        d == 0
+        and t > c.start
+        and time == T.render(c.start, c.precision, c.style)
+        and (left := _recounted(c, t - c.start))
+    ):
+        # the opening's words stand while the part of the day does, but a countdown in them counts down ('Late
+        # morning, roughly thirty-eight minutes before the fan-sign' to '…roughly twenty-one minutes before…')
+        return left
     name = _day_name(game, c, d)
     if not name:
         text = time
