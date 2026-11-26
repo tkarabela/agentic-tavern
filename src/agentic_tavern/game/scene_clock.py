@@ -29,6 +29,9 @@ if TYPE_CHECKING:
     from .state import GameState
 
 # the minutes of each labelled step (TASK-042.2)
+# an opening that is a count of time since a start ('T+0:22', a mission clock): it counts on with the clock
+_COUNT_UP = re.compile(r"\bT\+(\d{1,3}):(\d{2})\b")
+
 STEP_MINUTES = {
     Elapsed.MOMENTS: 1,
     Elapsed.MINUTES: 5,
@@ -117,6 +120,9 @@ def render(game: GameState, c: SceneClock, minute: int | None = None) -> str:
     if c.precision == Precision.NONE and d == 0:
         # the opening named no time: its words, and the time since
         since = t - c.start
+        if (m := _COUNT_UP.search(c.opening)) is not None:  # a mission clock: 'T+0:22' counts on
+            at = int(m[1]) * 60 + int(m[2]) + since
+            return f"{c.opening[: m.start(1)]}{at // 60}:{at % 60:02d}{c.opening[m.end(2) :]}"
         return c.opening if since < 10 else f"{c.opening.rstrip('. ')} — {T.span_words(since)} on"  # noqa: PLR2004 - a few minutes
     time = T.render(t, c.precision, c.style)
     name = _day_name(game, c, d)
@@ -237,9 +243,10 @@ def _next_at(c: SceneClock, t: int, minute: int, days: int = 0) -> int:
 
 def time_of(game: GameState, text: str, *, past: bool = False) -> int | None:
     """The clock minute ``text`` names: a time from now ('in twenty minutes', 'nine minutes left'), or a time of
-    day ('dawn', 'the next morning', '6 p.m.', 'Friday at 6:20'): its next coming, on the day it names. With
-    ``past`` (a time set in the story), a time of day that names no day may be today's, gone by less than
-    ``SHOWN_FOR`` ago ('the fan-sign began at two', said at twenty past)."""
+    day ('dawn', 'the next morning', '6 p.m.', 'Friday at 6:20'): its next coming, on the day it names; a day alone
+    ('Sunday', a day of the card's calendar) is that day's morning, where the clock knows the day. With ``past`` (a
+    time set in the story), a time of day that names no day may be today's, gone by less than ``SHOWN_FOR`` ago ('the
+    fan-sign began at two', said at twenty past)."""
     c = of(game)
     t = now(c)
     if (mins := T.countdown(text)) is not None:
@@ -247,6 +254,10 @@ def time_of(game: GameState, text: str, *, past: bool = False) -> int | None:
     if (r := T.read_time(text)) is None:
         if (mins := T.duration(text)) is not None:
             return t + mins
+        if not _places_a_day(game, c, text):
+            return None
+        r = T.read_time(f"{text}, morning")
+    if r is None:
         return None
     days = 0
     if (calendar := cal.active(game)) is not None and (
@@ -261,6 +272,16 @@ def time_of(game: GameState, text: str, *, past: bool = False) -> int | None:
     if past and days == 0 and r.weekday < 0 and 0 < t - (at - DAY) <= SHOWN_FOR:
         return at - DAY
     return at
+
+
+def _places_a_day(game: GameState, c: SceneClock, text: str) -> bool:
+    """``text`` names a day the clock can place: a day of the card's calendar, or a weekday when the clock knows
+    today's."""
+    if (calendar := cal.active(game)) is not None and (
+        named := cal.named_day(calendar, text)
+    ) is not None:
+        return named >= 0
+    return T.weekday(text) >= 0 and c.weekday >= 0
 
 
 def players_skip(game: GameState, action: PlayerAction | None) -> bool:
@@ -519,7 +540,9 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
         f"times_set '{ts.what}' at '{ts.at}': the time names no time of day and no time from now; give it as the "
         "story sets it ('two o'clock', 'in twenty minutes', 'Friday at dawn')"
         for ts in res.times_set
-        if ts.what.strip() and time_of(game, ts.at) is None
+        # a day the clock cannot place ('Sunday' with no weekday known) is not asked again: no answer would place
+        # it; ``fix`` drops it
+        if ts.what.strip() and time_of(game, ts.at) is None and T.weekday(ts.at) < 0
     ]
     known = {a.id for a in open_appointments(of(game))}
     out += [

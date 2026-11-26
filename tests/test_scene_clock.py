@@ -149,6 +149,49 @@ def test_a_label_without_a_time_is_kept_with_the_time_since(game):
     assert "Doors in eighteen minutes: at 19:18, a few minutes ago" in P.public_scene(game)
 
 
+def test_a_mission_clock_counts_on(game):
+    at(game, "T+0:22 on Abara's ten-minute sweep")
+    play(game, step("a_while"))
+    assert game.scene.time == "T+0:42 on Abara's ten-minute sweep"
+    for _ in range(3):
+        play(game, step("a_while"))
+    assert game.scene.time == "T+1:42 on Abara's ten-minute sweep"
+
+
+@pytest.mark.parametrize(
+    ("label", "minute"),
+    [
+        ("Friday, ten sharp", 10 * 60),
+        ("Friday, ten a.m.", 10 * 60),
+        ("ten in the morning", 10 * 60),
+        ("two in the afternoon", 14 * 60),
+        ("eleven at night", 23 * 60),
+    ],
+)
+def test_an_hour_in_words_with_its_mark_is_a_time(label, minute):
+    r = T.read_time(label)
+    assert r is not None and (r.minute, r.precision) == (minute, "hour")
+
+
+@pytest.mark.parametrize("label", ["Friday at ten", "two of them", "ten minutes", "at ten"])
+def test_a_bare_number_word_is_still_no_time(label):
+    assert T.read_time(label) is None
+
+
+def test_a_time_set_on_a_day_alone_is_that_day_s_morning(game):
+    at(game, "Thursday, 4:41 PM")
+    assert SC.time_of(game, "Saturday") == 2 * T.DAY + 9 * 60
+    assert SC.time_of(game, "Friday, ten sharp") == T.DAY + 10 * 60
+    at(
+        game, "4:41 PM"
+    )  # no weekday known: a day alone cannot be placed, and is dropped without asking again
+    assert SC.time_of(game, "Saturday") is None
+    res = step("moments")
+    res.times_set = [TimeSet(what="the coal cart comes again", at="Saturday")]
+    assert not adjudication_problems(game, {}, res, talks())
+    assert SC.fix(game, res) and res.times_set == []
+
+
 def test_the_planners_see_the_clock_and_a_character_only_the_label(game):
     at(game, "Monday night, November 1927")
     play(game, step("a_while"))

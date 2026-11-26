@@ -80,7 +80,8 @@ _DIGITS_24 = re.compile(
     re.IGNORECASE,
 )
 # an hour in words, with how near it the time is: "a little past ten", "near eleven", "quarter to six", "twenty to
-# six", "well past two", "an hour or so short of midnight", "ten o'clock"
+# six", "well past two", "an hour or so short of midnight", "ten o'clock", "ten sharp", "ten a.m.", "two in the
+# afternoon"
 _NEAR = re.compile(
     r"\b(?:(?P<mins>"
     + _NUMBER
@@ -90,6 +91,7 @@ _NEAR = re.compile(
     r"going\s+on|close\s+on|gone|past|after|before|by|at|till|until)\s+)?"
     r"(?P<hour>" + _HOUR_WORDS + r")(?P<oclock>\s+o'?clock)?"
     r"(?:\s+(?P<tail>(?:twenty|thirty|forty|fifty)(?:-five)?|fifteen|ten|five))?\b"
+    r"(?P<mark>\s+(?:sharp\b|[ap]\.?m\b\.?|in\s+the\s+(?:morning|afternoon|evening)\b|at\s+night\b))?"
     r"(?!\s+(?:minutes?|mins?|hours?|seconds?|of them|of us|men|people)\b)",
     re.IGNORECASE,
 )
@@ -226,11 +228,11 @@ def read_time(text: str) -> Reading | None:
     for m in _NEAR.finditer(text):
         word = m["hour"].lower()
         qual = re.sub(r"\s+", " ", (m["qual"] or "").lower())
-        if not (m["mins"] or qual or m["oclock"] or word in {"noon", "midnight"}):
+        if not (m["mins"] or qual or m["oclock"] or m["mark"] or word in {"noon", "midnight"}):
             continue  # a bare number word is no time ('two of them')
         if (
             qual in {"by", "at", "till", "until"}
-            and not m["oclock"]
+            and not (m["oclock"] or m["mark"])
             and word not in {"noon", "midnight"}
         ):
             continue  # 'at one', 'by two' are seldom times without o'clock
