@@ -357,6 +357,17 @@ def test_a_new_chapter_steps_to_the_time_it_opens_at(game):
     assert c.steps[-1].by == "chapter"
 
 
+def test_a_chapter_at_the_time_it_is_now_takes_up_now(game):
+    at(game, "9:40 p.m.")
+    play(game, step("until", until="morning"), sleeps())  # to nine in the morning, the next day
+    c = SC.of(game)
+    t, d = SC.now(c), SC.day(c)
+    plan = ChapterPlan(title="t", time_skip="None — a few minutes on, the same morning")
+    plan.scene.time = "Nine o'clock in the morning, the third day"
+    story.apply_chapter(game, plan)
+    assert SC.day(c) == d and 0 <= SC.now(c) - t <= 20  # not tomorrow's nine o'clock
+
+
 def test_a_new_game_opens_its_clock_from_the_opening(base_state):
     assert base_state.scene is not None
     base_state.scene.time = "Thursday, 4:32 PM"

@@ -397,6 +397,10 @@ def open_chapter(game: GameState, time_skip: str, time: str) -> list[str]:
     reading = T.read_time(time)
     if reading is not None:
         at = _next_at(c, t, reading.minute, max(days, 1 if reading.next_day else 0))
+        if days == 0 and not reading.next_day and at - t > DAY - SHOWN_FOR:
+            # the time named has just gone by ('nine in the morning', said at five past nine) and no day is skipped:
+            # it is that time now, not tomorrow's (EXP-084: a chapter that took up 'a few minutes on' jumped a day)
+            at = t + min(T.duration(skip_text) or 0, STEP_MINUTES[Elapsed.A_WHILE])
     else:
         length = T.duration(skip_text) or 0
         at = t + max(length, days * DAY)
