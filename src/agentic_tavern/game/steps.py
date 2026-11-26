@@ -101,6 +101,9 @@ class DirectorStep(BaseModel):
     finale_answers: list[str] = []
     finale_asker_id: str = ""  # TASK-002: who puts the question to the player in the staging beat
     finale_ending: str = ""  # until 0.4.1: the ending the director steered the finale toward
+    floor_beat: str = (
+        ""  # TASK-045: how the chosen beat stages a gauge's floor (kept only when set)
+    )
 
 
 class ScheduleScore(TypedDict):

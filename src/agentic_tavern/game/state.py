@@ -108,7 +108,8 @@ class GaugeDef(BaseModel):
 
 
 class GaugeChange(BaseModel):
-    """TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``)."""
+    """TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``). TASK-045: an entry
+    ``played`` changes nothing: it records the accepted event that played what the gauge's floor means."""
 
     gauge_id: str
     turn: int

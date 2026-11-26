@@ -297,6 +297,7 @@ class GaugeSource(StrEnum):
     ADJUDICATOR = "adjudicator"  # a labelled step, with this turn's accepted event as its cause
     PLAYER = "player"  # the player's edit
     REMOVED = "removed"  # the player removed the gauge
+    PLAYED = "played"  # TASK-045: no change: an accepted event played what the gauge's floor means (its cause)
 
 
 # The milestones the story still works towards.

@@ -2289,6 +2289,11 @@
             "title": "Finale Ending",
             "type": "string"
           },
+          "floor_beat": {
+            "default": "",
+            "title": "Floor Beat",
+            "type": "string"
+          },
           "kind": {
             "const": "director",
             "default": "director",
@@ -2361,7 +2366,8 @@
           "finale_climax",
           "finale_answers",
           "finale_asker_id",
-          "finale_ending"
+          "finale_ending",
+          "floor_beat"
         ],
         "title": "DirectorStep",
         "type": "object"
@@ -2784,6 +2790,29 @@
           "words"
         ],
         "title": "FinaleRead",
+        "type": "object"
+      },
+      "FloorPlayed": {
+        "description": "TASK-045: the accepted event that plays what a gauge's floor means (``gauges.apply_played`` logs it).",
+        "properties": {
+          "event": {
+            "default": "",
+            "description": "The accepted event of this beat that plays what its floor means, copied word for word from accepted_events above",
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "description": "The gauge's id, as listed under GAUGES (e.g. 'o2')",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event"
+        ],
+        "title": "FloorPlayed",
         "type": "object"
       },
       "ForkRequest": {
@@ -3572,7 +3601,7 @@
         "type": "object"
       },
       "GaugeChange": {
-        "description": "TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``).",
+        "description": "TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``). TASK-045: an entry\n``played`` changes nothing: it records the accepted event that played what the gauge's floor means.",
         "properties": {
           "cause": {
             "default": "",
@@ -3846,7 +3875,8 @@
           "start",
           "adjudicator",
           "player",
-          "removed"
+          "removed",
+          "played"
         ],
         "title": "GaugeSource",
         "type": "string"

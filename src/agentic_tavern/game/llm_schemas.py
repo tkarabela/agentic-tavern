@@ -305,6 +305,8 @@ class DirectorTurn(BaseModel):
         "when nobody but the player is present",
         "",
     )
+    # TASK-045: how the chosen beat stages a gauge's floor; asked for only while one waits (``FloorDirectorTurn``)
+    floor_beat: SkipJsonSchema[str] = ""
 
 
 class Reveal(BaseModel):
@@ -523,6 +525,16 @@ class GaugeRuleCheck(BaseModel):
     )
 
 
+class FloorPlayed(BaseModel):
+    """TASK-045: the accepted event that plays what a gauge's floor means (``gauges.apply_played`` logs it)."""
+
+    id: str = _f("The gauge's id, as listed under GAUGES (e.g. 'o2')")
+    event: str = _f(
+        "The accepted event of this beat that plays what its floor means, copied word for word from accepted_events "
+        "above"
+    )
+
+
 class Adjudication(BaseModel):
     new_people: list[NewPerson] = _f(
         "Named people this beat brings in who are neither in the cast nor introduced in play yet (refer to them by "
@@ -556,6 +568,8 @@ class Adjudication(BaseModel):
     # TASK-036: the gauges this beat moves; asked for only on a card with gauges (``GaugedAdjudication``)
     gauge_rules: SkipJsonSchema[list[GaugeRuleCheck]] = []
     gauge_changes: SkipJsonSchema[list[GaugeChangeRequest]] = []
+    # TASK-045: the floors this beat plays; asked for only while one waits (``FlooredGaugedAdjudication``)
+    floor_played: SkipJsonSchema[list[FloorPlayed]] = []
     npc_updates: list[NPCUpdate] = []
     beat_status: BeatStatus = _f(
         "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress",
@@ -755,12 +769,49 @@ class DatedGaugedAdjudication(DatedAdjudication):
     gauge_changes: list[GaugeChangeRequest] = _f(GAUGE_CHANGES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as above
 
 
-def adjudication_output(*, dated: bool, gauged: bool) -> type[Adjudication]:
+FLOOR_PLAYED = (
+    "For each gauge AT ITS FLOOR, NOT PLAYED YET (GAUGES): the accepted event of this beat that plays what its floor "
+    "means. Empty if nothing in this beat plays it"
+)
+FLOOR_BEAT = (
+    "A gauge waits at its floor (REQUIRED BEAT under GAUGES): the words of the chosen beat's description that stage "
+    "what the floor means, copied word for word"
+)
+
+
+class FlooredGaugedAdjudication(GaugedAdjudication):
+    floor_played: list[FloorPlayed] = _f(FLOOR_PLAYED, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as gauge_changes
+
+
+class DatedFlooredGaugedAdjudication(DatedGaugedAdjudication):
+    floor_played: list[FloorPlayed] = _f(FLOOR_PLAYED, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as gauge_changes
+
+
+class FloorDirectorTurn(DirectorTurn):
+    floor_beat: str = _f(FLOOR_BEAT, "")
+
+
+class DatedFloorDirectorTurn(DatedDirectorTurn):
+    floor_beat: str = _f(FLOOR_BEAT, "")
+
+
+def adjudication_output(*, dated: bool, gauged: bool, floor: bool = False) -> type[Adjudication]:
     """The adjudicator's schema: the calendar's field on a card with a calendar (TASK-034), the gauges' on a card
-    with gauges (TASK-036); on a card with neither it is ``Adjudication``, as before."""
+    with gauges (TASK-036), and the floor's while a gauge waits at its floor (TASK-045); on a card with neither it
+    is ``Adjudication``, as before."""
+    if gauged and floor:
+        return DatedFlooredGaugedAdjudication if dated else FlooredGaugedAdjudication
     if gauged:
         return DatedGaugedAdjudication if dated else GaugedAdjudication
     return DatedAdjudication if dated else Adjudication
+
+
+def director_output(*, dated: bool, floor: bool) -> type[DirectorTurn]:
+    """The director's schema: dated on a card with a calendar (TASK-034), with ``floor_beat`` while a gauge waits at
+    its floor (TASK-045); else ``DirectorTurn``, as before."""
+    if floor:
+        return DatedFloorDirectorTurn if dated else FloorDirectorTurn
+    return DatedDirectorTurn if dated else DirectorTurn
 
 
 class DatedChapterPlan(ChapterPlan):

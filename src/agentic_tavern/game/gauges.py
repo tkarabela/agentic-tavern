@@ -19,8 +19,15 @@ threshold; the engine writes the line on every reply.
   (``directives``).
 - **The engine writes the line** (``render``): any line of the card's format in the prose is cut, the malformed ones
   included, and one from state is appended.
+- **A floor is played** (TASK-045): a gauge at its floor is an obligation until an accepted event plays what the
+  floor means (``open_floors``). Until then the director runs at least every ``FLOOR_DIRECTOR_PERIOD`` turns with
+  the floor as a required beat, checked (``floor_beat_problems``), and the adjudicator names the event that plays it
+  (``floor_played``, logged as a ``played`` entry by ``apply_played``); leaving the floor and coming back opens it
+  again. While a gauge stands at its floor the writer and the continuity check are given it as a fact of the scene
+  (``writer_note``, ``critic_section``): EXP-086's Orison, T60, the prose that played it was cut as invented.
 
-On a card without gauges every function returns quietly, and no prompt changes."""
+On a card without gauges every function returns quietly, and no prompt changes; nor does one change on a card whose
+gauges are above their floors."""
 
 import re
 from typing import TYPE_CHECKING
@@ -35,7 +42,13 @@ from .state import GaugeChange, GaugeDef, Gauges
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .llm_schemas import AcceptedEvent, Adjudication, GaugeChangeRequest
+    from .llm_schemas import (
+        AcceptedEvent,
+        Adjudication,
+        DirectorTurn,
+        FloorPlayed,
+        GaugeChangeRequest,
+    )
     from .state import GameState
 
 # the amount of each step, as a share of the gauge's range (O₂, 0-100: 3, 7 and 12 points; SillyTavern's large
@@ -122,6 +135,39 @@ def conditions(game: GameState) -> list[tuple[GaugeDef, GaugeThreshold]]:
     """The thresholds in force now, one per gauge at most."""
     found = [(d, in_force(d, value(game, d.id))) for d in defs(game)]
     return [(d, t) for d, t in found if t is not None]
+
+
+def floors(game: GameState) -> list[tuple[GaugeDef, GaugeThreshold]]:
+    """TASK-045: the gauges at their floor now, each with the floor's threshold (what it means)."""
+    return [(d, t) for d, t in conditions(game) if at_floor(d, value(game, d.id))]
+
+
+def floor_open(game: GameState, d: GaugeDef) -> bool:
+    """TASK-045: the gauge is at its floor and no accepted event has played what it means since it came there (a
+    ``played`` entry after the change that brought it; one that leaves the floor and comes back is open again)."""
+    v: int | None = None
+    is_open = False
+    for c in game.gauge_log:
+        if c.gauge_id != d.id:
+            continue
+        if c.source == GaugeSource.PLAYED:
+            is_open = False
+            continue
+        before = v
+        if c.set_to is not None:
+            v = c.set_to
+        elif v is not None:
+            v += c.delta
+        if not at_floor(d, v):
+            is_open = False
+        elif not at_floor(d, before):
+            is_open = True
+    return is_open and at_floor(d, v)
+
+
+def open_floors(game: GameState) -> list[tuple[GaugeDef, GaugeThreshold]]:
+    """TASK-045: the gauges at their floor whose meaning has not been played yet."""
+    return [(d, t) for d, t in floors(game) if floor_open(game, d)]
 
 
 # --- the one write path ---------------------------------------------------------------------------------------
@@ -561,6 +607,37 @@ def _rule_refusals(game: GameState, res: Adjudication) -> tuple[list[tuple[int, 
     return out, missing
 
 
+def _played_refusals(game: GameState, res: Adjudication) -> list[tuple[int, str]]:
+    """TASK-045: the floors named as played that are refused, by index, with why: a gauge not at an open floor, a
+    second entry for one gauge, or an event that is none of this beat's accepted events."""
+    out: list[tuple[int, str]] = []
+    waiting = {d.id for d, _ in open_floors(game)}
+    seen: set[str] = set()
+    for i, p in enumerate(res.floor_played):
+        d = get(game, p.id)
+        if d is None or d.id not in waiting:
+            ids = ", ".join(sorted(waiting)) or "none"
+            out.append(
+                (i, f"'{p.id}' is no gauge at its floor still to be played (those are: {ids})")
+            )
+            continue
+        if d.id in seen:
+            out.append((i, f"{d.id} is named twice: give the one event that plays its floor"))
+            continue
+        seen.add(d.id)
+        if _cause(p.event, res.accepted_events) is None:
+            out.append(
+                (
+                    i,
+                    (
+                        f"{d.id}: the event that plays its floor must be one of this beat's accepted_events, copied "
+                        "word for word: record it first, or leave floor_played empty if nothing in this beat plays it"
+                    ),
+                )
+            )
+    return out
+
+
 def change_problems(game: GameState, res: Adjudication) -> list[str]:
     """For the adjudicator's retry: the verdicts and changes of gauges that are refused, and why."""
     refused, missing = _rule_refusals(game, res)
@@ -569,6 +646,7 @@ def change_problems(game: GameState, res: Adjudication) -> list[str]:
         f"gauge_rules: no verdict for {gid}: say whether its rule's cause happens in this beat"
         for gid in missing
     ]
+    out += [f"floor_played[{i}]: {why}" for i, why in _played_refusals(game, res)]
     return out + [f"gauge_changes[{i}]: {why}" for i, why in _refusals(game, res)]
 
 
@@ -579,6 +657,13 @@ def fix_changes(game: GameState, res: Adjudication) -> list[str]:
     from .llm_schemas import GaugeChangeRequest  # noqa: PLC0415 - llm_schemas imports this module's types
 
     notes: list[str] = []
+    played_refused = _played_refusals(game, res)  # TASK-045
+    if played_refused:
+        drop = {i for i, _ in played_refused}
+        notes += [
+            f"floor played refused ({res.floor_played[i].id}): {why}" for i, why in played_refused
+        ]
+        res.floor_played = [p for i, p in enumerate(res.floor_played) if i not in drop]
     refused = _refusals(game, res)
     if refused:
         drop = {i for i, _ in refused}
@@ -635,23 +720,71 @@ def apply(
     return out
 
 
+def apply_played(
+    game: GameState, played: Sequence[FloorPlayed], events: Sequence[AcceptedEvent]
+) -> list[str]:
+    """TASK-045: log each floor this beat played (checked already, before this beat's changes), with its cause: a
+    ``played`` entry that changes nothing. Returns what was logged."""
+    out = []
+    for p in played:
+        d = get(game, p.id)
+        i = _cause(p.event, events)
+        if d is None or i is None:
+            continue
+        game.gauge_log.append(
+            GaugeChange(
+                gauge_id=d.id,
+                turn=game.turn,
+                source=GaugeSource.PLAYED,
+                event_id=f"T{game.turn}.{i + 1}",
+                cause=events[i].description,
+            )
+        )
+        out.append(f"{d.label}'s floor played (T{game.turn}.{i + 1})")
+    return out
+
+
 # --- the director ---------------------------------------------------------------------------------------------
 
 
 def director_reason(game: GameState) -> str:
     """Why the director runs for a gauge ('' for no reason): a threshold crossed since it last ran, or a gauge at its
-    floor that the director has not looked at for ``FLOOR_DIRECTOR_PERIOD`` turns."""
+    floor, its meaning not played yet (TASK-045), that the director has not looked at for ``FLOOR_DIRECTOR_PERIOD``
+    turns."""
     if active(game) is None:
         return ""
     if game.gauge_alerts:
         return "a gauge crossed a threshold: " + "; ".join(game.gauge_alerts)
-    for d in defs(game):
-        if (
-            at_floor(d, value(game, d.id))
-            and game.turn - game.last_director_turn >= FLOOR_DIRECTOR_PERIOD
-        ):
-            return f"{d.label} is at its floor: {in_force(d, value(game, d.id)).direction}"  # pyrefly: ignore[missing-attribute] - a gauge at its floor has a threshold there (``clean``)
+    if game.turn - game.last_director_turn >= FLOOR_DIRECTOR_PERIOD:
+        for d, t in open_floors(game):
+            return f"{d.label} is at its floor: {t.direction}"
     return ""
+
+
+def floor_beat_problems(game: GameState, d: DirectorTurn) -> list[str]:
+    """TASK-045, for the director's retry: with a floor still to be played, the chosen beat must stage it, and
+    ``floor_beat`` quotes the words of the chosen beat's description that do (as a gauge change quotes its cause)."""
+    waiting = open_floors(game)
+    if not waiting or not d.candidates:
+        return []
+    chosen = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
+    names = "; ".join(f"{g.label} at its floor: {t.direction}" for g, t in waiting)
+    quote, beat = _norm(d.floor_beat), _norm(chosen.description)
+    if not quote:
+        return [
+            (
+                f"floor_beat is empty: the chosen beat must stage what the floor means now ({names}); write it into "
+                "the chosen beat's description and copy those words into floor_beat"
+            )
+        ]
+    if quote not in beat or (len(quote) < MIN_CAUSE_MATCH and quote != beat):
+        return [
+            (
+                "floor_beat is not words of the chosen beat's description: stage the floor in the chosen beat "
+                f"({names}) and copy the words that stage it, word for word"
+            )
+        ]
+    return []
 
 
 def director_ran(game: GameState) -> None:
@@ -679,7 +812,14 @@ def _gauge_line(game: GameState, d: GaugeDef) -> str:
         lines.append(
             "  Last changes: "
             + "; ".join(
-                f"turn {c.turn} {'set to ' + _shown(d, c.set_to) if c.set_to is not None else f'{c.delta:+d}'}"
+                f"turn {c.turn} "
+                + (
+                    "its floor played"  # TASK-045
+                    if c.source == GaugeSource.PLAYED
+                    else f"set to {_shown(d, c.set_to)}"
+                    if c.set_to is not None
+                    else f"{c.delta:+d}"
+                )
                 + (
                     f" ({c.event_id}: {c.cause})"
                     if c.event_id
@@ -737,9 +877,40 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
             "A threshold in force shapes the beats; at a floor, the beat you choose stages what the floor means. A gauge "
             "moves only by the adjudicator, for a cause in its beat."
         )
+    waiting = open_floors(game)  # TASK-045
+    if director and waiting:
+        lines += [
+            f"REQUIRED BEAT — {d.label} is at its floor ({_shown(d, value(game, d.id))}) and what it means has not been "
+            f"played yet: {t.direction}. The beat you choose stages it now, for the people here. The reading is true: "
+            "no beat doubts it, explains it away or lets the scene go on as before. In floor_beat, copy the words of "
+            "the chosen beat's description that stage it."
+            for d, t in waiting
+        ]
     if adjudicator:
         lines.append(ADJUDICATOR_RULES)
+    if adjudicator and waiting:
+        lines += [
+            f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({_shown(d, value(game, d.id))}): {t.direction}. When this beat "
+            "plays what that means (in what is done, said or suffered), record it as an accepted event and name it in "
+            "floor_played, copied word for word; the floor is required until it is played."
+            for d, t in waiting
+        ]
     return "\n".join(lines)
+
+
+def critic_section(game: GameState) -> str:
+    """TASK-045: for the continuity check, the gauges at their floor as facts of the scene ('' for none: the
+    prompt is as before). EXP-086's Orison T60: the prose that played the floor was flagged as invented and cut."""
+    found = floors(game)
+    if not found:
+        return ""
+    lines = [
+        f"- {d.label} {_shown(d, value(game, d.id))}, at its floor: {t.direction}" for d, t in found
+    ]
+    return (
+        "IN FORCE (the engine's gauges, facts of this scene: prose that shows them is not an invented fact; prose that "
+        "denies them or doubts the reading is a contradiction):\n" + "\n".join(lines)
+    )
 
 
 def actor_section(game: GameState, cid: str) -> str:
@@ -760,7 +931,13 @@ def writer_note(game: GameState) -> list[str]:
     """The writer's note lines: the conditions in force, and the readings, which the engine's line shows."""
     if active(game) is None:
         return []
-    lines = [f"In force now — show it in the prose: {t.direction}" for _, t in conditions(game)]
+    lines = [
+        f"At its floor, a fact of this scene — show what it does to the people here, and never deny it or doubt the "
+        f"reading: {t.direction}"  # TASK-045
+        if at_floor(d, value(game, d.id))
+        else f"In force now — show it in the prose: {t.direction}"
+        for d, t in conditions(game)
+    ]
     readings = ", ".join(f"{d.label} {_shown(d, value(game, d.id))}" for d in defs(game))
     lines.append(
         f"Readings now: {readings}. The engine adds the status line after your text: never write it; a reading the "
