@@ -274,14 +274,22 @@ def test_the_writer_and_the_continuity_check_take_the_floor_as_a_fact(gauged):
     assert "IN FORCE" not in before
     to_floor(gauged)
     assert G.writer_note(gauged)[0].startswith(
-        "O₂ at its floor (the breathable air aboard the Orison, which MARGUERITE controls), a fact of this scene"
+        "O₂ at its floor, a fact of this scene — show it where the gauge measures (the breathable air aboard the "
+        "Orison, which MARGUERITE controls), not where it does not"
     )
     assert (
         FLOOR in G.writer_note(gauged)[0]
         and "never deny it or doubt the reading" in G.writer_note(gauged)[0]
+        and "the people here" not in G.writer_note(gauged)[0]
     )
     note = W.writer_messages(gauged, "I wait.", BeatSheet(outcome="You wait."))[-1]["content"]
-    assert "O₂ at its floor (the breathable air aboard the Orison" in note
+    assert "where the gauge measures (the breathable air aboard the Orison" in note
+    assert G.actor_section(gauged, "marguerite").endswith(
+        f"Now (the breathable air aboard the Orison, which MARGUERITE controls), a true reading: {FLOOR}"
+    )
+    assert "where the gauge measures (the breathable air aboard the Orison" in G.planner_section(
+        gauged, director=True
+    )
     critic = P.continuity_user(gauged, "prose", sheet(), "hi", [], "")
     assert (
         "IN FORCE (the engine's gauges, facts of this scene: prose that shows them where the gauge measures"

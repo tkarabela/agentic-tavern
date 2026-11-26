@@ -881,16 +881,17 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
     if director and waiting:
         lines += [
             f"REQUIRED BEAT — {d.label} is at its floor ({_shown(d, value(game, d.id))}) and what it means has not been "
-            f"played yet: {t.direction}. The beat you choose stages it now, for the people here. The reading is true: "
-            "no beat doubts it, explains it away or lets the scene go on as before. In floor_beat, copy the words of "
-            "the chosen beat's description that stage it."
+            f"played yet: {t.direction}. The beat you choose stages it now, {_where(d)}. The reading is true: no beat "
+            "doubts it, explains it away or lets the scene go on as before. In floor_beat, copy the words of the "
+            "chosen beat's description that stage it."
             for d, t in waiting
         ]
     if adjudicator:
         lines.append(ADJUDICATOR_RULES)
     if adjudicator and waiting:
         lines += [
-            f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({_shown(d, value(game, d.id))}): {t.direction}. When this beat "
+            f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. When "
+            "this beat "
             "plays what that means (in what is done, said or suffered), record it as an accepted event and name it in "
             "floor_played, copied word for word; the floor is required until it is played."
             for d, t in waiting
@@ -921,6 +922,18 @@ def _of(d: GaugeDef) -> str:
     return f" ({d.measures})" if d.measures else ""
 
 
+def _where(d: GaugeDef) -> str:
+    """Where a floor is staged: where the gauge measures, which may not be where the people are (EXP-087's forks: told
+    to stage the Orison's O₂ "for the people here", in the Magpie's cabin, the story put the zero on the crew's own
+    suit gauges while they breathed, and then called the gauges lying)."""
+    if not d.measures:
+        return "for the people here"
+    return (
+        f"where the gauge measures ({d.measures}), not where it does not; when the people are elsewhere, what it "
+        "means for them from there"
+    )
+
+
 def actor_section(game: GameState, cid: str) -> str:
     """What an actor perceives of the gauges: the numbers it can read, and the conditions in force ("" for none)."""
     if active(game) is None:
@@ -931,7 +944,12 @@ def actor_section(game: GameState, cid: str) -> str:
         lines.append(
             "Readings: " + "; ".join(f"{d.label} {_shown(d, value(game, d.id))}" for d in readable)
         )
-    lines += [f"Now: {t.direction}" for _, t in conditions(game)]
+    lines += [
+        f"Now{_of(d)}, a true reading: {t.direction}"
+        if at_floor(d, value(game, d.id))
+        else f"Now: {t.direction}"
+        for d, t in conditions(game)
+    ]  # TASK-045: at a floor the actors know where it holds, and that the gauge does not lie (EXP-087's forks)
     return "\n".join(lines)
 
 
@@ -940,8 +958,8 @@ def writer_note(game: GameState) -> list[str]:
     if active(game) is None:
         return []
     lines = [
-        f"{d.label} at its floor{_of(d)}, a fact of this scene — show what it does to the people here, where the "
-        f"gauge measures, and never deny it or doubt the reading: {t.direction}"  # TASK-045
+        f"{d.label} at its floor, a fact of this scene — show it {_where(d)}; never deny it or doubt the reading: "
+        f"{t.direction}"  # TASK-045
         if at_floor(d, value(game, d.id))
         else f"In force now — show it in the prose: {t.direction}"
         for d, t in conditions(game)
