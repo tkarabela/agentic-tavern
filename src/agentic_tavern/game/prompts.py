@@ -1756,8 +1756,9 @@ separate writer, who turns your beat sheet into prose. You do not write prose yo
 - Never decide the player's words, actions, decisions or feelings. Do not reveal NPC secrets.
 - closing_hook: the situation the beat ends on{{hook_rule}}
 - npc_updates: each present NPC's mood (and stance toward the player if it is clear).
-- For an opening: scene_objects = the notable things in this place now (with their state), and player_carries = what \
-the player has on them (concealed if hidden on them). Something the player carries is never a scene object. Only \
+- For an opening: scene_objects = the notable things in this place now (with their state), a thing the scene lists \
+with its id in front of it in its state now ('[i4] the planner, closed') and a new thing without one, and \
+player_carries = what the player has on them (concealed if hidden on them). Something the player carries is never a scene object. Only \
 the player profile establishes what the player has: anything else they plausibly carry (because the card or the \
 scene implies it) is assumed = true, and the beat sheet never shows it.
 - Use ids exactly as listed; '{PLAYER_ID}' is the player."""
@@ -1984,7 +1985,8 @@ few words that name it in scene.location. How the place looks now goes in scene.
 - The new chapter starts from how the last one ended: HOW IT ENDED, THE PLAYER'S LAST TURNS and what the player \
 carries (CURRENT SCENE) are facts. Never undo them: an answer given, a debt paid, a thing kept or given away stays \
 so. When the player said what they would do or where they would go next, the chapter opens on that.
-- scene.notable_objects: things only, each with its state. A creature or person is not an object, and no object \
+- scene.notable_objects: things only, each with its state; a thing CURRENT SCENE lists keeps its id in front of it \
+('[i4] the planner, closed'), a new thing has none. A creature or person is not an object, and no object \
 waits for a trigger ("turns whenever someone says…"): what will happen belongs in the milestones and surprises.
 - Fill every title: the chapter's, each milestone's and each ending's; and give the arc its premise and central \
 question.

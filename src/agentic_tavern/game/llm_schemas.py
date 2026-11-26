@@ -640,7 +640,8 @@ class NarrationPlan(BaseModel):
     beat_sheet: BeatSheet = Field(default_factory=BeatSheet)
     npc_updates: list[NPCUpdate] = []
     scene_objects: list[str] = _f(
-        "Openings only: the notable things in this place now, with their state (not what the player carries)",
+        "Openings only: the notable things in this place now, with their state (not what the player carries). Keep "
+        "the id in front of a thing the scene lists ('[i4] the planner, closed'); a new thing has none",
         [],
     )
     player_carries: list[CarriedItem] = _f(
@@ -656,6 +657,12 @@ class ChapterScene(SceneSnapshot):
     location: str = _f(
         "The place's short name, a few words that name it and nothing else (for a listed place, its name as "
         "listed). Never a description: how it looks goes in atmosphere"
+    )
+    # TASK-044.2: a thing the scene lists keeps its id (EXP-086: openings and chapters listed things anew)
+    notable_objects: list[str] = _f(
+        "The things in the place, each with its state. Keep the id in front of a thing the scene lists ('[i4] the "
+        "planner, closed'); a new thing has none",
+        [],
     )
     place_id: str = _f(
         "The id of the place the chapter opens in, if PLACES lists it (also when the chapter goes on in the place "

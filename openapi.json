@@ -1642,7 +1642,7 @@
             "type": "string"
           },
           "notable_objects": {
-            "description": "Objects that matter or could matter",
+            "description": "The things in the place, each with its state. Keep the id in front of a thing the scene lists ('[i4] the planner, closed'); a new thing has none",
             "items": {
               "type": "string"
             },
@@ -5115,7 +5115,7 @@
             "type": "array"
           },
           "scene_objects": {
-            "description": "Openings only: the notable things in this place now, with their state (not what the player carries)",
+            "description": "Openings only: the notable things in this place now, with their state (not what the player carries). Keep the id in front of a thing the scene lists ('[i4] the planner, closed'); a new thing has none",
             "items": {
               "type": "string"
             },

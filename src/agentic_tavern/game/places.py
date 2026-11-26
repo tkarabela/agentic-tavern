@@ -3,8 +3,9 @@
 A thing (an item of the registry) is in one place (the place's ``thing_ids``), or carried by the player (the
 inventory), or gone, with the reason (``Entity.gone``). The scene's notable objects are the names of the things in the
 scene's place (``sync``): leaving a place leaves its things in it, and entering a known place shows them again. The
-adjudicator keeps a thing by writing its id in front of it (``[i4] the planner, closed``); a line with no id is a new
-thing, unless it names a thing here exactly (``entities.key``). A thing listed in a second place is refused at the
+adjudicator keeps a thing by writing its id in front of it (``[i4] the planner, closed``); a line with no id is the
+thing here it names exactly (``entities.key``), else the one thing it names wherever it is (``named``, TASK-044.1),
+else a new thing. A thing listed in a second place is refused at the
 check (``planner_checks``) and, if it is still there after the retry, moved.
 
 Every change is state: undo and a fork take it back with the snapshot, like the registry's merges (RES-006 §3 rule 2).
@@ -29,6 +30,15 @@ CARRIED, GONE = "player", "gone"
 
 # an unlisted line on the turn of a return is a stored thing written anew when it shares this much of its words
 ALIKE = 0.5
+# TASK-044.1 (measured on EXP-086's item births, TASK-044 Log): a line with no id is a thing near (here, carried, in
+# the place just left, or one the card names that is nowhere yet) when their heads (``head``) end on the same word and
+# share this much of their words; a thing far (in another place, or left out of a list) only by the same head of
+# HEAD_WORDS words or more. A head of fewer words names a thing near only by the same head ('the ledger' is not 'the
+# property ledger'; 'the front door' is not the back room's door; 'the port handrail' is the port handrail)
+NEAR_ALIKE = 0.5
+HEAD_WORDS = 2
+# the reasons a thing is gone that a later list may take back: the story did not end it, a list left it out
+_TAKEN_BACK = ("left out of the place's list", "not kept")
 
 _ID = re.compile(r"\s*\[?(i\d+)\]?(?![\w'])\W*", re.IGNORECASE)
 _LABELLED_ID = re.compile(r"\s*[\[(]\s*(i\d+)\s*[\])]", re.IGNORECASE)
@@ -132,6 +142,103 @@ def _cap(game: GameState, pid: str) -> list[str]:
     return dropped
 
 
+# --- which thing a line names (TASK-044.1) ---------------------------------------------------------------------------
+
+# where a thing's head ends: the first comma, dash or colon, then the first word that starts what is said about it
+_HEAD_END = re.compile(r"[,;:(—–]| - ")  # noqa: RUF001 - the dashes a list line uses
+_HEAD_STOP = re.compile(
+    r"\s(?:of|on|in|at|from|with|beside|under|against|by|behind|above|below|near|inside|into|onto|over|to|for|"
+    r"towards?|across|along|next|up|down|off|out|through|between|beneath|around|and|that|which|where|still|half|now|"
+    r"left|set|lying|standing|propped|leaning|hung|hanging|spread|pushed|tucked)\s"
+)
+_HEAD_FILLER = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "one",
+        "some",
+        "his",
+        "her",
+        "its",
+        "their",
+        "your",
+        "my",
+        "our",
+        "this",
+        "that",
+        "these",
+        "those",
+        "own",
+    }
+)
+# a head with one of these names a thing beside the one of the same name
+_ANOTHER = frozenset(("second", "another", "other", "third", "spare", "fresh", "new", "different"))
+# a word this long or longer ending in a plain 's' is a plural ('packs'); 'gas', 'bus' are not
+_PLURAL = 4
+
+
+def head(name: str) -> list[str]:
+    """The words that say what a thing is, before what is said about it: 'the dead mic pack, battery housing
+    loose' → ['dead', 'mic', 'pack']; 'a letter from Leeds, opened' → ['letter']. Plurals are singular."""
+    t = _HEAD_END.split((name or "").lower().replace("’", "'"))[0]  # noqa: RUF001 - the curly apostrophe
+    t = _HEAD_STOP.split(f" {t} ")[0]
+    words = [w for w in re.findall(r"[a-z0-9'-]+", t) if w not in _HEAD_FILLER]
+    return [
+        w[:-1] if len(w) >= _PLURAL and w.endswith("s") and not w.endswith(("ss", "'s")) else w
+        for w in words
+    ]
+
+
+def same_thing(a: str, b: str) -> tuple[float, int]:
+    """How alike two things' heads are: the share of their words (0 unless both end on the same word, and 0 when one
+    says it is another of its kind), and the words of the shorter head."""
+    x, y = head(a), head(b)
+    if not x or not y or x[-1] != y[-1] or bool(_ANOTHER & set(x)) != bool(_ANOTHER & set(y)):
+        return 0.0, 0
+    sx, sy = set(x), set(y)
+    return len(sx & sy) / len(sx | sy), min(len(sx), len(sy))
+
+
+def named(
+    game: GameState,
+    text: str,
+    pid: str,
+    *,
+    left: str = "",
+    taken: frozenset[str] | set[str] = frozenset(),
+) -> Entity | None:
+    """TASK-044.1: the one thing the id-less line ``text`` names, for the list of the place ``pid``, wherever it is:
+    near (in ``pid``, carried, in the place ``left``, or a thing the card names that is nowhere yet) by ``NEAR_ALIKE``,
+    far (in another place, or left out of a list) by the same head of ``HEAD_WORDS`` words or more. None when no
+    thing or two do (no wrong merge: a new thing). ``taken``: the things another line of the same list named."""
+    found: list[Entity] = []
+    for t in E.of_kind(game, EntityKind.ITEM):
+        if t.id in taken:
+            continue
+        score, words = max(same_thing(n, text) for n in (t.name, *t.aliases))
+        if not score:
+            continue
+        w = where(game, t.id)
+        if w in (pid, CARRIED) or (left and w == left) or (w == GONE and not t.gone):
+            if score >= NEAR_ALIKE and (words >= HEAD_WORDS or score >= 1.0):
+                found.append(t)
+        elif score >= 1.0 and words >= HEAD_WORDS and (w != GONE or t.gone.startswith(_TAKEN_BACK)):
+            found.append(t)
+    return found[0] if len(found) == 1 else None
+
+
+def _merged(game: GameState, text: str, found: Entity) -> Entity:
+    """The thing ``found`` that the line ``text`` names, the line registered first and merged into it at once: the id
+    the line would have had resolves to ``found`` (a recorded game's later ids hold, as for TASK-043.1's places)."""
+    E.merge(game, E.add(game, EntityKind.ITEM, text).id, found.id, keep_older=True)
+    return found
+
+
+def _here_or_carried(game: GameState, tid: str, pid: str) -> bool:
+    return where(game, tid) in (pid, CARRIED)
+
+
 def _free(game: GameState, text: str) -> Entity | None:
     """A thing of the registry that ``text`` names exactly and that is nowhere yet: in no place, not carried and not
     gone (one the card names, before the story puts it somewhere)."""
@@ -149,7 +256,8 @@ def set_things(
     left: str = "",
 ) -> list[str]:
     """The adjudicator's complete list of what is in the scene's place now. A line with a thing's id keeps that thing
-    (its new wording replaces the old); one with no id is the thing here it names exactly, else a new thing. A thing
+    (its new wording replaces the old); one with no id is the thing here it names exactly, else the one thing it names
+    wherever it is (``named``, TASK-044.1), else a new thing. A thing
     here that the list leaves out is gone. ``arriving``: the scene entered the place this turn and the list was written
     before its things were shown, so nothing stored is dropped and the list only adds. ``put_down``: the carried items
     the player parts with this turn (``player_loses``); one of them listed here is put down here. A carried item listed
@@ -182,8 +290,14 @@ def set_things(
                 if alike is not None:
                     notes.append(f"kept as it was left: {alike.name} [{alike.id}] (not '{text}')")
                     continue
-            t = match or _free(game, text) or E.add(game, EntityKind.ITEM, text)
+            # TASK-044.1: else the one thing it names wherever it is (reworded, or moved), else a new one
+            t = match or _free(game, text)
+            if t is None and (found := named(game, text, p.id, left=left, taken=set(kept))):
+                t = _merged(game, text, found)
+            t = t or E.add(game, EntityKind.ITEM, text)
             tid = t.id
+            if t.gone:
+                notes.append(f"listed again: {text} [{tid}] (was {t.gone})")
         if tid in carried and tid not in put_down:
             notes.append(f"kept carried, not listed here: {t.name} [{tid}]")
             continue
@@ -228,17 +342,40 @@ def set_things(
 
 
 def add_things(game: GameState, pid: str, lines: list[str]) -> None:
-    """Things in the place ``pid`` that no list named before (an opening's, a chapter's, an old save's scene)."""
+    """Things in the place ``pid`` that no list named before (an opening's, a chapter's, an old save's scene). A line
+    keeps the thing whose id it carries, or the one it names (TASK-044.3, by the match of ``set_things``); that thing
+    comes here, unless the player carries it."""
     p = place(game, pid)
     if p is None:
         return
+    listed: set[str] = set()
     for raw in dict.fromkeys(line.strip() for line in split_lines(lines) if line.strip()):
-        _, text = split_id(raw)
-        if not text:
+        tid, text = split_id(raw)
+        t = E.get(game, E.current_id(game, tid)) if tid else None
+        if t is not None and t.kind != EntityKind.ITEM:
+            t = None
+        if t is None and not text:
             continue
-        if any(E.key(x.name) == E.key(text) for x in things(game, pid)):
+        if t is None and any(E.key(x.name) == E.key(text) for x in things(game, pid)):
             continue
-        p.thing_ids.append((_free(game, text) or E.add(game, EntityKind.ITEM, text)).id)
+        if t is not None and text and not _here_or_carried(game, t.id, pid):
+            t = _merged(
+                game, text, t
+            )  # a line that made a new thing before TASK-044.3: its id holds
+        if t is None:
+            t = _free(game, text)
+            if t is None and (found := named(game, text, pid, taken=listed)):
+                t = _merged(game, text, found)
+        if t is None:
+            t = E.add(game, EntityKind.ITEM, text)
+            p.thing_ids.append(t.id)
+        else:
+            if text and E.key(text) != E.key(t.name):
+                t.name = " ".join(text.split())
+            E.touch(game, t.id)
+            if where(game, t.id) != CARRIED and t.id not in p.thing_ids:
+                put(game, t.id, pid)
+        listed.add(t.id)
     _cap(game, pid)
 
 

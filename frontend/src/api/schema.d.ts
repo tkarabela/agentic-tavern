@@ -1492,7 +1492,7 @@ export interface components {
       location: string;
       /**
        * Notable Objects
-       * @description Objects that matter or could matter
+       * @description The things in the place, each with its state. Keep the id in front of a thing the scene lists ('[i4] the planner, closed'); a new thing has none
        */
       notable_objects: string[];
       /**
@@ -3563,7 +3563,7 @@ export interface components {
       player_carries: components["schemas"]["CarriedItem"][];
       /**
        * Scene Objects
-       * @description Openings only: the notable things in this place now, with their state (not what the player carries)
+       * @description Openings only: the notable things in this place now, with their state (not what the player carries). Keep the id in front of a thing the scene lists ('[i4] the planner, closed'); a new thing has none
        */
       scene_objects: string[];
     };
