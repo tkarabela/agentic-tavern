@@ -1978,6 +1978,9 @@ Design the next chapter so the story can continue: it must grow out of what actu
 - previous_summary: what the ended chapter amounted to.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
+- The place: give its id in scene.place_id if PLACES lists it, also when the chapter goes on in the place where the \
+last one ended; scene.location is its short name. Only a place PLACES does not list gets an empty place_id, with a \
+few words that name it in scene.location. How the place looks now goes in scene.atmosphere.
 - The new chapter starts from how the last one ended: HOW IT ENDED, THE PLAYER'S LAST TURNS and what the player \
 carries (CURRENT SCENE) are facts. Never undo them: an answer given, a debt paid, a thing kept or given away stays \
 so. When the player said what they would do or where they would go next, the chapter opens on that.
@@ -2049,6 +2052,11 @@ def chapter_user(game: GameState) -> str:
         f"UNUSED SURPRISES:\n{_json([s.model_dump(include={'id', 'title', 'description'}) for s in game.arc.surprises if s.id not in used])}\n\n"
         f"OPEN QUESTIONS:\n{_json(game.arc.open_questions)}\n\nCHARACTERS NOW (private):\n{_json(npcs)}\n\n"
         f"CURRENT SCENE:\n{public_scene(game)}\n\n"
+        + (
+            f"PLACES (ids for scene.place_id):\n{places}\n\n"
+            if (places := places_list(game))
+            else ""
+        )  # TASK-043.1
         + (f"{calendar}\n\n" if (calendar := _chapter_calendar(game)) else "")  # TASK-034
         + f"The new chapter is number {game.chapter + 1}; use '{game.chapter + 1}' for {{n}} in new ids."
     )

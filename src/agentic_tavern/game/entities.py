@@ -28,6 +28,14 @@ _APOSTROPHES = str.maketrans(
 _NON_WORD = re.compile(r"[^\w]+")
 
 PREFIX = {EntityKind.PLACE: "p", EntityKind.ITEM: "i", EntityKind.FACTION: "f"}
+# an id written into a name (TASK-043.2): '[p22]', '(p22)'; a bare 'p22' only where it is a known id
+_BRACKETED_ID = re.compile(r"\s*[\[(]\s*([pif]\d+)\s*[\])]", re.IGNORECASE)
+_BARE_ID = re.compile(r"(?<![\w-])([pif]\d+)(?![\w-])", re.IGNORECASE)
+# a place string (TASK-043.1): what it names comes before a dash, a colon or a semicolon, how the place looks after
+# it ('The parlour at Larkmoor House — tall rain-lashed windows, …'); what it names may be several places, each in
+# the next ('Docking ring, Airlock C, the Orison'; 'The parlour at Larkmoor House')
+_DESCRIPTION = re.compile(r"\s+[-\N{EN DASH}\N{EM DASH}]\s+|\s*[\N{EM DASH};:]\s*")
+_PLACE_PARTS = re.compile(r"\s*,\s*|\s+(?:at|in|on|aboard|inside|of)\s+", re.IGNORECASE)
 # the places the planner is shown with their ids (TASK-035.6): the scene's, those named this turn, the most recent
 LISTED_PLACES = 12
 
@@ -103,11 +111,11 @@ def add(
     source: EntitySource = EntitySource.PLAY,
     eid: str = "",
 ) -> Entity:
-    """A new entity of ``kind`` (``eid``: its id, else a new one)."""
+    """A new entity of ``kind`` (``eid``: its id, else a new one). Its name is stored without ids (TASK-043.2)."""
     e = Entity(
         id=eid or next_id(game, kind),
         kind=kind,
-        name=" ".join(name.split()),
+        name=clean_name(game, name) or " ".join(name.split()),
         description=description.strip(),
         source=source,
         first_turn=game.turn,
@@ -126,14 +134,120 @@ def register(
     source: EntitySource = EntitySource.PLAY,
 ) -> str | None:
     """The id of what ``name`` names: a known entity of ``kind`` (``find``), else a new provisional one. None for
-    an empty name."""
+    an empty name.
+
+    TASK-043: an id written into the name is not part of it (a planner echoing a label: 'Docking ring [p22], at
+    Airlock C'): a name that is only an id, or that matches nothing and holds one known id of ``kind``, is that
+    entity. A place string that names a known place by its parts (``match_place``) is that place: the string is
+    registered and merged into it at once, so it is kept as the place's alias and the ids after it are numbered as
+    before (a recorded game replays onto the same ids)."""
     if not (name or "").strip():
         return None
-    eid = find(game, kind, name)
+    clean, ids = strip_ids(game, name)
+    held = [i for i in ids if (e := get(game, i)) is not None and e.kind == kind]
+    eid = find(game, kind, clean) if clean else None
+    if eid is None and len(held) == 1:
+        eid = held[0]
+    if eid is None and not clean:
+        return None
+    if eid is None and kind == EntityKind.PLACE and (target := match_place(game, clean)):
+        merge(
+            game,
+            add(game, kind, clean, description=description, source=source).id,
+            target,
+            keep_older=True,
+        )
+        eid = target
     if eid is None:
-        return add(game, kind, name, description=description, source=source).id
+        return add(game, kind, clean, description=description, source=source).id
     touch(game, eid)
     return eid
+
+
+def strip_ids(game: GameState, text: str) -> tuple[str, list[str]]:
+    """``text`` without the ids written into it ('[p22]', '(p22)', a bare known 'p22'), and those ids, lowercase."""
+    found: list[str] = []
+
+    def take(m: re.Match[str]) -> str:
+        found.append(m[1].lower())
+        return ""
+
+    def take_known(m: re.Match[str]) -> str:
+        if get(game, m[1]) is None:
+            return m[0]
+        found.append(m[1].lower())
+        return ""
+
+    out = _BARE_ID.sub(take_known, _BRACKETED_ID.sub(take, text or ""))
+    out = re.sub(r"\s+([,;.:])", r"\1", " ".join(out.split()))
+    out = re.sub(r"([,;:])(?:\s*[,;:])+", r"\1", out)
+    return out.strip(" ,;:"), found
+
+
+def clean_name(game: GameState, text: str) -> str:
+    """A name as stored: without ids (TASK-043.2), its spaces normalised."""
+    return strip_ids(game, text)[0]
+
+
+def _ancestors(game: GameState, eid: str) -> set[str]:
+    out: set[str] = set()
+    e = get(game, eid)
+    while e is not None and e.parent_id and e.parent_id not in out:
+        out.add(e.parent_id)
+        e = get(game, e.parent_id)
+    return out
+
+
+def _named_places(game: GameState, text: str, exclude: str = "") -> list[str] | None:
+    """The places ``text``'s parts name, in order ('The parlour at Larkmoor House': the parlour, Larkmoor House);
+    None unless every part names one."""
+    parts = [p for p in _PLACE_PARTS.split(text) if p.strip()]
+    ids = [find(game, EntityKind.PLACE, p) for p in parts]
+    ids = [None if i == exclude else i for i in ids]
+    if len(parts) < 2 or any(i is None for i in ids):  # noqa: PLR2004 - a whole string is ``find``'s
+        return None
+    return list(dict.fromkeys(i for i in ids if i))
+
+
+def match_place(game: GameState, text: str, *, exclude: str = "") -> str | None:
+    """TASK-043.1: the known place a place string names when no place has it as its name, else None. A string that
+    names places part by part is the one the others contain ('Docking ring, Airlock C, the Orison' is Airlock C, on
+    the docking ring of the Orison). At turn 0 (the card's own opening and backstory) a place part of no other, named
+    first, is that place, and it is then part of the next ('The parlour, Larkmoor House': the parlour, in Larkmoor
+    House); three parts or more need the chain. How it looks after a dash is left out, but only when the place it names has no parts: 'Orison — Deck 2,
+    mess deck' names a place inside the Orison, never the Orison. Nothing looser: a duplicate is better than a wrong
+    merge (TASK-035). ``exclude``: a place that is not to be found (the one the string was registered as)."""
+    head, *tail = _DESCRIPTION.split((text or "").strip(), maxsplit=1)
+    if not head.strip():
+        return None
+    found = find(game, EntityKind.PLACE, head) if tail else None
+    found = None if found == exclude else found
+    ids = [found] if found else _named_places(game, head, exclude)
+    if not ids:
+        return None
+    pick, inside = None, ""
+    for d in ids:
+        if all(o in _ancestors(game, d) for o in ids if o != d):
+            pick = d
+            break
+    if pick is None and game.turn == 0 and len(ids) == 2:  # noqa: PLR2004 - 'the parlour, Larkmoor House'
+        # Two parts only: with three or more and no chain yet (the layout gives the parents after the card's places
+        # are seeded), the first part is not known to be the place ('Docking ring, Airlock C, the Orison' is Airlock
+        # C); settle_opening matches the string again once the layout has run.
+        first = get(game, ids[0])
+        if first is not None and not first.parent_id and ids[0] not in _ancestors(game, ids[1]):
+            pick, inside = first.id, ids[1]
+    if pick is None:
+        return None
+    if tail and any(
+        p.parent_id == pick and p.id != exclude for p in of_kind(game, EntityKind.PLACE)
+    ):
+        return None
+    if inside and (e := get(game, pick)) is not None:
+        e.parent_id = (
+            inside  # the card's own words put it there; a later string must then name it so
+        )
+    return pick
 
 
 def touch(game: GameState, eid: str) -> None:
@@ -177,15 +291,19 @@ def place_of(game: GameState, location: str) -> str:
     return register(game, EntityKind.PLACE, location) or ""
 
 
-def merge(game: GameState, newer: str, older: str) -> str:
+def merge(game: GameState, newer: str, older: str, *, keep_older: bool = False) -> str:
     """Merge the entity ``newer`` into ``older`` (the same kind; the older keeps its id, the newer's names become its
     aliases, and every reference to the newer is moved to it). Returns the change note, or '' if the merge is not
     allowed: unknown ids, different kinds, or two items the player carries at once. A merge is
-    state, so undo and a fork take it back with the snapshot."""
+    state, so undo and a fork take it back with the snapshot. ``keep_older``: ``older`` is kept as given, whichever
+    was registered first (the card's place, kept over the opening's string registered before it)."""
     a, b = get(game, newer), get(game, older)
     if a is None or b is None or a.id == b.id or a.kind != b.kind:
         return ""
-    if (a.first_turn, game.entities.index(a)) < (b.first_turn, game.entities.index(b)):
+    if not keep_older and (a.first_turn, game.entities.index(a)) < (
+        b.first_turn,
+        game.entities.index(b),
+    ):
         a, b = b, a  # the older keeps its id, whichever way round the model put them
     if a.kind == EntityKind.ITEM:
         carried = {i.id for i in game.inventory}
@@ -291,6 +409,22 @@ def seed(game: GameState) -> list[str]:
             register(game, EntityKind.PLACE, game.scene.location, source=EntitySource.CARD) or "",
         )
     return notes
+
+
+def settle_opening(game: GameState) -> str:
+    """TASK-043.1: once the card's layout is in the registry (``places.seed_layout``), the opening scene's place is
+    the card's own place when its string names it ('Docking ring, Airlock C, the Orison — outer belt of …' is
+    Airlock C), not a place beside it: the place ``seed`` registered for the string is merged into it. Returns the
+    change note ('' for none)."""
+    here = get(game, game.scene.place_id)
+    if here is None or game.turn:
+        return ""
+    target = match_place(game, here.name, exclude=here.id)
+    if target is None or target == here.id:
+        return ""
+    note = merge(game, here.id, target, keep_older=True)
+    set_place(game, target)
+    return note
 
 
 def ensure_places(game: GameState) -> None:

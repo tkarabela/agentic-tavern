@@ -756,7 +756,7 @@ export interface components {
        * @default
        */
       previous_summary: string;
-      scene: components["schemas"]["SceneSnapshot"];
+      scene: components["schemas"]["ChapterScene"];
       /**
        * Time Skip
        * @description How much time passes before the new chapter (may be 'none')
@@ -1467,6 +1467,56 @@ export interface components {
     /** ChapterRequest */
     ChapterRequest: {
       choice: components["schemas"]["ChapterChoice"];
+    };
+    /**
+     * ChapterScene
+     * @description TASK-043.1: a new chapter's opening scene names its place as ``SceneUpdate`` does: by a listed id when it is
+     *     one, the chapter going on where the last one ended included; a new place by a short name.
+     */
+    ChapterScene: {
+      /**
+       * Active Thread Ids
+       * @description thread ids live in this scene
+       */
+      active_thread_ids: string[];
+      /**
+       * Atmosphere
+       * @default
+       */
+      atmosphere: string;
+      /**
+       * Location
+       * @description The place's short name, a few words that name it and nothing else (for a listed place, its name as listed). Never a description: how it looks goes in atmosphere
+       * @default
+       */
+      location: string;
+      /**
+       * Notable Objects
+       * @description Objects that matter or could matter
+       */
+      notable_objects: string[];
+      /**
+       * Place Id
+       * @description The id of the place the chapter opens in, if PLACES lists it (also when the chapter goes on in the place the last one ended in). Empty only for a place that is not listed
+       * @default
+       */
+      place_id: string;
+      /**
+       * Present Character Ids
+       * @description character ids present at the opening (may include 'player')
+       */
+      present_character_ids: string[];
+      /**
+       * Scene Goal
+       * @description What the opening scene is trying to establish dramatically (not what the player does)
+       * @default
+       */
+      scene_goal: string;
+      /**
+       * Time
+       * @default
+       */
+      time: string;
     };
     /** CharacterRecord */
     CharacterRecord: {

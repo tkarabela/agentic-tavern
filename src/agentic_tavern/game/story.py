@@ -8,6 +8,7 @@ from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, Session
 from agentic_tavern.util import local_time
 
 from . import card_calendar as cal
+from . import entities as E
 from . import gauges as G
 from . import places as PL
 from . import prompts as P
@@ -17,6 +18,7 @@ from .enums import (
     PROSE_KINDS,
     ArcState,
     BeatStatus,
+    EntityKind,
     EntryKind,
     EventSource,
     MilestoneStatus,
@@ -96,6 +98,8 @@ def apply_base(game: GameState, base: SessionState) -> None:
     game.entities, game.entity_merges = [], {}
     seed(game)
     PL.seed_layout(game)  # TASK-037.4
+    # TASK-043.1: the opening's place is the card's own when its string names it
+    E.settle_opening(game)
     G.start(game, base.analysis.gauges if base.analysis else None)  # TASK-036
     game.last_seen = {}
     # TASK-037: the opening scene's objects are the things of its place
@@ -288,7 +292,8 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     game.milestone_status = {m.id: MilestoneStatus.PENDING for m in plan.arc.milestones}
     new_threads = add_threads(game, plan.new_threads, prefix=f"t{game.chapter}")
 
-    scene = plan.scene
+    # the chapter's scene (TASK-043.1: a ChapterScene, with its place_id) as game state
+    scene = SceneSnapshot.model_validate(plan.scene.model_dump())
     scene.present_character_ids = resolve(game, scene.present_character_ids)
     if PLAYER_ID not in scene.present_character_ids:
         scene.present_character_ids.append(PLAYER_ID)
@@ -296,7 +301,10 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     came_from = game.scene.place_id
     game.scene = scene
     opened = cal.open_day(game)  # TASK-034: today, or the next day once today's events are played
-    set_place(game, place_of(game, scene.location))
+    # TASK-043.1: the place by the id the planner gives when it is known (also when the chapter goes on where it is),
+    # else by its location string, as a new place unless it names a known one
+    given = E.find(game, EntityKind.PLACE, scene.place_id) if scene.place_id.strip() else None
+    set_place(game, given or place_of(game, scene.location))
     # TASK-037: a chapter opening in a known place finds what was left there; its own list adds to it
     PL.enter(game, game.scene.place_id, came_from)
     known = PL.arrive(game, game.scene.place_id) >= 0
