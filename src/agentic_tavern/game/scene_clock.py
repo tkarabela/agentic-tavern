@@ -28,13 +28,14 @@ if TYPE_CHECKING:
     from .llm_schemas import Adjudication, PlayerAction, TimeSet
     from .state import GameState
 
-# the minutes of each labelled step (TASK-042.2)
 # an opening that is a count of time since a start ('T+0:22', a mission clock): it counts on with the clock
 _COUNT_UP = re.compile(r"\bT\+(\d{1,3}):(\d{2})\b")
 
+# the minutes of each labelled step (TASK-042.2); minutes is 4: the turns labelled so are 3 minutes by a blind
+# reading, and at 5 a run's clock came out a median 1.56 times the reading, at 4 1.33 (EXP-083)
 STEP_MINUTES = {
     Elapsed.MOMENTS: 1,
-    Elapsed.MINUTES: 5,
+    Elapsed.MINUTES: 4,
     Elapsed.A_WHILE: 20,
     Elapsed.AN_HOUR: 60,
     Elapsed.HOURS: 180,
