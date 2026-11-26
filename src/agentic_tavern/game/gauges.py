@@ -905,12 +905,20 @@ def critic_section(game: GameState) -> str:
     if not found:
         return ""
     lines = [
-        f"- {d.label} {_shown(d, value(game, d.id))}, at its floor: {t.direction}" for d, t in found
+        f"- {d.label} {_shown(d, value(game, d.id))}{_of(d)}, at its floor: {t.direction}"
+        for d, t in found
     ]
     return (
-        "IN FORCE (the engine's gauges, facts of this scene: prose that shows them is not an invented fact; prose that "
-        "denies them or doubts the reading is a contradiction):\n" + "\n".join(lines)
+        "IN FORCE (the engine's gauges, facts of this scene: prose that shows them where the gauge measures is not an "
+        "invented fact; prose that denies them or doubts the reading is a contradiction):\n"
+        + "\n".join(lines)
     )
+
+
+def _of(d: GaugeDef) -> str:
+    """' (what it measures)', so a floor is played where the gauge measures (EXP-087: at T60 The Orison's O₂ reached
+    its floor while the crew sat in their own tug, and the writer emptied the tug's air)."""
+    return f" ({d.measures})" if d.measures else ""
 
 
 def actor_section(game: GameState, cid: str) -> str:
@@ -932,8 +940,8 @@ def writer_note(game: GameState) -> list[str]:
     if active(game) is None:
         return []
     lines = [
-        f"At its floor, a fact of this scene — show what it does to the people here, and never deny it or doubt the "
-        f"reading: {t.direction}"  # TASK-045
+        f"{d.label} at its floor{_of(d)}, a fact of this scene — show what it does to the people here, where the "
+        f"gauge measures, and never deny it or doubt the reading: {t.direction}"  # TASK-045
         if at_floor(d, value(game, d.id))
         else f"In force now — show it in the prose: {t.direction}"
         for d, t in conditions(game)
