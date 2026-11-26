@@ -165,6 +165,53 @@ class AskItem(BaseModel):
     outcome: str = ""
 
 
+class ClockStep(BaseModel):
+    """TASK-042.1: one advance of the scene's clock, by the turn and what caused it."""
+
+    turn: int
+    minutes: int  # what the clock moved by (after the rules held it back)
+    step: str = ""  # as labelled: 'a_while', 'until dawn', 'default (material)', "chapter: 'two days later'"
+    by: str = ""  # 'adjudicator', 'default', 'player' (their wait, rest, sleep or skip), 'chapter', 'start'
+    held: int = (
+        0  # the minutes the rules held back: the night's end without the player's skip, or the cap
+    )
+
+
+class Appointment(BaseModel):
+    """TASK-042.4: a time set in the story (a meeting, the start of an event, a countdown), held on the clock."""
+
+    id: str  # 'a1'
+    what: str
+    at: int  # the clock's minute it is set for (``SceneClock``)
+    set_turn: int = 0
+    done_turn: int = -1  # the turn it was kept, called off or passed (-1: still ahead or running)
+
+
+class SceneClock(BaseModel):
+    """TASK-042: the scene's time as engine state. Its minutes count from midnight of the day the game opened on;
+    the time now is the opening's minute plus every step (``scene_clock.now``), so undo, swipes and forks, which
+    restore the state, cut it at their turn. It never goes back. ``scene.time`` is rendered from it."""
+
+    start: int = 0  # the opening's minute of the day
+    precision: str = (
+        "part"  # time_labels.Precision: how the label gives the time, fixed for the game
+    )
+    style: str = ""  # how a clock time in digits is written ('24', '024', 'p.m.', 'PM')
+    approximate: bool = (
+        False  # the opening named no time: the start is a guess from its part of the day or none
+    )
+    opening: str = (
+        ""  # the opening's label as written (kept while the rendered label would say the same)
+    )
+    weekday: int = -1  # the weekday of the opening day (0 = Monday) when the opening named one
+    era: str = ""  # 'November 1927': kept on every label
+    first_day: int = 0  # TASK-034: the calendar's day the clock's first day is
+    scene_start: int = 0  # the clock's minute when the present scene began
+    steps: list[ClockStep] = []
+    shown: str = ""  # the label last rendered
+    appointments: list[Appointment] = []
+
+
 class PendingRecord(PendingAct):
     """TASK-004: an open act of the player's, kept from the turn it was put (``GameWorld.pending_acts``)."""
 
@@ -322,9 +369,9 @@ class GameWorld(BaseModel):
     milestone_active_since: dict[
         str, int
     ] = {}  # milestone id -> the turn it was last marked active (in view)
-    # --- the clock: since when the scene's time has stood, and the places visited meanwhile ---
-    time_set_turn: int = 0
-    time_places: list[str] = []  # place ids (TASK-035; before, location strings)
+    # --- TASK-042: the scene's clock (``scene_clock``), from which ``scene.time`` is rendered; None only in a save
+    # from before it, until it is read (``scene_clock.ensure``) ---
+    clock: SceneClock | None = None
     # --- TASK-022: what each NPC has asked for, and what came of it (``stages.asks``), shown to its actor and the
     # director so a settled point is not put again ---
     asks: dict[

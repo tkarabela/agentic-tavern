@@ -16,7 +16,7 @@ from . import card_calendar as cal
 from . import entities as E
 from . import gauges as G
 from . import places as PL
-from .clock import NEXT_DAY, WEEKDAY, day_part
+from . import scene_clock as SC
 from .enums import (
     OPEN_MILESTONES,
     STORY_KINDS,
@@ -30,7 +30,7 @@ from .enums import (
     PendingKind,
 )
 from .ids import cast, is_adhoc, resolve, resolve_one
-from .prompts import characters, clock_due, name_of
+from .prompts import characters, name_of
 from .prose_checks import MIN_NAME_PART, names_player
 from .world import (
     DONE_MILESTONES,
@@ -536,11 +536,10 @@ def adjudication_problems(
                 )
     problems += unknown_id_problems(game, res)
     problems += place_problems(game, res)
-    problems += _clock_problems(game, res, action)
+    problems += SC.problems(game, res, action)  # TASK-042: the clock
     problems += _player_act_problems(game, res, action)
     problems += _belongings_problems(game, res, action)
     # TASK-034: the card's calendar (none of these apply to a card without one)
-    problems += cal.time_problems(game, res.scene_update.time, action)
     problems += cal.update_problems(game, res.milestone_updates)
     problems += cal.played_problems(game, res.calendar_played)
     problems += G.change_problems(
@@ -549,37 +548,6 @@ def adjudication_problems(
     return (
         problems  # lines for an actor who made no proposal: ``fix_silent_lines``, without a retry
     )
-
-
-def _clock_problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
-    """The time of day moves on: when this turn's beat skips time (only ever the player's choice), when the player
-    waits it out, and once the time has stood ``CLOCK_TURNS`` turns or ``CLOCK_PLACES`` places (live games of
-    0.4.x-phase0-final-run.md: the clock note alone left "Monday night, later" standing for 25 turns across 9
-    places, and a milestone "a day has turned" out of reach)."""
-    now = game.scene.time
-    new = res.scene_update.time.strip()
-    if not now:
-        return []
-    waits = action is not None and _skip_is_players(game, action)
-    if new and new != now:
-        return _leave_problems(now, new) if player_moves_on(action) and not waits else []
-    beat = game.current_beat
-    # a beat that skips time on a leave moves the player, not the clock (the same report, Leo g31c t13: a cab ride
-    # home became "Tuesday morning, as you wake")
-    if (beat is not None and beat.skips_time and game.beat_turn == game.turn and waits) or (
-        action is not None and action.lets_time_pass
-    ):
-        why = "time passes in this beat"
-    elif clock_due(game):
-        why = f"the time has been '{now}' for {game.turn - game.time_set_turn} turns (THE CLOCK)"
-    else:
-        return []
-    return [
-        (
-            f"scene_update.time is unchanged, but {why}: give the time it is now (later than '{now}'), as the "
-            "player's own doings have taken it"
-        )
-    ]
 
 
 # --- TASK-004: the player's acts are the player's ---
@@ -792,25 +760,6 @@ def fix_belongings(game: GameState, res: Adjudication, action: PlayerAction | No
         return []
     res.scene_update.player_loses = [r for r in res.scene_update.player_loses if r not in kept]
     return [f"kept carried: {', '.join(kept)} (the player did not part with it)"]
-
-
-def _leave_problems(now: str, new: str) -> list[str]:
-    """The player left, but did not choose to wait or ask to skip ahead: the way there takes some time, not a night
-    (0.4.x-phase0-final-run.md, Leo g31c t13: a cab ride home became "Tuesday morning, as you wake")."""
-    day_now, day_new = WEEKDAY.search(now), WEEKDAY.search(new)
-    other_day = bool(NEXT_DAY.search(new) and not NEXT_DAY.search(now)) or bool(
-        day_now and day_new and day_now[1].lower() != day_new[1].lower()
-    )
-    part_now, part_new = day_part(now), day_part(new)
-    if not other_day and not (part_now and part_new and part_now != part_new):
-        return []
-    return [
-        (
-            f"scene_update.time moves from '{now}' to '{new}', but the player only left: they did not choose to "
-            "wait, rest or sleep, or ask to skip ahead. The way takes some time, not a change of day or of the part "
-            f"of the day: give a time still '{part_now or now}', or leave it unchanged"
-        )
-    ]
 
 
 def fix_silent_lines(

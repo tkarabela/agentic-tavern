@@ -24,6 +24,7 @@ from .enums import (
     AskStatus,
     BeatKind,
     BeatStatus,
+    Elapsed,
     Feasibility,
     FinaleAnswer,
     FinaleMove,
@@ -383,8 +384,22 @@ class SceneUpdate(BaseModel):
         "how it looks now goes in atmosphere",
         "",
     )
-    time: str = _f("new time, only if it changed meaningfully")
-    atmosphere: str = _f("new atmosphere, only if it changed")
+    elapsed: Elapsed = _f(
+        "How much in-world time this beat takes, from what is played in it (the engine keeps the clock and the "
+        "time shown): moments = a few lines, a look; minutes = a short exchange, a small task; a_while = a long "
+        "talk, a search, a meal, a walk across town (about twenty minutes); an_hour; hours = only when the player "
+        "waits, rests, sleeps or skips ahead, or makes a long journey; until = the player waits, rests or sleeps "
+        "until a time (give it in until)",
+        Elapsed.MOMENTS,
+    )
+    until: str = _f(
+        "Only with elapsed until: the time the player waits for, as said in the story ('dawn', 'the next "
+        "morning', '6 p.m.', 'when the bell rings at nine'); else empty",
+        "",
+    )
+    atmosphere: str = _f(
+        "new atmosphere (the weather, the light, the mood of the place), only if it changed; never the time"
+    )
     add_present_ids: list[str] = []
     remove_present_ids: list[str] = []
     objects: list[str] = _f(
@@ -412,6 +427,18 @@ class SceneUpdate(BaseModel):
     player_loses: list[str] = _f(
         "Ids of carried items (e.g. 'i2') the player no longer carries (gave away, dropped, used up)",
         [],
+    )
+
+
+class TimeSet(BaseModel):
+    """TASK-042.4: a time set in the story, held on the engine's clock (``state.Appointment``)."""
+
+    what: str = _f(
+        "What is set for then, a few words ('Claire lands', 'the fan-sign begins', 'the air runs out')"
+    )
+    at: str = _f(
+        "When, exactly as the story sets it: a time ('6:20 a.m. Friday', 'two o'clock', 'dawn') or a time from "
+        "now ('in twenty minutes', 'nine minutes left')"
     )
 
 
@@ -513,6 +540,14 @@ class Adjudication(BaseModel):
         "Rarely: a place or thing given its own id earlier that is really one listed under another id (the same room "
         "under another name). The newer id is merged into the older. Never for two things that are only alike",
         [],
+    )
+    times_set: list[TimeSet] = _f(
+        "Times this beat sets, or the story so far set, that TIMES SET does not list yet: a meeting, an arrival, "
+        "the start of an event, a deadline, a countdown. Empty if none",
+        [],
+    )
+    times_done: list[str] = _f(
+        "Ids of TIMES SET entries ('a1') that this beat keeps, calls off or ends. Empty if none", []
     )
     thread_updates: list[ThreadUpdate] = []
     milestone_updates: list[MilestoneUpdate] = []

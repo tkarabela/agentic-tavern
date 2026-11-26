@@ -2,7 +2,6 @@
 line, no empty chapter plans, the player's time and exits, the clock, the next chapter from the last one's end, and
 the smaller checks (silent NPCs' words in the events, triggers in scene objects, milestone marks, examples)."""
 
-from agentic_tavern.game import entities as E
 from agentic_tavern.game import planner_checks as PC
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import prose_checks as C
@@ -21,8 +20,6 @@ from agentic_tavern.game.llm_schemas import (
     PlayerAction,
     SceneUpdate,
 )
-from agentic_tavern.game.migrations import upgrade_game
-from agentic_tavern.game.stages import commit
 from agentic_tavern.game.transcript import add
 from agentic_tavern.llm.client import _lookup, json_schema
 from agentic_tavern.models import CardAnalysis, DirectorArc, Ending, Milestone
@@ -152,67 +149,6 @@ def test_a_milestone_the_director_marks_reached_cites_its_turn(game):
     assert any("marks m1 reached" in p for p in PC.director_problems(game, cited, 0, action))
 
 
-# --- 4. the clock ---------------------------------------------------------------------------------------------------
-
-
-def test_the_clock_counts_turns_and_places_under_one_time(game):
-    game.scene.time = "Late night"
-    assert P.clock_note(game) == ""
-    game.turn = 3
-    for where in ("Alley", "Clinic"):
-        commit.commit(game, {}, Adjudication(scene_update=SceneUpdate(location=where)))
-    assert [E.name(game, p) for p in game.time_places] == ["Bar", "Alley", "Clinic"]
-    note = P.clock_note(game)
-    assert "'Late night' for 3 turns, across 3 places" in note and "scene_update.time" in note
-    commit.commit(game, {}, Adjudication(scene_update=SceneUpdate(time="Dawn")))
-    assert (game.time_set_turn, game.time_places, P.clock_note(game)) == (
-        3,
-        [game.scene.place_id],
-        "",
-    )
-
-
-def test_the_adjudicator_moves_the_clock_when_it_is_due(game):
-    game.scene.time = "Monday night"
-    stay = PlayerAction(summary="Kael asks about the debt")
-    same = Adjudication(scene_update=SceneUpdate(time="Monday night"))
-    clock = "scene_update.time is unchanged"
-    assert not any(clock in p for p in PC.adjudication_problems(game, {}, same, stay))
-    waits = PlayerAction(summary="Kael waits for dawn", lets_time_pass=True)
-    assert any(clock in p for p in PC.adjudication_problems(game, {}, same, waits))
-    game.current_beat, game.beat_turn = BeatCandidate(description="x", skips_time=True), game.turn
-    skip = PlayerAction(summary="x", ooc_note="skip to morning", ooc_request="skip_time")
-    assert any(clock in p for p in PC.adjudication_problems(game, {}, same, skip))
-    leaves = PlayerAction(summary="Kael takes a cab home", leaves_scene=True)
-    assert not any(clock in p for p in PC.adjudication_problems(game, {}, same, leaves))  # (a)
-    game.current_beat = None
-    game.turn = P.CLOCK_TURNS  # the time has stood this many turns, but in one scene: (b)
-    assert not any("THE CLOCK" in p for p in PC.adjudication_problems(game, {}, same, stay))
-    game.scene_start_turn = 2  # a new scene under the same time
-    assert any("THE CLOCK" in p for p in PC.adjudication_problems(game, {}, same, stay))
-    later = Adjudication(scene_update=SceneUpdate(time="Near midnight"))
-    assert not any(clock in p for p in PC.adjudication_problems(game, {}, later, stay))
-
-
-def test_an_older_save_gets_its_clock_from_the_commits(game):
-    data = game.model_dump(mode="json") | {"version": "0.4.1"}  # before the clock
-    del data["time_set_turn"], data["time_places"]
-    data["transcript"] = [
-        {
-            "kind": "step",
-            "turn": 2,
-            "step": {"name": "commit", "data": {"scene": ["location → Alley", "time → Dusk"]}},
-        },
-        {
-            "kind": "step",
-            "turn": 4,
-            "step": {"name": "commit", "data": {"scene": ["location → Clinic"]}},
-        },
-    ]
-    upgrade_game(data)
-    assert (data["time_set_turn"], data["time_places"]) == (2, ["Alley", "Clinic"])
-
-
 # --- 5. the next chapter starts from the last one's end -------------------------------------------------------------
 
 
@@ -292,40 +228,6 @@ def test_voice_slips_in_a_first_person_past_tense_story():
 
 
 # --- the retest's follow-ups (a)-(e) (0.4.x-phase0-final-run.md, "Proposed next") -----------------------------------
-
-
-def test_a_leave_moves_the_time_but_not_the_day_or_its_part(game):  # (a)
-    game.scene.time = "Monday night, later"
-    cab = PlayerAction(summary="Evelyn takes a cab home", leaves_scene=True)
-
-    def flagged(new: str, action: PlayerAction = cab) -> bool:
-        res = Adjudication(scene_update=SceneUpdate(time=new))
-        return any(
-            "the player only left" in p for p in PC.adjudication_problems(game, {}, res, action)
-        )
-
-    assert flagged("Tuesday morning, as you wake")  # Leo g31c t13
-    assert flagged("The next morning")
-    assert not flagged("Monday night, near midnight")
-    assert not flagged(
-        "Tuesday morning", PlayerAction(summary="x", leaves_scene=True, lets_time_pass=True)
-    )
-    game.scene.time = "9:40 p.m."
-    assert not flagged("10:15 p.m.") and flagged("8:00 a.m.")
-    stay = PlayerAction(summary="Evelyn talks")
-    assert not flagged("Tuesday morning", stay)  # the clock's own business, not a leave
-
-
-def test_the_clock_waits_in_the_finale_climax(game):  # (b)
-    game.scene.time = "Dawn"
-    game.turn, game.scene_start_turn = P.CLOCK_TURNS + 2, 2
-    assert P.clock_due(game)
-    game.arc.milestones = [
-        Milestone(id="m1", title="The debt"),
-        Milestone(id="m2", title="The judgment"),
-    ]
-    game.arc_state = "finale"
-    assert not P.clock_due(game)
 
 
 def test_the_editor_and_writer_tell_a_scene_without_the_narrator_in_the_third_person(game):  # (d)

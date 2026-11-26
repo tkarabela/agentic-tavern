@@ -143,6 +143,18 @@ class Materiality(StrEnum):
     SCENE_CHANGE = "scene_change"
 
 
+class Elapsed(StrEnum):
+    """TASK-042.2: how much in-world time a beat takes, as the adjudicator labels it; the code gives the minutes
+    (``scene_clock.STEP_MINUTES``)."""
+
+    MOMENTS = "moments"
+    MINUTES = "minutes"
+    A_WHILE = "a_while"
+    AN_HOUR = "an_hour"
+    HOURS = "hours"
+    UNTIL = "until"
+
+
 class OOCRequest(StrEnum):
     """What a player's out-of-character remark asks for."""
 

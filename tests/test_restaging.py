@@ -54,7 +54,7 @@ def test_each_kind_of_progress_moves_the_idle_clock(game):
             },
             Adjudication(),
         ),
-        "a new time": ({}, Adjudication(scene_update=SceneUpdate(time="dawn"))),
+        "a new time": ({}, Adjudication(scene_update=SceneUpdate(elapsed="a_while"))),
         "someone leaves": (
             {},
             Adjudication(scene_update=SceneUpdate(remove_present_ids=["maine"])),

@@ -35,7 +35,9 @@ export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string
     su.place_id && `place → ${su.place_id}`,
     su.location && `location → ${su.location}`,
     su.inside && `inside → ${su.inside}`,
-    su.time && `time → ${su.time}`,
+    `elapsed → ${su.elapsed}${su.until ? ` (until ${su.until})` : ""}`,
+    // a record from before TASK-042 holds the adjudicator's own time
+    "time" in su && typeof su.time === "string" && su.time ? `time → ${su.time}` : "",
     su.atmosphere && `atmosphere → ${su.atmosphere}`,
     ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`),
     ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`),

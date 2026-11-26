@@ -313,6 +313,22 @@
             "title": "Thread Updates",
             "type": "array"
           },
+          "times_done": {
+            "description": "Ids of TIMES SET entries ('a1') that this beat keeps, calls off or ends. Empty if none",
+            "items": {
+              "type": "string"
+            },
+            "title": "Times Done",
+            "type": "array"
+          },
+          "times_set": {
+            "description": "Times this beat sets, or the story so far set, that TIMES SET does not list yet: a meeting, an arrival, the start of an event, a deadline, a countdown. Empty if none",
+            "items": {
+              "$ref": "#/components/schemas/TimeSet"
+            },
+            "title": "Times Set",
+            "type": "array"
+          },
           "turn_summary": {
             "default": "",
             "description": "1-2 factual sentences: what happened this turn (for the story log)",
@@ -327,6 +343,8 @@
           "rejected_reveals",
           "scene_update",
           "same_as",
+          "times_set",
+          "times_done",
           "thread_updates",
           "milestone_updates",
           "npc_updates",
@@ -343,6 +361,42 @@
           "objects_removed"
         ],
         "title": "AdjudicatorStep",
+        "type": "object"
+      },
+      "Appointment": {
+        "description": "TASK-042.4: a time set in the story (a meeting, the start of an event, a countdown), held on the clock.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "done_turn": {
+            "default": -1,
+            "title": "Done Turn",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "set_turn": {
+            "default": 0,
+            "title": "Set Turn",
+            "type": "integer"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "what",
+          "at",
+          "set_turn",
+          "done_turn"
+        ],
+        "title": "Appointment",
         "type": "object"
       },
       "ArcPlannerStep": {
@@ -1705,6 +1759,43 @@
         "title": "CharacterRecord",
         "type": "object"
       },
+      "ClockStep": {
+        "description": "TASK-042.1: one advance of the scene's clock, by the turn and what caused it.",
+        "properties": {
+          "by": {
+            "default": "",
+            "title": "By",
+            "type": "string"
+          },
+          "held": {
+            "default": 0,
+            "title": "Held",
+            "type": "integer"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "step": {
+            "default": "",
+            "title": "Step",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "minutes",
+          "step",
+          "by",
+          "held"
+        ],
+        "title": "ClockStep",
+        "type": "object"
+      },
       "CommitStep": {
         "description": "What a turn changed, as readable lines.",
         "properties": {
@@ -1724,6 +1815,14 @@
               "type": "string"
             },
             "title": "Calendar",
+            "type": "array"
+          },
+          "clock": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Clock",
             "type": "array"
           },
           "events": {
@@ -1840,6 +1939,7 @@
           "calendar",
           "places",
           "gauges",
+          "clock",
           "nlp_names"
         ],
         "title": "CommitStep",
@@ -2196,6 +2296,19 @@
         ],
         "title": "DirectorStep",
         "type": "object"
+      },
+      "Elapsed": {
+        "description": "TASK-042.2: how much in-world time a beat takes, as the adjudicator labels it; the code gives the minutes\n(``scene_clock.STEP_MINUTES``).",
+        "enum": [
+          "moments",
+          "minutes",
+          "a_while",
+          "an_hour",
+          "hours",
+          "until"
+        ],
+        "title": "Elapsed",
+        "type": "string"
       },
       "EmptyStep": {
         "description": "A step that recorded nothing (yet): still running, failed, or one with nothing to show.",
@@ -2954,6 +3067,16 @@
             "title": "Climax Restaged Turn",
             "type": "integer"
           },
+          "clock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneClock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "default": "",
             "title": "Created At",
@@ -3261,19 +3384,6 @@
             "title": "Threads",
             "type": "array"
           },
-          "time_places": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Time Places",
-            "type": "array"
-          },
-          "time_set_turn": {
-            "default": 0,
-            "title": "Time Set Turn",
-            "type": "integer"
-          },
           "title": {
             "default": "",
             "title": "Title",
@@ -3374,8 +3484,7 @@
           "extras",
           "chapter_start_turn",
           "milestone_active_since",
-          "time_set_turn",
-          "time_places",
+          "clock",
           "asks",
           "asks_turn",
           "asks_failed_turn",
@@ -5759,6 +5868,93 @@
         "title": "SameAs",
         "type": "object"
       },
+      "SceneClock": {
+        "description": "TASK-042: the scene's time as engine state. Its minutes count from midnight of the day the game opened on;\nthe time now is the opening's minute plus every step (``scene_clock.now``), so undo, swipes and forks, which\nrestore the state, cut it at their turn. It never goes back. ``scene.time`` is rendered from it.",
+        "properties": {
+          "appointments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Appointment"
+            },
+            "title": "Appointments",
+            "type": "array"
+          },
+          "approximate": {
+            "default": false,
+            "title": "Approximate",
+            "type": "boolean"
+          },
+          "era": {
+            "default": "",
+            "title": "Era",
+            "type": "string"
+          },
+          "first_day": {
+            "default": 0,
+            "title": "First Day",
+            "type": "integer"
+          },
+          "opening": {
+            "default": "",
+            "title": "Opening",
+            "type": "string"
+          },
+          "precision": {
+            "default": "part",
+            "title": "Precision",
+            "type": "string"
+          },
+          "scene_start": {
+            "default": 0,
+            "title": "Scene Start",
+            "type": "integer"
+          },
+          "shown": {
+            "default": "",
+            "title": "Shown",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ClockStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "style": {
+            "default": "",
+            "title": "Style",
+            "type": "string"
+          },
+          "weekday": {
+            "default": -1,
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "precision",
+          "style",
+          "approximate",
+          "opening",
+          "weekday",
+          "era",
+          "first_day",
+          "scene_start",
+          "steps",
+          "shown",
+          "appointments"
+        ],
+        "title": "SceneClock",
+        "type": "object"
+      },
       "SceneSnapshot": {
         "properties": {
           "active_thread_ids": {
@@ -5837,9 +6033,14 @@
           },
           "atmosphere": {
             "default": "",
-            "description": "new atmosphere, only if it changed",
+            "description": "new atmosphere (the weather, the light, the mood of the place), only if it changed; never the time",
             "title": "Atmosphere",
             "type": "string"
+          },
+          "elapsed": {
+            "$ref": "#/components/schemas/Elapsed",
+            "default": "moments",
+            "description": "How much in-world time this beat takes, from what is played in it (the engine keeps the clock and the time shown): moments = a few lines, a look; minutes = a short exchange, a small task; a_while = a long talk, a search, a meal, a walk across town (about twenty minutes); an_hour; hours = only when the player waits, rests, sleeps or skips ahead, or makes a long journey; until = the player waits, rests or sleeps until a time (give it in until)"
           },
           "inside": {
             "default": "",
@@ -5891,10 +6092,10 @@
             "title": "Remove Present Ids",
             "type": "array"
           },
-          "time": {
+          "until": {
             "default": "",
-            "description": "new time, only if it changed meaningfully",
-            "title": "Time",
+            "description": "Only with elapsed until: the time the player waits for, as said in the story ('dawn', 'the next morning', '6 p.m.', 'when the bell rings at nine'); else empty",
+            "title": "Until",
             "type": "string"
           },
           "ways": {
@@ -5909,7 +6110,8 @@
         "required": [
           "place_id",
           "location",
-          "time",
+          "elapsed",
+          "until",
           "atmosphere",
           "add_present_ids",
           "remove_present_ids",
@@ -6660,6 +6862,29 @@
           "note"
         ],
         "title": "ThreadUpdate",
+        "type": "object"
+      },
+      "TimeSet": {
+        "description": "TASK-042.4: a time set in the story, held on the engine's clock (``state.Appointment``).",
+        "properties": {
+          "at": {
+            "default": "",
+            "description": "When, exactly as the story sets it: a time ('6:20 a.m. Friday', 'two o'clock', 'dawn') or a time from now ('in twenty minutes', 'nine minutes left')",
+            "title": "At",
+            "type": "string"
+          },
+          "what": {
+            "default": "",
+            "description": "What is set for then, a few words ('Claire lands', 'the fan-sign begins', 'the air runs out')",
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "at"
+        ],
+        "title": "TimeSet",
         "type": "object"
       },
       "TurnAccepted": {

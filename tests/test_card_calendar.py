@@ -8,6 +8,7 @@ import pytest
 
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game import story
 from agentic_tavern.game import writer as W
 from agentic_tavern.game.enums import ArcState, MilestoneStatus, OOCRequest
@@ -172,38 +173,59 @@ def test_the_day_a_time_names(dated):
     assert cal.day_of(dated, "Sunday evening", now) == -1  # not a day of this calendar
 
 
+def at(game, time: str) -> None:
+    """Set the scene's time and the clock from it (TASK-042: the clock is the engine's)."""
+    game.scene.time = time
+    SC.start(game)
+
+
+def until(when: str) -> Adjudication:
+    return Adjudication(scene_update=SceneUpdate(elapsed="until", until=when))
+
+
 def test_only_the_player_turns_the_day(dated):
-    dated.scene.time = "Monday night"
-    res = Adjudication(scene_update=SceneUpdate(time="Tuesday morning"))
+    at(dated, "Monday night")
+    hours = Adjudication(scene_update=SceneUpdate(elapsed="hours"))
     assert any(
-        "only they turn the day" in p for p in adjudication_problems(dated, {}, res, talks())
+        "hours pass only by their choice" in p
+        for p in adjudication_problems(dated, {}, hours, talks())
     )
-    assert not cal.time_problems(dated, "Tuesday morning", sleeps())
+    assert not any(
+        "elapsed" in p for p in adjudication_problems(dated, {}, until("Tuesday morning"), sleeps())
+    )
+    # without the player's skip the clock holds at the end of the night, however long the talk
+    for _ in range(12):
+        commit(dated, {}, Adjudication(scene_update=SceneUpdate(elapsed="an_hour")), talks())
+    assert dated.calendar_day == 0 and dated.scene.time == "Monday, the small hours, before dawn"
+    assert "the day turns only when the player sleeps" in P.public_scene(dated)
 
 
 def test_the_day_turns_by_one_at_most(dated):
-    dated.scene.time = "Monday night"
-    problems = cal.time_problems(dated, "Wednesday morning", sleeps())
+    at(dated, "Monday night")
+    problems = SC.problems(dated, until("Wednesday morning"), sleeps())
     assert problems and "by one" in problems[0] and "Tuesday" in problems[0]
-    assert cal.time_problems(dated, "Sunday evening", sleeps())  # a day the calendar does not have
+    commit(
+        dated, {}, until("Wednesday morning"), sleeps()
+    )  # past the retries: held to the next day
+    assert dated.calendar_day == 1
 
 
 def test_the_calendar_does_not_run_past_its_last_day(dated):
-    dated.calendar_day, dated.scene.time = 2, "Wednesday night"
-    assert "last day" in cal.time_problems(dated, "the next morning", sleeps())[0]
+    dated.calendar_day = 2
+    at(dated, "Wednesday night")
+    assert "last day" in SC.problems(dated, until("the next morning"), sleeps())[0]
+    commit(dated, {}, until("the next morning"), sleeps())
+    assert dated.calendar_day == 2
 
 
-def test_a_refused_time_stays_as_it_was_and_a_kept_one_names_its_day(dated):
-    dated.scene.time = "Monday afternoon"
-    assert cal.fix_time(dated, "Wednesday morning", talks())[0] == ""
-    assert cal.fix_time(dated, "early evening", talks())[0] == "Monday, early evening"
+def test_a_step_on_the_same_day_names_it(dated):
+    commit(dated, {}, Adjudication(scene_update=SceneUpdate(elapsed="an_hour")), talks())
+    assert dated.calendar_day == 0 and dated.scene.time == "Monday, early evening"
 
 
 def test_the_player_sleeping_turns_the_day_by_one(dated):
-    dated.scene.time = "Monday night"
-    changes = commit(
-        dated, {}, Adjudication(scene_update=SceneUpdate(time="Tuesday morning")), sleeps()
-    )
+    at(dated, "Monday night")
+    changes = commit(dated, {}, until("Tuesday morning"), sleeps())
     assert dated.calendar_day == 1 and dated.scene.time == "Tuesday morning"
     assert changes.calendar and "the day turns: Tuesday (day 2 of 3)" in changes.calendar[0]
     # Monday's events were not played: they stay due, and come first
@@ -211,16 +233,11 @@ def test_the_player_sleeping_turns_the_day_by_one(dated):
     assert "STILL DUE FROM AN EARLIER DAY" in cal.turn_section(dated)
 
 
-def test_a_new_time_on_the_same_day_does_not_turn_it(dated):
-    commit(dated, {}, Adjudication(scene_update=SceneUpdate(time="early evening")), talks())
-    assert dated.calendar_day == 0 and dated.scene.time == "Monday, early evening"
-
-
 # --- the events -----------------------------------------------------------------------------------------------------
 
 
 def test_events_played_are_today_s_and_marked_before_the_day_turns(dated):
-    res = Adjudication(calendar_played=["d1e2"], scene_update=SceneUpdate(time="Monday night"))
+    res = Adjudication(calendar_played=["d1e2"])
     commit(dated, {}, res, talks())
     assert dated.calendar_played == {"d1e2": dated.turn}
     assert dated.calendar_day == 0
@@ -229,8 +246,9 @@ def test_events_played_are_today_s_and_marked_before_the_day_turns(dated):
 def test_an_event_the_skip_passes_over_stays_due(dated):
     # EXP-067 Result 9: on the player's skip the adjudicator listed the night's event the beat never staged
     dated.calendar_played = {"d1e1": 1}
-    dated.scene.time = "Monday evening"
-    res = Adjudication(calendar_played=["d1e2"], scene_update=SceneUpdate(time="Tuesday morning"))
+    at(dated, "Monday evening")
+    res = until("Tuesday morning")
+    res.calendar_played = ["d1e2"]
     changes = commit(dated, {}, res, sleeps())
     assert dated.calendar_day == 1 and dated.calendar_played == {"d1e1": 1}
     assert next(eid for eid, _, _ in cal.due(dated)) == "d1e2"
@@ -350,14 +368,14 @@ def test_a_chapter_opens_on_the_next_day_only_when_today_s_events_are_played(dat
     plan = DatedChapterPlan(title="t")
     plan.scene.time = "Tuesday morning"
     story.apply_chapter(dated, plan)
-    assert (
-        dated.calendar_day == 0 and dated.scene.time == "Monday morning"
-    )  # Monday's events still due
+    # Monday's events still due: the chapter stays on Monday, and the clock, which never goes back, takes up where
+    # the last chapter left it (TASK-042)
+    assert dated.calendar_day == 0 and dated.scene.time == "Monday, late afternoon"
     dated.calendar_played = {"d1e1": 1, "d1e2": 2}
     plan = DatedChapterPlan(title="t2")
     plan.scene.time = "morning"
     changes = story.apply_chapter(dated, plan)
-    assert dated.calendar_day == 1 and dated.scene.time == "Tuesday, morning"
+    assert dated.calendar_day == 1 and dated.scene.time == "Tuesday morning"
     assert "the chapter opens on Tuesday (day 2 of 3)" in changes
 
 
@@ -425,13 +443,15 @@ def test_a_card_s_extension_calendar_is_read():
 
 
 def test_ooc_skip_turns_the_day(dated):
-    dated.scene.time = "Monday night"
+    at(dated, "Monday night")
     skip = PlayerAction(summary="skip", ooc_request=OOCRequest.SKIP_TIME)
-    assert not cal.time_problems(dated, "Tuesday morning", skip)
+    assert not SC.problems(dated, until("Tuesday morning"), skip)
+    commit(dated, {}, until("Tuesday morning"), skip)
+    assert dated.calendar_day == 1
 
 
 def test_a_whole_turn_on_a_calendar_card_asks_for_its_fields_and_turns_the_day(dated):
-    dated.scene.time = "Monday night"
+    at(dated, "Monday night")
     planner = FakeLLM(
         {
             "interpreter": [PlayerAction(summary="Kael sleeps", lets_time_pass=True)],
@@ -444,7 +464,7 @@ def test_a_whole_turn_on_a_calendar_card_asks_for_its_fields_and_turns_the_day(d
                     beat_sheet=sheet(),
                     turn_summary="Kael sleeps; Tuesday comes.",
                     calendar_played=["d1e2"],
-                    scene_update=SceneUpdate(time="Tuesday morning"),
+                    scene_update=SceneUpdate(elapsed="until", until="Tuesday morning"),
                 )
             ],
         }

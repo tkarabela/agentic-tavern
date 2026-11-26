@@ -81,7 +81,6 @@ def test_a_re_described_place_is_no_move(game):
     _go(game, atmosphere="Louder now, the band has started")  # how it looks now
     assert game.scene.place_id == "p1"
     assert game.scene.notable_objects == ["a shard"]  # not cleared
-    assert game.time_places == ["p1"]  # no step of the clock's count
 
 
 def test_a_new_place_then_a_return_by_id(game):
@@ -131,7 +130,6 @@ def test_the_newer_place_is_merged_into_the_older_and_a_snapshot_takes_it_back(g
     assert step.scene == ["same: the Bar's back room [p3] is the back room [p2]"]
     assert game.scene.place_id == "p2" and game.entity_merges == {"p3": "p2"}
     assert _get(game, "p3").id == "p2" and "the Bar's back room" in _get(game, "p2").aliases
-    assert game.time_places == ["p1", "p2"]
     assert E.find(game, EntityKind.PLACE, "the bar's back room") == "p2"
     restored = GameState.model_validate(json.loads(before.model_dump_json()))
     assert restored.entity_merges == {} and len(E.of_kind(restored, EntityKind.PLACE)) == 1
@@ -233,9 +231,7 @@ def test_the_card_seeds_the_registry(base_state: SessionState):
         ("i1", "the shard", EntitySource.CARD),
         ("f1", "Arasaka", EntitySource.CARD),
     ]
-    assert game.scene.place_id == "p2" and game.time_places == [
-        "p2"
-    ]  # the opening's "Bar" is the card's bar
+    assert game.scene.place_id == "p2"  # the opening's "Bar" is the card's bar
 
 
 def test_an_old_save_gets_a_place_for_each_location_string(game):
@@ -243,7 +239,6 @@ def test_an_old_save_gets_a_place_for_each_location_string(game):
     data.pop("entities")
     data["scene"].pop("place_id")
     data["scene"]["location"] = "The kitchen at Larkmoor House — the range fire banked high"
-    data["time_places"] = ["The hall, Larkmoor House", data["scene"]["location"]]
     data["climax_location"] = "The hall, Larkmoor House"
     data["ledger"][0]["location"] = "The hall, Larkmoor House"
     data["inventory"] = [{"id": "i1", "name": "a lamp"}]
@@ -257,7 +252,7 @@ def test_an_old_save_gets_a_place_for_each_location_string(game):
         ("i1", "a lamp"),
         ("i2", "a shard"),  # the scene's object, a thing of its place (TASK-037)
     ]
-    assert (old.scene.place_id, old.time_places, old.climax_location) == ("p2", ["p1", "p2"], "p1")
+    assert (old.scene.place_id, old.climax_location) == ("p2", "p1")
     assert old.ledger[0].place_id == "p1"
     again = load_game(json.loads(old.model_dump_json()))
     assert again.entities == old.entities  # loading twice changes nothing

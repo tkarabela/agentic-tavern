@@ -1,0 +1,398 @@
+"""TASK-042: the scene's clock as engine state (no LLM): the labels read and rendered, every turn's step, the rules
+(no step back, hours only by the player, the day turned only by the player), undo and forks, the times set, the
+chapter's step and old saves."""
+
+import json
+
+import pytest
+
+from agentic_tavern.game import prompts as P
+from agentic_tavern.game import scene_clock as SC
+from agentic_tavern.game import story
+from agentic_tavern.game import time_labels as T
+from agentic_tavern.game.enums import Materiality
+from agentic_tavern.game.llm_schemas import (
+    Adjudication,
+    ChapterPlan,
+    PlayerAction,
+    SceneUpdate,
+    TimeSet,
+)
+from agentic_tavern.game.migrations import load_game
+from agentic_tavern.game.planner_checks import adjudication_problems
+from agentic_tavern.game.stages.commit import commit
+from agentic_tavern.game.state import GameState
+
+
+def at(game: GameState, time: str) -> None:
+    game.scene.time = time
+    SC.start(game)
+
+
+def step(elapsed: str = "", **kw) -> Adjudication:
+    su = SceneUpdate(elapsed=elapsed, **kw) if elapsed else SceneUpdate(**kw)
+    return Adjudication(scene_update=su)
+
+
+def talks(materiality: Materiality = Materiality.MINOR) -> PlayerAction:
+    return PlayerAction(summary="talks", materiality=materiality)
+
+
+def sleeps() -> PlayerAction:
+    return PlayerAction(summary="sleeps", lets_time_pass=True)
+
+
+def play(game: GameState, res: Adjudication, action: PlayerAction | None = None) -> None:
+    game.turn += 1
+    commit(game, {}, res, action or talks())
+
+
+# --- reading and rendering labels -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("label", "minute", "precision"),
+    [
+        ("9:40 p.m., the bus pulling out", 21 * 60 + 40, "minute"),
+        ("Thursday, 4:41 PM", 16 * 60 + 41, "minute"),
+        ("09:20, the morning after Daegu", 9 * 60 + 20, "minute"),
+        ("roughly 14:26, Magpie standard clock", 14 * 60 + 26, "minute"),
+        ("Tuesday morning, a little past ten", 10 * 60 + 10, "hour"),
+        ("The same evening, four minutes to eleven", 22 * 60 + 56, "hour"),
+        ("A wet autumn night, 1889; late, an hour or so short of midnight", 23 * 60, "hour"),
+        ("Monday night, half-past nine", 21 * 60 + 30, "hour"),
+        ("The small hours deepening, well past two of a wet autumn night", 2 * 60 + 30, "hour"),
+        ("Twenty to six, the light going orange", 17 * 60 + 40, "hour"),
+        ("Late morning, the grey gone to a thin rain", 10 * 60 + 30, "part"),
+        ("Morning; grey light, the day already shortening toward dusk", 9 * 60, "part"),
+        ("First light of the next morning", 5 * 60 + 30, "part"),
+    ],
+)
+def test_a_label_reads_as_its_time_of_day(label, minute, precision):
+    r = T.read_time(label)
+    assert r is not None and (r.minute, r.precision) == (minute, precision)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "T+0:22",
+        "T+0:07 on Abara's ten-minute sweep",
+        "Doors in eighteen minutes",
+        "Abara's survey clock past five minutes, holding",
+        "The first minutes aboard",
+    ],
+)
+def test_a_count_is_no_time_of_day(label):
+    assert T.read_time(label) is None
+
+
+def test_countdowns_and_durations():
+    assert T.countdown("Doors in eighteen minutes") == 18
+    assert T.countdown("The survey clock on Abara's pad shows just under nine minutes left") == 9
+    assert T.countdown("Late morning, roughly thirty-eight minutes before the Daegu fan-sign") == 38
+    assert T.duration("two days later") == 2 * T.DAY and T.duration("half an hour") == 30
+
+
+def test_a_label_renders_at_the_precision_it_was_read_with():
+    assert T.render(21 * 60 + 40, "minute", "p.m.") == "9:40 p.m."
+    assert T.render(16 * 60 + 41, "minute", "PM") == "4:41 PM"
+    assert T.render(9 * 60 + 5, "minute", "024") == "09:05"
+    assert T.render(10 * 60 + 10, "hour") == "a little past ten in the morning"
+    assert T.render(23 * 60 + 56, "hour") == "nearly midnight"
+    assert T.render(10 * 60 + 40, "part") == "late morning"
+
+
+# --- every turn moves the clock ------------------------------------------------------------------------------------
+
+
+def test_every_turn_moves_the_clock_by_its_step_or_the_default(game):
+    at(game, "9:40 p.m.")
+    play(game, step())  # no step given: the default of a minor input
+    assert SC.now(SC.of(game)) == 21 * 60 + 40 + SC.DEFAULT_MINUTES[Materiality.MINOR]
+    play(game, step(), talks(Materiality.SCENE_CHANGE))
+    play(game, step("a_while"))
+    assert game.scene.time == "10:22 p.m."
+    steps = [(s.turn, s.minutes, s.by) for s in SC.of(game).steps]
+    assert steps == [(1, 2, "default"), (2, 20, "default"), (3, 20, "adjudicator")]
+
+
+def test_the_clock_never_stands_and_never_goes_back(game):
+    at(game, "Tuesday morning, a little past ten")
+    times = []
+    for _ in range(10):
+        play(game, step("moments"))
+        times.append(SC.now(SC.of(game)))
+    assert times == sorted(set(times))  # it moved every turn, never back
+    # ten minutes on it is still a little past ten: the opening's words stand
+    assert game.scene.time == "Tuesday morning, a little past ten"
+    play(game, step("a_while"))
+    assert game.scene.time == "Tuesday, a quarter to eleven in the morning"  # 10:40
+
+
+def test_the_label_is_kept_until_the_clock_says_otherwise(game):
+    at(game, "Late evening; the fire banked low")
+    play(game, step("minutes"))
+    assert game.scene.time == "Late evening; the fire banked low"  # still late evening
+    play(game, step("an_hour"))
+    assert game.scene.time == "Night"
+
+
+def test_a_label_without_a_time_is_kept_with_the_time_since(game):
+    at(game, "Doors in eighteen minutes")
+    c = SC.of(game)
+    assert c.precision == "none" and [a.what for a in c.appointments] == [
+        "Doors in eighteen minutes"
+    ]
+    play(game, step("a_while"))
+    assert game.scene.time == "Doors in eighteen minutes — a quarter of an hour on"
+    assert "Doors in eighteen minutes: at 19:18, a few minutes ago" in P.public_scene(game)
+
+
+def test_a_countdown_in_the_label_counts_down(game):
+    at(game, "Doors in eighteen minutes")
+    play(game, step("minutes"))
+    assert game.scene.time == "Doors in fourteen minutes"
+    at(game, "Late morning, roughly thirty-eight minutes before the Daegu fan-sign is due to begin")
+    for _ in range(4):
+        play(game, step("minutes"))
+    assert (
+        game.scene.time
+        == "Late morning, roughly twenty-two minutes before the Daegu fan-sign is due to begin"
+    )
+    for _ in range(6):
+        play(game, step("minutes"))
+    assert (
+        "minutes before" not in game.scene.time
+    )  # the time it counted to has come: the clock's own label
+
+
+def test_a_countdown_is_recounted_in_words():
+    assert T.recount("just under nine minutes left", 1) == "just under one minute left"
+    assert T.recount("Doors in eighteen minutes", 75) == "Doors in about an hour"
+    assert T.recount("Doors in eighteen minutes", 0) is None
+    assert T.number_words(38) == "thirty-eight" and T.number_words(40) == "forty"
+
+
+def test_a_mission_clock_counts_on(game):
+    at(game, "T+0:22 on Abara's ten-minute sweep")
+    play(game, step("a_while"))
+    assert game.scene.time == "T+0:42 on Abara's ten-minute sweep"
+    for _ in range(3):
+        play(game, step("a_while"))
+    assert game.scene.time == "T+1:42 on Abara's ten-minute sweep"
+
+
+@pytest.mark.parametrize(
+    ("label", "minute"),
+    [
+        ("Friday, ten sharp", 10 * 60),
+        ("Friday, ten a.m.", 10 * 60),
+        ("ten in the morning", 10 * 60),
+        ("two in the afternoon", 14 * 60),
+        ("eleven at night", 23 * 60),
+    ],
+)
+def test_an_hour_in_words_with_its_mark_is_a_time(label, minute):
+    r = T.read_time(label)
+    assert r is not None and (r.minute, r.precision) == (minute, "hour")
+
+
+@pytest.mark.parametrize("label", ["Friday at ten", "two of them", "ten minutes", "at ten"])
+def test_a_bare_number_word_is_still_no_time(label):
+    assert T.read_time(label) is None
+
+
+def test_a_time_set_on_a_day_alone_is_that_day_s_morning(game):
+    at(game, "Thursday, 4:41 PM")
+    assert SC.time_of(game, "Saturday") == 2 * T.DAY + 9 * 60
+    assert SC.time_of(game, "Friday, ten sharp") == T.DAY + 10 * 60
+    at(
+        game, "4:41 PM"
+    )  # no weekday known: a day alone cannot be placed, and is dropped without asking again
+    assert SC.time_of(game, "Saturday") is None
+    res = step("moments")
+    res.times_set = [TimeSet(what="the coal cart comes again", at="Saturday")]
+    assert not adjudication_problems(game, {}, res, talks())
+    assert SC.fix(game, res) and res.times_set == []
+
+
+def test_the_planners_see_the_clock_and_a_character_only_the_label(game):
+    at(game, "Monday night, November 1927")
+    play(game, step("a_while"))
+    planner = P.public_scene(game)
+    assert "The clock: day 1, 23:05" in planner and "since this scene began" in planner
+    seen = P.public_scene(game, viewer="lucy")
+    assert "The clock" not in seen and "Time: Monday night, November 1927" in seen
+
+
+# --- the rules --------------------------------------------------------------------------------------------------------
+
+
+def test_hours_are_the_players(game):
+    at(game, "Late evening")
+    problems = adjudication_problems(game, {}, step("hours"), talks())
+    assert any("hours pass only by their choice" in p for p in problems)
+    play(game, step("hours"))  # past the retries: held to an hour
+    assert SC.of(game).steps[-1].minutes == 60
+    assert not any("elapsed" in p for p in adjudication_problems(game, {}, step("hours"), sleeps()))
+
+
+def test_a_wait_is_as_long_as_the_player_asked(game):
+    # EXP-080: "let a few minutes pass" is a wait the interpreter marks, and minutes are what it takes
+    at(game, "Late evening")
+    assert not adjudication_problems(game, {}, step("minutes"), sleeps())
+    play(game, step(), sleeps())  # no step given on a wait: a while
+    assert SC.of(game).steps[-1].minutes == SC.WAIT_MINUTES
+
+
+def test_the_day_turns_only_by_the_player(game):
+    at(game, "Monday night")
+    for _ in range(10):
+        play(game, step("an_hour"))
+    c = SC.of(game)
+    assert SC.day(c) == 0 and SC.night_ending(c) and c.steps[-1].held
+    assert game.scene.time == "Monday, the small hours, before dawn"
+    assert "the day turns only when the player sleeps" in P.public_scene(game)
+    play(game, step("until", until="dawn"), sleeps())
+    assert SC.day(c) == 1 and game.scene.time == "Tuesday, dawn"
+
+
+def test_until_goes_to_the_next_coming_of_the_time(game):
+    at(game, "9:40 p.m.")
+    play(game, step("until", until="the next morning"), sleeps())
+    assert game.scene.time == "9:00 a.m., the next day"
+    play(game, step("until", until="6 p.m."), sleeps())
+    assert game.scene.time == "6:00 p.m., the next day"
+
+
+def test_an_until_that_names_no_time_is_asked_again(game):
+    at(game, "Late evening")
+    res = step("until", until="whenever")
+    assert any("names no time" in p for p in adjudication_problems(game, {}, res, sleeps()))
+
+
+# --- undo and forks ------------------------------------------------------------------------------------------------
+
+
+def test_a_snapshot_cuts_the_clock_at_its_turn(game):
+    at(game, "9:40 p.m.")
+    play(game, step("a_while"))
+    before = GameState.model_validate(json.loads(game.model_dump_json()))
+    play(game, step("an_hour"))
+    assert SC.now(SC.of(before)) == 22 * 60 and before.scene.time == "10:00 p.m."
+    assert len(SC.of(game).steps) == 2
+
+
+# --- the times set (TASK-042.4) -----------------------------------------------------------------------------------
+
+
+def test_a_time_set_is_held_on_the_clock(game):
+    at(game, "1:22 PM")
+    res = step("minutes")
+    res.times_set = [TimeSet(what="the fan-sign begins", at="2:00 PM")]
+    play(game, res)
+    assert "[a1] the fan-sign begins: at 2:00 PM, in half an hour" in P.public_scene(game)
+    for _ in range(3):
+        play(game, step("a_while"))
+    assert "[a1] the fan-sign begins: at 2:00 PM, half an hour ago" in P.public_scene(game)
+    done = step("moments")
+    done.times_done = ["a1"]
+    play(game, done)
+    assert "TIMES SET: none" in P.public_scene(game)
+
+
+def test_a_time_set_that_has_just_gone_by_is_today_s(game):
+    at(game, "2:20 PM")
+    res = step("moments")
+    res.times_set = [TimeSet(what="the fan-sign began", at="2:00 PM")]
+    play(game, res)
+    assert "the fan-sign began: at 2:00 PM, a quarter of an hour ago" in P.public_scene(game)
+
+
+def test_a_time_from_now_and_a_time_named_again(game):
+    at(game, "9:40 p.m.")
+    res = step("moments")
+    res.times_set = [TimeSet(what="the air runs out", at="nine minutes left")]
+    play(game, res)
+    a = SC.of(game).appointments[0]
+    assert a.at == 21 * 60 + 40 + 1 + 9
+    again = step("moments")
+    again.times_set = [TimeSet(what="The air runs out", at="in twenty minutes")]
+    play(game, again)
+    assert len(SC.of(game).appointments) == 1 and a.at == 21 * 60 + 42 + 20
+
+
+def test_a_time_that_names_none_or_an_id_that_is_none_is_asked_again(game):
+    at(game, "9:40 p.m.")
+    res = step("moments")
+    res.times_set = [TimeSet(what="Claire lands", at="soon")]
+    res.times_done = ["a7"]
+    problems = adjudication_problems(game, {}, res, talks())
+    assert any("names no time of day" in p for p in problems)
+    assert any("times_done lists a7" in p for p in problems)
+    assert SC.fix(game, res) and res.times_set == [] and res.times_done == []
+
+
+def test_an_appointment_long_past_is_dropped_from_view(game):
+    at(game, "9:40 p.m.")
+    res = step("moments")
+    res.times_set = [TimeSet(what="the last bus", at="10 p.m.")]
+    play(game, res)
+    for _ in range(4):
+        play(game, step("an_hour"))
+    assert SC.open_appointments(SC.of(game)) == []
+
+
+# --- chapters and the opening ----------------------------------------------------------------------------------------
+
+
+def test_a_new_chapter_steps_to_the_time_it_opens_at(game):
+    at(game, "Monday night")
+    plan = ChapterPlan(title="t", time_skip="two days")
+    plan.scene.time = "morning"
+    story.apply_chapter(game, plan)
+    c = SC.of(game)
+    assert SC.day(c) == 2 and game.scene.time == "Wednesday morning"
+    assert c.steps[-1].by == "chapter"
+
+
+def test_a_chapter_at_the_time_it_is_now_takes_up_now(game):
+    at(game, "9:40 p.m.")
+    play(game, step("until", until="morning"), sleeps())  # to nine in the morning, the next day
+    c = SC.of(game)
+    t, d = SC.now(c), SC.day(c)
+    plan = ChapterPlan(title="t", time_skip="None — a few minutes on, the same morning")
+    plan.scene.time = "Nine o'clock in the morning, the third day"
+    story.apply_chapter(game, plan)
+    assert SC.day(c) == d and 0 <= SC.now(c) - t <= 20  # not tomorrow's nine o'clock
+
+
+def test_a_new_game_opens_its_clock_from_the_opening(base_state):
+    assert base_state.scene is not None
+    base_state.scene.time = "Thursday, 4:32 PM"
+    game = story.new_game(base_state, "first message")
+    c = SC.of(game)
+    assert (c.start, c.precision, c.style, c.weekday) == (16 * 60 + 32, "minute", "PM", 3)
+    assert game.scene.time == "Thursday, 4:32 PM"
+
+
+def test_an_opening_with_no_time_is_approximate(game):
+    c = SC.of(game)  # the test card's scene has no time
+    assert c.approximate and c.precision == "part" and c.start == SC.EVENING
+
+
+# --- old saves (TASK-042.8) ------------------------------------------------------------------------------------------
+
+
+def test_an_old_save_gets_a_clock_from_its_label_and_plays_on(game):
+    raw = json.loads(game.model_dump_json())
+    raw.pop("clock")
+    raw["scene"]["time"] = "Tuesday morning, a little past ten"
+    raw |= {"time_set_turn": 3, "time_places": ["p1"]}  # the P0 clock's fields, dropped
+    old = load_game(raw)
+    c = SC.of(old)
+    assert (c.start, c.precision, c.weekday) == (10 * 60 + 10, "hour", 1)
+    assert old.scene.time == "Tuesday morning, a little past ten"  # stands until the clock moves
+    play(old, step("an_hour"))
+    assert old.scene.time == "Tuesday, a little past eleven in the morning"

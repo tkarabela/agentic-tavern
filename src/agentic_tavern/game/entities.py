@@ -207,7 +207,6 @@ def merge(game: GameState, newer: str, older: str) -> str:
     for ev in game.ledger:
         if ev.place_id == a.id:
             ev.place_id = b.id
-    game.time_places = list(dict.fromkeys(b.id if p == a.id else p for p in game.time_places))
     if game.climax_location == a.id:
         game.climax_location = b.id
     game.entities.remove(a)
@@ -314,9 +313,6 @@ def ensure_places(game: GameState) -> None:
     for ev in game.ledger:
         if ev.location.strip() and not ev.place_id:
             ev.place_id = pid(ev.location, ev.turn)
-    game.time_places = [
-        p if get(game, p) else pid(p, game.time_set_turn) for p in game.time_places if p.strip()
-    ]
     if game.climax_location and get(game, game.climax_location) is None:
         game.climax_location = pid(game.climax_location, game.turn)
     here = pid(game.scene.location, game.turn)

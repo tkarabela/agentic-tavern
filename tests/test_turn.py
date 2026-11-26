@@ -187,11 +187,14 @@ def test_ooc_skip_time_closes_the_scene_and_softens_the_next_director(game):
         "skip to the next morning",
         Adjudication(
             beat_sheet=sheet(),
-            scene_update=SceneUpdate(time="next morning"),
+            scene_update=SceneUpdate(elapsed="until", until="next morning"),
             turn_summary="Night passes.",
         ),
     )
-    assert game.scene.time == "next morning" and game.force_director and game.arc_state == "active"
+    assert (
+        game.scene.time == "Morning, the next day"
+    )  # TASK-042: the engine's clock, by the player's skip
+    assert game.force_director and game.arc_state == "active"
     assert game.pending_ooc == "skip ahead in time"
     assert "skip ahead in time" in director_reason(game, PlayerAction(summary="I wake up"))
     assert "do not put pressure on a sleeping" in P.director_user(
