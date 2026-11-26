@@ -296,12 +296,12 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         if action.ooc_request in CLOSING_REQUESTS:
             st.status = StepStatus.SKIPPED
             st.summary = f"skipped — the player asked to {CLOSING_REQUESTS[action.ooc_request]}"
-            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
+            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump(exclude={"floor_beat"})
         elif not reason:
             st.status = StepStatus.SKIPPED
             beat = game.current_beat.description if game.current_beat else "(none)"
             st.summary = f"skipped — beat still in progress: {beat}"
-            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
+            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump(exclude={"floor_beat"})
         else:
             system = P.system(game, P.DIRECTOR_SYSTEM)
             output = director_output(  # TASK-034, TASK-045
