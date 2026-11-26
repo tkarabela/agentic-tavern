@@ -1901,6 +1901,11 @@ export interface components {
        */
       finale_ending: string;
       /**
+       * Floor Beat
+       * @default
+       */
+      floor_beat: string;
+      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
@@ -2193,6 +2198,24 @@ export interface components {
        * @default
        */
       words: string;
+    };
+    /**
+     * FloorPlayed
+     * @description TASK-045: the accepted event that plays what a gauge's floor means (``gauges.apply_played`` logs it).
+     */
+    FloorPlayed: {
+      /**
+       * Event
+       * @description The accepted event of this beat that plays what its floor means, copied word for word from accepted_events above
+       * @default
+       */
+      event: string;
+      /**
+       * Id
+       * @description The gauge's id, as listed under GAUGES (e.g. 'o2')
+       * @default
+       */
+      id: string;
     };
     /** ForkRequest */
     ForkRequest: {
@@ -2644,7 +2667,8 @@ export interface components {
     };
     /**
      * GaugeChange
-     * @description TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``).
+     * @description TASK-036: one entry of a gauge's log; the value is a fold over the log (``gauges.value``). TASK-045: an entry
+     *     ``played`` changes nothing: it records the accepted event that played what the gauge's floor means.
      */
     GaugeChange: {
       /**
@@ -2812,7 +2836,7 @@ export interface components {
      * @description Who wrote a change of a gauge (``gauges.write``, the one write path).
      * @enum {string}
      */
-    GaugeSource: "start" | "adjudicator" | "player" | "removed";
+    GaugeSource: "start" | "adjudicator" | "player" | "removed" | "played";
     /**
      * GaugeStep
      * @description How big a change of a gauge is: the adjudicator labels it, the gauge's definition gives the amount.

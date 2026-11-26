@@ -1737,7 +1737,9 @@ def continuity_user(
         )
     return (
         f"CHARACTER SECRETS (must not leak unless the beat sheet's may_state allows it):\n{_json(secrets)}\n\n"
-        f"SCENE (after this beat):\n{public_scene(game)}\n\nPREVIOUS PROSE:\n{previous or '(none)'}\n\n"
+        f"SCENE (after this beat):\n{public_scene(game)}\n\n"
+        + (f"{floor}\n\n" if (floor := G.critic_section(game)) else "")  # TASK-045
+        + f"PREVIOUS PROSE:\n{previous or '(none)'}\n\n"
         f"PLAYER ({game.player.name}) WROTE:\n{player_text or '(nothing — this is a narration-only beat)'}\n\n"
         f"ACCEPTED EVENTS THIS BEAT:\n"
         + ("\n".join(f"- {f}" for f in facts) or "(none)")

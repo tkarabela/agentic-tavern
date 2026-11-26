@@ -191,7 +191,9 @@ def commit(
         add_event(ev.description, actors, witnesses, public=ev.public, source=source)
 
     # TASK-036: the gauges this beat moves, each caused by one of the accepted events just recorded (T<turn>.<n>)
-    gauges = G.apply(game, res.gauge_changes, res.accepted_events)
+    # TASK-045: first the floors this beat played (the floor that stood while it was played), then the changes
+    gauges = G.apply_played(game, res.floor_played, res.accepted_events)
+    gauges += G.apply(game, res.gauge_changes, res.accepted_events)
 
     for words, heard in _unrecorded_speech(game, action, res, names) if action else []:
         add_event(

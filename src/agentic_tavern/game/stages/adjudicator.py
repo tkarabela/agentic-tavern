@@ -105,8 +105,10 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         if read is not None and read.answer != FinaleAnswer.NONE:
             game.finale_reads[game.turn] = read
         system = P.system(game, P.ADJUDICATOR_SYSTEM)
-        output = adjudication_output(  # TASK-034, TASK-036
-            dated=cal.active(game) is not None, gauged=G.active(game) is not None
+        output = adjudication_output(  # TASK-034, TASK-036, TASK-045
+            dated=cal.active(game) is not None,
+            gauged=G.active(game) is not None,
+            floor=bool(G.required_floors(game)),
         )
         res = await ctx.planner.structured(
             stage="adjudicator",
@@ -149,5 +151,6 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             + f" · {res.turn_summary}"
             + "".join(f" · {f}" for f in fixed)
         )
-        st.data = res.model_dump()
+        # TASK-045: floor_played only while a floor waits, so the other steps are as before
+        st.data = res.model_dump(exclude=None if res.floor_played else {"floor_played"})
     turn.res = res

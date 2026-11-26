@@ -18,7 +18,7 @@ from agentic_tavern.game.enums import (
     StepStatus,
 )
 from agentic_tavern.game.ids import is_adhoc, resolve, resolve_one
-from agentic_tavern.game.llm_schemas import DatedDirectorTurn, DirectorTurn
+from agentic_tavern.game.llm_schemas import DirectorTurn, director_output
 from agentic_tavern.game.planner_checks import director_problems, fix_director
 from agentic_tavern.game.state import ArcRevision
 from agentic_tavern.game.steps import DirectorStep
@@ -296,15 +296,17 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         if action.ooc_request in CLOSING_REQUESTS:
             st.status = StepStatus.SKIPPED
             st.summary = f"skipped — the player asked to {CLOSING_REQUESTS[action.ooc_request]}"
-            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
+            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump(exclude={"floor_beat"})
         elif not reason:
             st.status = StepStatus.SKIPPED
             beat = game.current_beat.description if game.current_beat else "(none)"
             st.summary = f"skipped — beat still in progress: {beat}"
-            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump()
+            st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump(exclude={"floor_beat"})
         else:
             system = P.system(game, P.DIRECTOR_SYSTEM)
-            output = DirectorTurn if cal.active(game) is None else DatedDirectorTurn  # TASK-034
+            output = director_output(  # TASK-034, TASK-045
+                dated=cal.active(game) is not None, floor=bool(G.required_floors(game))
+            )
             direction = await ctx.planner.structured(
                 stage="director",
                 label="director turn",
@@ -320,7 +322,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 trace=st.calls,
                 temperature=0.8,
                 require=("candidates",),
-                check=lambda d: director_problems(game, d, budget, action),
+                check=lambda d: (
+                    director_problems(game, d, budget, action) + G.floor_beat_problems(game, d)
+                ),  # TASK-045
                 session=game.game_id,
             )
             fixed = fix_director(game, direction)
@@ -336,8 +340,10 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 + (" · ARC REVISED" if revision else "")
                 + (" · climax restaged" if restaged else "")
                 + (f" · new threads: {', '.join(threads)}" if threads else "")
+                + (f" · floor: {direction.floor_beat}" if direction.floor_beat else "")
                 + "".join(f" · {f}" for f in fixed)
             )
+            # TASK-045: floor_beat is kept only while a floor waits, so the other steps are as before
             st.data = DirectorStep(
                 **direction.model_dump(), reason=reason, pacing=P.pacing(game, budget)
-            ).model_dump()
+            ).model_dump(exclude=None if direction.floor_beat else {"floor_beat"})
