@@ -30,6 +30,13 @@ if TYPE_CHECKING:
 
 # an opening that is a count of time since a start ('T+0:22', a mission clock): it counts on with the clock
 _COUNT_UP = re.compile(r"\bT\+(\d{1,3}):(\d{2})\b")
+# a chapter's skip text that names a day (TASK-043.3): a phrase, never 'next' or 'following' anywhere ('Bae's sedan
+# following with its headlights dipped' had turned SOLSTICE's chapter a day)
+_NAMES_A_DAY = re.compile(
+    r"\b(?:the\s+)?(?:next|following)\s+(?:day|morning|afternoon|evening|night|dawn|week)\b"
+    r"|\bday\s+after\b|\bovernight\b|\btomorrow\b|\bthe\s+morning\s+after\b|\bafter\s+(?:a|the)\s+night\b",
+    re.IGNORECASE,
+)
 
 # the minutes of each labelled step (TASK-042.2); minutes is 4: the turns labelled so are 3 minutes by a blind
 # reading, and at 5 a run's clock came out a median 1.56 times the reading, at 4 1.33 (EXP-083)
@@ -134,6 +141,11 @@ def render(game: GameState, c: SceneClock, minute: int | None = None) -> str:
             return f"{c.opening[: m.start(1)]}{at // 60}:{at % 60:02d}{c.opening[m.end(2) :]}"
         if since and (left := _recounted(c, since)):  # 'Doors in eighteen minutes' counts down
             return left
+        if c.scene_start > c.start:
+            # TASK-043.4: the opening's words hold for the opening scene only ('Immediately after boarding' had stood
+            # for 100 turns); after it, the time since is all the clock knows, since no time of day was named
+            words = T.span_words(since)
+            return f"{words[:1].upper()}{words[1:]} in"
         return c.opening if since < 10 else f"{c.opening.rstrip('. ')} — {T.span_words(since)} on"  # noqa: PLR2004 - a few minutes
     time = T.render(t, c.precision, c.style)
     if (
@@ -390,9 +402,7 @@ def open_chapter(game: GameState, time_skip: str, time: str) -> list[str]:
     elif skip_text.lower() not in {"", "none", "no", "0"}:
         length = T.duration(skip_text) or 0
         days = length // DAY
-        if days == 0 and re.search(
-            r"\b(?:next|following)\b|\bovernight\b|\btomorrow\b", skip_text, re.IGNORECASE
-        ):
+        if days == 0 and _NAMES_A_DAY.search(skip_text):
             days = 1
     reading = T.read_time(time)
     if reading is not None:

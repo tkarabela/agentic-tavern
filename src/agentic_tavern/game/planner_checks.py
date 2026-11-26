@@ -445,7 +445,8 @@ def place_problems(game: GameState, res: Adjudication) -> list[str]:
     parted = {
         found.id for ref in su.player_loses if (found := find_item(game.inventory, ref)) is not None
     }
-    for i, line in enumerate(su.objects):
+    lines = [(i, part) for i, raw in enumerate(su.objects) for part in PL.split_lines([raw])]
+    for i, line in lines:
         tid, _ = PL.split_id(line)
         if not tid:
             continue

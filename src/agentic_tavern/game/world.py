@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.models import MilestoneWeight
 
 from . import card_calendar as cal
-from .entities import add, get, key, next_id, touch
+from .entities import add, clean_name, get, key, next_id, touch
 from .enums import ArcState, EntityKind, Materiality, MilestoneStatus, OOCRequest, ThreadStatus
 from .ids import resolve, resolve_one
 from .llm_schemas import CarriedItem
@@ -433,9 +433,10 @@ def _register_item(game: GameState, item: CarriedItem) -> None:
     if e is None:
         add(game, EntityKind.ITEM, item.name, eid=item.id)
     elif e.kind == EntityKind.ITEM:
-        if key(item.name) != key(e.name) and e.name not in e.aliases:
+        new = clean_name(game, item.name) or e.name  # TASK-043.2: no id in a name
+        if key(new) != key(e.name) and e.name not in e.aliases:
             e.aliases.append(e.name)
-        e.name = item.name
+        e.name = new
         touch(game, e.id)
 
 

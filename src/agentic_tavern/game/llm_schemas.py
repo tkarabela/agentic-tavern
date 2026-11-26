@@ -649,6 +649,27 @@ class NarrationPlan(BaseModel):
     )
 
 
+class ChapterScene(SceneSnapshot):
+    """TASK-043.1: a new chapter's opening scene names its place as ``SceneUpdate`` does: by a listed id when it is
+    one, the chapter going on where the last one ended included; a new place by a short name."""
+
+    location: str = _f(
+        "The place's short name, a few words that name it and nothing else (for a listed place, its name as "
+        "listed). Never a description: how it looks goes in atmosphere"
+    )
+    place_id: str = _f(
+        "The id of the place the chapter opens in, if PLACES lists it (also when the chapter goes on in the place "
+        "the last one ended in). Empty only for a place that is not listed",
+        "",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_snapshot(cls, data: object) -> object:
+        # a plan built in code with the game's own scene
+        return data.model_dump() if isinstance(data, SceneSnapshot) else data
+
+
 class ChapterPlan(BaseModel):
     title: str = _f("Title of the new chapter")
     previous_summary: str = _f("3-5 sentence summary of the chapter that just ended")
@@ -660,7 +681,7 @@ class ChapterPlan(BaseModel):
         "Unfinished milestones of the ended chapter that no longer matter (title + why)", []
     )
     time_skip: str = _f("How much time passes before the new chapter (may be 'none')")
-    scene: SceneSnapshot = Field(default_factory=SceneSnapshot)
+    scene: ChapterScene = Field(default_factory=ChapterScene)
     new_threads: list[Thread] = _f(
         "1-3 new threads seeded by the ending (ids must not reuse existing ones)", []
     )

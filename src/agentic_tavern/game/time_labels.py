@@ -265,14 +265,15 @@ def read_time(text: str) -> Reading | None:
 _DURATION = re.compile(
     r"\b(?P<n>"
     + _NUMBER
-    + r"|half an?|a quarter of an?)[- ](?P<unit>minutes?|mins?|hours?|days?|weeks?|nights?)\b",
+    + r"|half an?|a quarter of an?)(?P<half>\s+and\s+a\s+half)?[- ](?P<unit>minutes?|mins?|hours?|days?|weeks?|nights?)\b",
     re.IGNORECASE,
 )
 _UNIT_MINUTES = {"min": 1, "hou": HOUR, "day": DAY, "wee": 7 * DAY, "nig": DAY}
 
 
 def duration(text: str) -> int | None:
-    """The minutes a duration names ('twenty minutes', 'two days', 'half an hour', 'a few hours'), else None."""
+    """The minutes a duration names ('twenty minutes', 'two days', 'half an hour', 'a few hours', 'two and a half
+    hours'), else None."""
     if (m := _DURATION.search(text or "")) is None:
         return None
     n_text = m["n"].lower()
@@ -285,12 +286,21 @@ def duration(text: str) -> int | None:
     )
     if n is None:
         return None
+    if m["half"]:
+        n += 0.5
     return round(n * _UNIT_MINUTES[m["unit"].lower()[:3]])
 
 
+# a countdown's length is a number and its qualifier, never other words before it (TASK-043.4: in 'Late afternoon,
+# thirty-eight minutes before …' the words 'afternoon, thirty-eight' were taken as the number, and the recount lost
+# 'afternoon,')
+_SPAN = (
+    r"(?<![\w-])(?:(?:just\s+)?(?:under|over|about|some|roughly)\s+)?(?:"
+    + _NUMBER
+    + r"|half an?)(?:\s+and\s+a\s+half)?[- ](?:minutes?|hours?)\b"
+)
 _COUNTDOWN = re.compile(
-    r"\b(?:in|within)\s+(?P<a>(?:just\s+)?(?:under|over|about|some|roughly)?\s*\S+(?:[- ]\S+)?\s+(?:minutes?|hours?))\b"
-    r"|(?P<b>\S+(?:[- ]\S+)?\s+(?:minutes?|hours?))\s+(?:left|remaining|to go|off|away|before|until|till)\b",
+    rf"\b(?:in|within)\s+(?P<a>{_SPAN})|(?P<b>{_SPAN})\s+(?:left|remaining|to go|off|away|before|until|till)\b",
     re.IGNORECASE,
 )
 

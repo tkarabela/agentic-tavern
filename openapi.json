@@ -441,7 +441,7 @@
             "type": "string"
           },
           "scene": {
-            "$ref": "#/components/schemas/SceneSnapshot"
+            "$ref": "#/components/schemas/ChapterScene"
           },
           "time_skip": {
             "default": "",
@@ -1617,6 +1617,75 @@
           "choice"
         ],
         "title": "ChapterRequest",
+        "type": "object"
+      },
+      "ChapterScene": {
+        "description": "TASK-043.1: a new chapter's opening scene names its place as ``SceneUpdate`` does: by a listed id when it is\none, the chapter going on where the last one ended included; a new place by a short name.",
+        "properties": {
+          "active_thread_ids": {
+            "description": "thread ids live in this scene",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Thread Ids",
+            "type": "array"
+          },
+          "atmosphere": {
+            "default": "",
+            "title": "Atmosphere",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "description": "The place's short name, a few words that name it and nothing else (for a listed place, its name as listed). Never a description: how it looks goes in atmosphere",
+            "title": "Location",
+            "type": "string"
+          },
+          "notable_objects": {
+            "description": "Objects that matter or could matter",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notable Objects",
+            "type": "array"
+          },
+          "place_id": {
+            "default": "",
+            "description": "The id of the place the chapter opens in, if PLACES lists it (also when the chapter goes on in the place the last one ended in). Empty only for a place that is not listed",
+            "title": "Place Id",
+            "type": "string"
+          },
+          "present_character_ids": {
+            "description": "character ids present at the opening (may include 'player')",
+            "items": {
+              "type": "string"
+            },
+            "title": "Present Character Ids",
+            "type": "array"
+          },
+          "scene_goal": {
+            "default": "",
+            "description": "What the opening scene is trying to establish dramatically (not what the player does)",
+            "title": "Scene Goal",
+            "type": "string"
+          },
+          "time": {
+            "default": "",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "place_id",
+          "time",
+          "atmosphere",
+          "present_character_ids",
+          "notable_objects",
+          "active_thread_ids",
+          "scene_goal"
+        ],
+        "title": "ChapterScene",
         "type": "object"
       },
       "CharacterRecord": {

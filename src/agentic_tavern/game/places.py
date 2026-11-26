@@ -31,13 +31,30 @@ CARRIED, GONE = "player", "gone"
 ALIKE = 0.5
 
 _ID = re.compile(r"\s*\[?(i\d+)\]?(?![\w'])\W*", re.IGNORECASE)
+_LABELLED_ID = re.compile(r"\s*[\[(]\s*(i\d+)\s*[\])]", re.IGNORECASE)
+# a list line holding several things, each after a semicolon with its id ('the whisky …; [i19] The coffee cup …;
+# [i20] …'): one line each. An id after a name without one ('the planner [i4], closed') is that thing's label
+_NEXT_THING = re.compile(r"\s*;\s*(?=\[\s*i\d+\s*\])", re.IGNORECASE)
 
 
 def split_id(text: str) -> tuple[str, str]:
-    """('i4', 'the planner, closed') from '[i4] the planner, closed'; ('', text) if it starts with no item id."""
-    if m := _ID.match(text or ""):
-        return m[1].lower(), text[m.end() :].strip()
-    return "", (text or "").strip()
+    """('i4', 'the planner, closed') from '[i4] the planner, closed', or from 'the planner [i4], closed' (a planner
+    echoing the label it was shown); ('', text) if it holds no item id. The text keeps no id (TASK-043.2)."""
+    text = text or ""
+    if m := _ID.match(text):
+        return m[1].lower(), _LABELLED_ID.sub("", text[m.end() :]).strip(" ,;")
+    ids = _LABELLED_ID.findall(text)
+    rest = " ".join(_LABELLED_ID.sub("", text).split()).replace(" ,", ",").strip(" ,;")
+    return (ids[0].lower() if len(ids) == 1 else ""), rest
+
+
+def split_lines(lines: list[str]) -> list[str]:
+    """The lines of a things list, a line that holds several things with their ids split into one line each
+    (TASK-043.2: Leo's office list at turn 0 was one thing whose name held '[i19]' … '[i25]')."""
+    out: list[str] = []
+    for line in lines:
+        out += [p.strip() for p in _NEXT_THING.split(line or "") if p.strip(" ;,")]
+    return out
 
 
 def place(game: GameState, pid: str) -> Entity | None:
@@ -145,12 +162,14 @@ def set_things(
     kept: list[str] = []
     notes: list[str] = []
     carried = {i.id for i in game.inventory}
-    for raw in dict.fromkeys(line.strip() for line in lines if line.strip()):
+    for raw in dict.fromkeys(line.strip() for line in split_lines(lines) if line.strip()):
         tid, text = split_id(raw)
         tid = E.current_id(game, tid) if tid else ""
         t = E.get(game, tid) if tid else None
         if t is not None and t.kind != EntityKind.ITEM:
             t, tid = None, ""
+        if t is None and not text:
+            continue  # an id nothing has, and no name (TASK-043.2: an id is never a thing's name)
         if t is None:
             # no id, or an id nothing has: the thing here it names exactly, else a new one
             match = next((x for x in things(game, p.id) if E.key(x.name) == E.key(text)), None)
@@ -163,7 +182,7 @@ def set_things(
                 if alike is not None:
                     notes.append(f"kept as it was left: {alike.name} [{alike.id}] (not '{text}')")
                     continue
-            t = match or _free(game, text) or E.add(game, EntityKind.ITEM, text or raw)
+            t = match or _free(game, text) or E.add(game, EntityKind.ITEM, text)
             tid = t.id
         if tid in carried and tid not in put_down:
             notes.append(f"kept carried, not listed here: {t.name} [{tid}]")
@@ -213,8 +232,10 @@ def add_things(game: GameState, pid: str, lines: list[str]) -> None:
     p = place(game, pid)
     if p is None:
         return
-    for raw in dict.fromkeys(line.strip() for line in lines if line.strip()):
+    for raw in dict.fromkeys(line.strip() for line in split_lines(lines) if line.strip()):
         _, text = split_id(raw)
+        if not text:
+            continue
         if any(E.key(x.name) == E.key(text) for x in things(game, pid)):
             continue
         p.thing_ids.append((_free(game, text) or E.add(game, EntityKind.ITEM, text)).id)
