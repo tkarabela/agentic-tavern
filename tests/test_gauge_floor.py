@@ -372,10 +372,11 @@ def test_a_floor_where_the_people_are_not_waits_until_they_face_it_there(gauged)
     assert "AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — O₂ (0%)" in text
     assert "the reading is true of the Orison, not of their air here" in text
     adj = G.planner_section(gauged, adjudicator=True)
-    assert (
-        "AT ITS FLOOR, NOT PLAYED YET" in adj
-        and "It is played when they face it in the Orison" in adj
-    )
+    assert "AT ITS FLOOR, NOT PLAYED YET" not in adj
+    assert "It is played when they go into the Orison and face it there, never from here" in adj
+    assert "Leave it out of floor_played until then" in adj
+    # EXP-087: the crew in their tug "played" the Orison's floor by saying whose zero it was
+    assert "the people are in The Magpie's cabin" in G.change_problems(gauged, played(gauged))[0]
     assert "not of the air where you are (The Magpie's cabin" in G.actor_section(gauged, "lucy")
     note = G.writer_note(gauged)[0]
     assert "the people are in The Magpie's cabin" in note and "never put it on that air" in note
@@ -385,6 +386,7 @@ def test_a_floor_where_the_people_are_not_waits_until_they_face_it_there(gauged)
     aboard(gauged, "orison")  # back aboard: required again
     assert G.director_reason(gauged) == f"O₂ is at its floor: {d.thresholds[-1].direction}"
     assert "REQUIRED BEAT" in P.director_user(gauged, PlayerAction(summary="x"), "r")
+    assert G.change_problems(gauged, played(gauged)) == []
 
 
 def test_a_floor_crossed_where_the_people_are_not_says_so_in_its_alert(gauged):

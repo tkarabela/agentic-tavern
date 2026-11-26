@@ -108,7 +108,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         output = adjudication_output(  # TASK-034, TASK-036, TASK-045
             dated=cal.active(game) is not None,
             gauged=G.active(game) is not None,
-            floor=bool(G.open_floors(game)),
+            floor=bool(G.required_floors(game)),
         )
         res = await ctx.planner.structured(
             stage="adjudicator",

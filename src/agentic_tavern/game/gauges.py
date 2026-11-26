@@ -694,13 +694,26 @@ def _rule_refusals(game: GameState, res: Adjudication) -> tuple[list[tuple[int, 
 
 
 def _played_refusals(game: GameState, res: Adjudication) -> list[tuple[int, str]]:
-    """TASK-045: the floors named as played that are refused, by index, with why: a gauge not at an open floor, a
-    second entry for one gauge, or an event that is none of this beat's accepted events."""
+    """TASK-045: the floors named as played that are refused, by index, with why: a gauge not at an open floor, one
+    whose floor is where the people are not (EXP-087: the crew in their own tug "played" the Orison's floor by saying
+    the zero was the Orison's), a second entry for one gauge, or an event that is none of this beat's accepted
+    events."""
     out: list[tuple[int, str]] = []
-    waiting = {d.id for d, _ in open_floors(game)}
+    waiting = {d.id for d, _ in required_floors(game)}
     seen: set[str] = set()
     for i, p in enumerate(res.floor_played):
         d = get(game, p.id)
+        if d is not None and d.id not in waiting and (where := away(game, d)):
+            out.append(
+                (
+                    i,
+                    (
+                        f"{d.id}: the people are in {where}, not where it measures: its floor is played when they "
+                        "face it there; leave it out of floor_played until then"
+                    ),
+                )
+            )
+            continue
         if d is None or d.id not in waiting:
             ids = ", ".join(sorted(waiting)) or "none"
             out.append(
@@ -978,11 +991,12 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
         lines.append(ADJUDICATOR_RULES)
     if adjudicator and waiting:
         lines += [
-            f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. When "
+            _away_line(game, d, t) + " Leave it out of floor_played until then."
+            if (d, t) not in required
+            else f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. When "
             "this beat "
             "plays what that means (in what is done, said or suffered), record it as an accepted event and name it in "
             "floor_played, copied word for word; the floor is required until it is played."
-            + (f" {_away_line(game, d, t, head=False)}" if away(game, d) else "")
             for d, t in waiting
         ]
     return "\n".join(lines)
@@ -1029,19 +1043,15 @@ def _where(d: GaugeDef) -> str:
     )
 
 
-def _away_line(game: GameState, d: GaugeDef, t: GaugeThreshold, *, head: bool = True) -> str:
+def _away_line(game: GameState, d: GaugeDef, t: GaugeThreshold) -> str:
     """TASK-045 (EXP-087.F5): a floor that waits where the people are not, for the director and the adjudicator."""
     home = measured_place(game, d)
     there = home.name if home is not None else "where it measures"
-    lead = (
-        f"AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. "
-        if head
-        else ""
-    )
     return (
-        f"{lead}The people are in {away(game, d)}, whose air it does not measure: the reading is true of {there}, "
-        f"not of their air here. It is played when they face it in {there} (going back in, or what keeps them out), "
-        "never by putting it on the air here."
+        f"AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. "
+        f"The people are in {away(game, d)}, whose air it does not measure: the reading is true of {there}, not of "
+        f"their air here. It is played when they go into {there} and face it there, never from here, and never by "
+        "putting it on the air here."
     )
 
 
