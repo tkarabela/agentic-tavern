@@ -25,6 +25,9 @@ threshold; the engine writes the line on every reply.
   (``floor_played``, logged as a ``played`` entry by ``apply_played``); leaving the floor and coming back opens it
   again. While a gauge stands at its floor the writer and the continuity check are given it as a fact of the scene
   (``writer_note``, ``critic_section``): EXP-086's Orison, T60, the prose that played it was cut as invented.
+  When the place registry shows the people are not in the place the gauge measures (``away``: The Orison's O₂ while
+  the crew sit in their own tug), each viewer is told whose air the reading is, and the floor waits, not required of
+  the director (``required_floors``), until they face it there (EXP-087.F5).
 
 On a card without gauges every function returns quietly, and no prompt changes; nor does one change on a card whose
 gauges are above their floors."""
