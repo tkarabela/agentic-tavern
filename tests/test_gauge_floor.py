@@ -8,11 +8,12 @@ import json
 
 import pytest
 
+from agentic_tavern.game import entities as E
 from agentic_tavern.game import gauges as G
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import story
 from agentic_tavern.game import writer as W
-from agentic_tavern.game.enums import EntryKind, GaugeSource, GaugeStep
+from agentic_tavern.game.enums import EntityKind, EntryKind, GaugeSource, GaugeStep
 from agentic_tavern.game.llm_schemas import (
     AcceptedEvent,
     Adjudication,
@@ -331,3 +332,68 @@ def test_without_a_floor_the_schemas_and_prompts_are_as_before(game, gauged):
     assert "floor_played" not in GaugedAdjudication(beat_sheet=sheet()).model_dump(
         exclude={"floor_played"}
     )
+
+
+def aboard(game, place: str) -> None:
+    """The scene in ``place``: 'orison' (a deck of the Orison), 'magpie' (the crew's tug) or 'cabin' (the tug's cabin,
+    a place on its own, named as EXP-086's save has it)."""
+    if E.get(game, "p90") is None:
+        ship = E.add(game, EntityKind.PLACE, "the Orison", eid="p90")
+        E.add(game, EntityKind.PLACE, "Deck 2", eid="p91").parent_id = ship.id
+        E.add(game, EntityKind.PLACE, "the Magpie", eid="p92")
+        E.add(game, EntityKind.PLACE, "The Magpie's cabin, clamped to the Orison", eid="p93")
+    game.scene.place_id = {"orison": "p91", "magpie": "p92", "cabin": "p93"}[place]
+
+
+def test_a_floor_where_the_people_are_not_waits_until_they_face_it_there(gauged):
+    """EXP-087.F5: the Orison's O₂ at 0 while the crew sit in their own tug is the Orison's air, not theirs; the
+    director is not made to stage it there, and every viewer is told whose air it is."""
+    to_floor(gauged)
+    d = G.get(gauged, "o2")
+    assert d is not None
+    aboard(gauged, "orison")
+    home = G.measured_place(gauged, d)
+    assert home is not None and home.id == "p90"
+    assert G.away(gauged, d) == ""
+    aboard(gauged, "magpie")
+    assert (
+        G.away(gauged, d) == ""
+    )  # a place on its own the card never sends them to: not known, as before
+    d.thresholds[-1].direction = FLOOR + ", or crawls back to the Magpie"
+    assert G.away(gauged, d) == "the Magpie"
+    aboard(gauged, "cabin")
+    assert G.away(gauged, d) == "The Magpie's cabin, clamped to the Orison"
+    gauged.turn = 12
+    assert [x.id for x, _ in G.open_floors(gauged)] == ["o2"]  # still waiting
+    assert G.required_floors(gauged) == [] and G.director_reason(gauged) == ""
+    assert G.floor_beat_problems(gauged, beat("a quiet talk about home")) == []
+    text = P.director_user(gauged, PlayerAction(summary="x"), "the player asks")
+    assert "REQUIRED BEAT" not in text
+    assert "AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — O₂ (0%)" in text
+    assert "the reading is true of the Orison, not of their air here" in text
+    adj = G.planner_section(gauged, adjudicator=True)
+    assert (
+        "AT ITS FLOOR, NOT PLAYED YET" in adj
+        and "It is played when they face it in the Orison" in adj
+    )
+    assert "not of the air where you are (The Magpie's cabin" in G.actor_section(gauged, "lucy")
+    note = G.writer_note(gauged)[0]
+    assert "the people are in The Magpie's cabin" in note and "never put it on that air" in note
+    assert "prose that puts the reading on the air there is an invented fact" in G.critic_section(
+        gauged
+    )
+    aboard(gauged, "orison")  # back aboard: required again
+    assert G.director_reason(gauged) == f"O₂ is at its floor: {d.thresholds[-1].direction}"
+    assert "REQUIRED BEAT" in P.director_user(gauged, PlayerAction(summary="x"), "r")
+
+
+def test_a_floor_crossed_where_the_people_are_not_says_so_in_its_alert(gauged):
+    aboard(gauged, "cabin")
+    d = G.get(gauged, "o2")
+    assert d is not None
+    d.thresholds[-1].direction = FLOOR + ", or crawls back to the Magpie"
+    to_floor(gauged)
+    G.edit(gauged, "o2", 3)
+    gauged.gauge_alerts = []
+    commit(gauged, {}, displeased(gauged))
+    assert "The people are in The Magpie's cabin, clamped to the Orison" in gauged.gauge_alerts[0]

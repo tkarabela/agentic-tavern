@@ -305,7 +305,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         else:
             system = P.system(game, P.DIRECTOR_SYSTEM)
             output = director_output(  # TASK-034, TASK-045
-                dated=cal.active(game) is not None, floor=bool(G.open_floors(game))
+                dated=cal.active(game) is not None, floor=bool(G.required_floors(game))
             )
             direction = await ctx.planner.structured(
                 stage="director",

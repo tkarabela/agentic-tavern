@@ -35,9 +35,9 @@ from typing import TYPE_CHECKING
 from agentic_tavern.models import CardGauge, CardGauges, GaugeThreshold
 
 from . import entities as E
-from .enums import GaugeDirection, GaugeSource, GaugeStep
+from .enums import EntityKind, GaugeDirection, GaugeSource, GaugeStep
 from .ids import resolve
-from .state import GaugeChange, GaugeDef, Gauges
+from .state import Entity, GaugeChange, GaugeDef, Gauges
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -170,6 +170,84 @@ def open_floors(game: GameState) -> list[tuple[GaugeDef, GaugeThreshold]]:
     return [(d, t) for d, t in floors(game) if floor_open(game, d)]
 
 
+def required_floors(game: GameState) -> list[tuple[GaugeDef, GaugeThreshold]]:
+    """TASK-045: the open floors the director must stage now: those where the people are. A floor of a place they
+    are not in waits until they face it there (``away``)."""
+    return [(d, t) for d, t in open_floors(game) if not away(game, d)]
+
+
+def _names(key: str, text: str) -> int:
+    """Where in ``text`` (a key) the name ``key`` stands as words, its possessive too ('orisons'); -1 for nowhere."""
+    found = [
+        m.start()
+        for k in (key, key + "s")
+        if (m := re.search(rf"(?:^| ){re.escape(k)}(?: |$)", text))
+    ]
+    return min(found) if found else -1
+
+
+def measured_place(game: GameState, d: GaugeDef) -> Entity | None:
+    """The place a gauge measures: the known place its ``measures`` names first ("the breathable air aboard the
+    Orison": the Orison); None when it names none."""
+    text = E.key(d.measures)
+    if not text:
+        return None
+    best: tuple[int, int, Entity] | None = None
+    for p in E.of_kind(game, EntityKind.PLACE):
+        k = E.key(p.name)
+        if k and (at := _names(k, text)) >= 0 and (best is None or (at, -len(k)) < best[:2]):
+            best = (at, -len(k), p)
+    return best[2] if best else None
+
+
+def _chain(game: GameState, eid: str) -> list[str]:
+    """``eid`` and the places it is in, inmost first."""
+    out: list[str] = []
+    e = E.get(game, eid)
+    while e is not None and e.id not in out:
+        out.append(e.id)
+        e = E.get(game, e.parent_id) if e.parent_id else None
+    return out
+
+
+def _outside(game: GameState, d: GaugeDef, home: Entity) -> set[str]:
+    """The places the card's thresholds name that are not the measured place nor in it (The Orison's floor: "crawl
+    back to the Magpie")."""
+    text = E.key(" ".join(t.direction for t in d.thresholds))
+    return {
+        p.id
+        for p in E.of_kind(game, EntityKind.PLACE)
+        if (k := E.key(p.name))
+        and k not in E.key(home.name)
+        and home.id not in _chain(game, p.id)
+        and _names(k, text) >= 0
+    }
+
+
+def away(game: GameState, d: GaugeDef) -> str:
+    """TASK-045 (EXP-087.F5): where the people are, when the registry shows it is not inside the place the gauge
+    measures (The Orison's O₂ while the crew sit in their own tug); '' when they are there, or when it is not known
+    (the prompts are then as before). Known when the scene's place is in another place, or is, is in or by the name
+    before its first comma names a place the card's thresholds send the people to (the Magpie; ``The Magpie's cabin,
+    clamped to the Orison``)."""
+    home = measured_place(game, d)
+    here = E.get(game, game.scene.place_id) if game.scene.place_id else None
+    if home is None or here is None:
+        return ""
+    chain = _chain(game, here.id)
+    if home.id in chain:
+        return ""
+    outside = _outside(game, d, home)
+    head = E.key(re.split(r",| — | - ", here.name, maxsplit=1)[0])
+    if (
+        len(chain) > 1
+        or outside & set(chain)
+        or any(_names(E.key(p.name), head) >= 0 for p in (E.get(game, i) for i in outside) if p)
+    ):
+        return _location(game)
+    return ""
+
+
 # --- the one write path ---------------------------------------------------------------------------------------
 
 
@@ -181,6 +259,11 @@ def _alert(game: GameState, d: GaugeDef, before: int | None, after: int | None) 
     if now is None:
         assert was is not None  # noqa: S101 - they differ, so one of them is set
         note = f"{d.label} is back to {_shown(d, after)}: '{was.direction}' no longer holds"
+    elif at_floor(d, after) and (where := away(game, d)):  # TASK-045: not where the people are
+        note = (
+            f"{d.label} is at its floor ({_shown(d, after)}){_of(d)}: {now.direction}. The people are in {where}, "
+            f"whose air it does not measure: it is played when they face it there"
+        )
     elif at_floor(d, after):
         note = (
             f"{d.label} is at its floor ({_shown(d, after)}): {now.direction}. What it means must be played now; "
@@ -756,7 +839,7 @@ def director_reason(game: GameState) -> str:
     if game.gauge_alerts:
         return "a gauge crossed a threshold: " + "; ".join(game.gauge_alerts)
     if game.turn - game.last_director_turn >= FLOOR_DIRECTOR_PERIOD:
-        for d, t in open_floors(game):
+        for d, t in required_floors(game):
             return f"{d.label} is at its floor: {t.direction}"
     return ""
 
@@ -764,7 +847,7 @@ def director_reason(game: GameState) -> str:
 def floor_beat_problems(game: GameState, d: DirectorTurn) -> list[str]:
     """TASK-045, for the director's retry: with a floor still to be played, the chosen beat must stage it, and
     ``floor_beat`` quotes the words of the chosen beat's description that do (as a gauge change quotes its cause)."""
-    waiting = open_floors(game)
+    waiting = required_floors(game)
     if not waiting or not d.candidates:
         return []
     chosen = d.candidates[max(0, min(d.chosen_index, len(d.candidates) - 1))]
@@ -877,15 +960,17 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
             "A threshold in force shapes the beats; at a floor, the beat you choose stages what the floor means. A gauge "
             "moves only by the adjudicator, for a cause in its beat."
         )
-    waiting = open_floors(game)  # TASK-045
-    if director and waiting:
+    waiting, required = open_floors(game), required_floors(game)  # TASK-045
+    if director and required:
         lines += [
             f"REQUIRED BEAT — {d.label} is at its floor ({_shown(d, value(game, d.id))}) and what it means has not been "
             f"played yet: {t.direction}. The beat you choose stages it now, {_where(d)}. The reading is true: no beat "
             "doubts it, explains it away or lets the scene go on as before. In floor_beat, copy the words of the "
             "chosen beat's description that stage it."
-            for d, t in waiting
+            for d, t in required
         ]
+    if director:
+        lines += [_away_line(game, d, t) for d, t in waiting if (d, t) not in required]
     if adjudicator:
         lines.append(ADJUDICATOR_RULES)
     if adjudicator and waiting:
@@ -894,6 +979,7 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
             "this beat "
             "plays what that means (in what is done, said or suffered), record it as an accepted event and name it in "
             "floor_played, copied word for word; the floor is required until it is played."
+            + (f" {_away_line(game, d, t, head=False)}" if away(game, d) else "")
             for d, t in waiting
         ]
     return "\n".join(lines)
@@ -907,6 +993,12 @@ def critic_section(game: GameState) -> str:
         return ""
     lines = [
         f"- {d.label} {_shown(d, value(game, d.id))}{_of(d)}, at its floor: {t.direction}"
+        + (
+            f" The people are in {where}, whose air it does not measure: prose that puts the reading on the air "
+            "there is an invented fact"
+            if (where := away(game, d))
+            else ""
+        )
         for d, t in found
     ]
     return (
@@ -934,6 +1026,22 @@ def _where(d: GaugeDef) -> str:
     )
 
 
+def _away_line(game: GameState, d: GaugeDef, t: GaugeThreshold, *, head: bool = True) -> str:
+    """TASK-045 (EXP-087.F5): a floor that waits where the people are not, for the director and the adjudicator."""
+    home = measured_place(game, d)
+    there = home.name if home is not None else "where it measures"
+    lead = (
+        f"AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. "
+        if head
+        else ""
+    )
+    return (
+        f"{lead}The people are in {away(game, d)}, whose air it does not measure: the reading is true of {there}, "
+        f"not of their air here. It is played when they face it in {there} (going back in, or what keeps them out), "
+        "never by putting it on the air here."
+    )
+
+
 def actor_section(game: GameState, cid: str) -> str:
     """What an actor perceives of the gauges: the numbers it can read, and the conditions in force ("" for none)."""
     if active(game) is None:
@@ -945,7 +1053,11 @@ def actor_section(game: GameState, cid: str) -> str:
             "Readings: " + "; ".join(f"{d.label} {_shown(d, value(game, d.id))}" for d in readable)
         )
     lines += [
-        f"Now{_of(d)}, a true reading: {t.direction}"
+        f"Now{_of(d)}, a true reading of {home.name}, not of the air where you are ({where}): {t.direction}"
+        if at_floor(d, value(game, d.id))
+        and (where := away(game, d))
+        and (home := measured_place(game, d))
+        else f"Now{_of(d)}, a true reading: {t.direction}"
         if at_floor(d, value(game, d.id))
         else f"Now: {t.direction}"
         for d, t in conditions(game)
@@ -958,7 +1070,11 @@ def writer_note(game: GameState) -> list[str]:
     if active(game) is None:
         return []
     lines = [
-        f"{d.label} at its floor, a fact of this scene — show it {_where(d)}; never deny it or doubt the reading: "
+        f"{d.label} at its floor{_of(d)}, a true reading — the people are in {where}, whose air it does not "
+        "measure: their air here is not this reading, never put it on that air; show what it means for them from "
+        f"here, and never doubt the reading: {t.direction}"  # TASK-045 (EXP-087.F5)
+        if at_floor(d, value(game, d.id)) and (where := away(game, d))
+        else f"{d.label} at its floor, a fact of this scene — show it {_where(d)}; never deny it or doubt the reading: "
         f"{t.direction}"  # TASK-045
         if at_floor(d, value(game, d.id))
         else f"In force now — show it in the prose: {t.direction}"
