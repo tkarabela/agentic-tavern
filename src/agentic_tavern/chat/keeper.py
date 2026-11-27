@@ -29,8 +29,9 @@ You are given the book's index, the entries the new passage touches, and the new
 - "present": everyone and everything that is in the scene at the end of the passage, by the name in the book (or \
 the new name). Not {user}: {user} is the player and gets no entry.
 - "entries": only the entries to add or change.
-  - Add an entry for a named or steadily described person, place, thing or group that the story treats as more than \
-scenery. Give its kind and the other names the story has used for it.
+  - Add an entry for every person, place, thing or group the passage names or keeps referring to, even one that is \
+only spoken of: someone who is talked about, a place someone plans to go, a contract, a key or a letter handed over. \
+Leave out only passing scenery. Give its kind and the other names the story has used for it.
   - Write "about" (60 to 120 words, plain prose, no lists) once there is something to say: who or what it is, looks \
 and manner in a phrase, ties to {user} and to others. Keep what the story established: names, ages, roles, numbers, \
 promises. What a character only said or claimed is written as their claim ("she says she is the duke's niece").

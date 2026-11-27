@@ -35,6 +35,8 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.asks]             # the list of what each NPC asked for, rebuilt every few turns after the prose
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+[planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
+extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
 
 # The artistic model: writes the story prose as plain text (streamed).
 # Any OpenAI-compatible local server works: KoboldCpp (:5001), llama.cpp server (:8080),
@@ -136,7 +138,8 @@ mode = "staged"
 # chapter's core (the entries most present in the history kept) is chosen at each cut and sent in the World Info
 # (before) marker, unchanged until the next cut so the cache holds; the others go in at book_depth messages from the
 # end. book_core_tokens and book_tokens are their budgets. keeper_timeout_s: past it the turn ends with the book as it
-# was, and the next keeper reads what it missed (at most keeper_turns exchanges).
+# was, and the next keeper reads what it missed (at most keeper_turns exchanges). keeper_every: the keeper runs
+# after every n-th reply and reads the exchanges since the last.
 [chat]
 preset = ""
 prompt_tokens = 32000
@@ -148,6 +151,7 @@ book_tokens = 1200
 book_depth = 3
 keeper_timeout_s = 60
 keeper_turns = 3
+keeper_every = 1
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

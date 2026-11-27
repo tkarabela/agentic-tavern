@@ -28,6 +28,47 @@ KINDS = ("person", "place", "thing", "group")
 STATUSES = ("in play", "away", "gone")
 CHARS_PER_TOKEN = 3.6  # as ``prompt.CHARS_PER_TOKEN``: the cap's estimate
 MIN_QUOTE_WORDS = 3  # a quoted span this long in an entry must be found in the chat
+# words that are never a name of their own: as an alias they would name every message (seen on the canary: "he")
+NOT_NAMES = frozenset(
+    [
+        "i",
+        "me",
+        "my",
+        "you",
+        "your",
+        "he",
+        "him",
+        "his",
+        "she",
+        "her",
+        "hers",
+        "it",
+        "its",
+        "we",
+        "us",
+        "our",
+        "they",
+        "them",
+        "their",
+        "this",
+        "that",
+        "these",
+        "those",
+        "here",
+        "there",
+        "someone",
+        "something",
+        "somebody",
+        "everyone",
+        "man",
+        "woman",
+        "boy",
+        "girl",
+        "person",
+        "thing",
+        "place",
+    ]
+)
 
 
 class BookEntry(BaseModel):
@@ -285,7 +326,7 @@ def merge(
     touched: set[int] = set()
     for kept in answer.entries:
         name = kept.name.strip()
-        if not name or norm(name) in players:
+        if not name or norm(name) in players or norm(name) in NOT_NAMES:
             continue
         entry = book.find(name) or next(
             (e for a in kept.aliases if (e := book.find(a)) is not None), None
@@ -301,7 +342,8 @@ def merge(
         for given in [name, *kept.aliases]:
             alias = given.strip()
             other = book.find(alias)
-            if alias and norm(alias) not in players and other is None:
+            key = norm(alias)
+            if key and key not in players and key not in NOT_NAMES and other is None:
                 entry.aliases.append(alias)
                 changed.append("alias")
         if kept.kind in KINDS and (new or not entry.locked):

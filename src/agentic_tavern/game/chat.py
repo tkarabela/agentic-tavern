@@ -266,7 +266,10 @@ async def keep(game: GameState, ctx: TurnContext) -> None:
     book = chat.book
     settings = ctx.settings.chat
     lines = chat_lines(game)
-    first = max(book.kept_to + 1, game.turn - max(settings.keeper_turns, 1) + 1, 0)
+    every = max(settings.keeper_every, 1)
+    if game.turn % every:
+        return
+    first = max(book.kept_to + 1, game.turn - max(settings.keeper_turns, every) + 1, 0)
     passage = [x for x in lines if x.turn >= first]
     if not passage:
         return

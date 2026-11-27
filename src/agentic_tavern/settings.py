@@ -300,6 +300,9 @@ class ChatSettings:
     book_depth: int = 3
     keeper_timeout_s: float = 60.0  # past it the turn ends with the book as it was
     keeper_turns: int = 3  # the most exchanges one keeper call reads (after a failed one)
+    keeper_every: int = (
+        1  # the keeper runs after every n-th reply, and reads the exchanges since the last
+    )
 
     def __post_init__(self) -> None:
         if self.prompt_tokens and self.cut_tokens >= self.prompt_tokens:

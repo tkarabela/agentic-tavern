@@ -455,3 +455,26 @@ def test_the_book_through_the_api(book_client):
     wait(client, gid)
     client.post(f"/api/games/{gid}/undo")
     assert client.get(f"/api/games/{gid}/book").json()["entries"][0]["lately"] == "owes a favour"
+
+
+def test_a_pronoun_or_a_bare_word_is_never_a_name():
+    book = Book()
+    merge(
+        book,
+        answer(
+            ["he"], kept("the debtor", ABOUT, aliases=["he", "the man", "Old Corvel"]), kept("She")
+        ),
+        1,
+        "",
+    )
+    (debtor,) = book.entries
+    assert debtor.aliases == ["Old Corvel"] and book.present == []
+
+
+def test_the_keeper_can_run_every_nth_reply_and_reads_what_came_since(chat_game, tmp_path):
+    planner = FakeLLM({"keeper": [answer(["Wren"], kept("Wren", ABOUT)), answer(["Wren"])]})
+    writer = FakeLLM({}, prose=["One.", "Two.", "Three.", "Four."], model="w")
+    ctx = ctx_book(planner, writer, tmp_path, keeper_every=2)
+    for text in ("a", "b", "c", "d"):
+        asyncio.run(C.run_chat_turn(chat_game, text, ctx))
+    assert [s.data["turns"] for s in _steps(chat_game, "keeper")] == [[0, 1, 2], [3, 4]]
