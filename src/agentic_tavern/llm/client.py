@@ -419,8 +419,14 @@ class LLMClient:
         stop: tuple[str, ...] = (),
         retries: int = 1,
         session: str | None = None,
+        sampling: Mapping[str, float] | None = None,
+        clean: bool = True,
     ) -> str:
-        """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive."""
+        """Stream plain-text prose. ``on_delta(text_so_far)`` is called as tokens arrive.
+
+        ``sampling``: more samplers (``top_p``, the penalties) sent beside the temperature, under what the config's
+        ``extra`` sets. ``clean`` False: the text is only stripped (no speaker label taken off, no cut sentence
+        trimmed), as a chat client keeps a reply."""
         cfg = self.config
         stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
         params = self.params(
@@ -429,6 +435,8 @@ class LLMClient:
             max_tokens,
             session=session,
         )
+        if sampling:
+            params: dict[str, Any] = {**sampling, **params}
         last_error = ""
         for attempt in range(1, retries + 2):
             call = LLMCall(
@@ -482,13 +490,15 @@ class LLMClient:
             call.latency_s = self._elapsed(call, started)
             call.raw_response = text
             self._check_cut(call, messages, params["max_tokens"])
-            cleaned = clean_prose(text, truncated=finish == "length")
+            cleaned = clean_prose(text, truncated=finish == "length") if clean else text.strip()
             if not cleaned:
                 call.error = "empty response"
                 last_error = call.error
                 continue
             if finish == "length":
-                call.error = "truncated at max_tokens (trimmed to last full sentence)"
+                call.error = "truncated at max_tokens" + (
+                    " (trimmed to last full sentence)" if clean else ""
+                )
             call.ok = True
             if on_delta:
                 on_delta(cleaned)

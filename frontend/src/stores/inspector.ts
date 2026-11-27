@@ -265,12 +265,44 @@ export const useInspectorStore = defineStore("inspector", () => {
     try {
       const { game_id } = await call(
         client.POST("/api/games", {
-          body: { run_id: s.run_id, card_id: cardId, greeting: openings.value[cardId] ?? 0 },
+          body: {
+            run_id: s.run_id,
+            card_id: cardId,
+            greeting: openings.value[cardId] ?? 0,
+            mode: "staged",
+            player: "",
+          },
         }),
       );
       return game_id;
     } catch (e) {
       status.value = `Could not start game: ${errorMessage(e)}`;
+      void models.check(true);
+      return null;
+    }
+  }
+
+  /** Start a chat game (TASK-047) of the card for the selected saved player: no ingestion, the card's own text. */
+  async function startChat(cardId: string): Promise<string | null> {
+    if (!playerSlug.value) {
+      status.value = "Save the player first: a chat game is played by a saved player.";
+      return null;
+    }
+    try {
+      const { game_id } = await call(
+        client.POST("/api/games", {
+          body: {
+            run_id: "",
+            card_id: cardId,
+            mode: "chat",
+            player: playerSlug.value,
+            greeting: openings.value[cardId] ?? 0,
+          },
+        }),
+      );
+      return game_id;
+    } catch (e) {
+      status.value = `Could not start the chat: ${errorMessage(e)}`;
       void models.check(true);
       return null;
     }
@@ -306,5 +338,6 @@ export const useInspectorStore = defineStore("inspector", () => {
     removePortrait,
     startIngest,
     startGame,
+    startChat,
   };
 });

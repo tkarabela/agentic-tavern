@@ -4,6 +4,7 @@ import MarkdownText from "@/components/common/MarkdownText.vue";
 import { useGameStore } from "@/stores/game";
 
 import CharAvatar from "./CharAvatar.vue";
+import EditableText from "./EditableText.vue";
 import StepRow from "./StepRow.vue";
 
 defineProps<{ entry: EntryView }>();
@@ -15,7 +16,8 @@ const game = useGameStore();
     <div class="meta speaker">
       <CharAvatar id="player" size="tiny" />{{ game.nameOf("player") }} · turn {{ entry.turn }}
     </div>
-    <MarkdownText class="bubble" :text="entry.text" />
+    <div v-if="game.isChat" class="bubble"><EditableText :entry-id="entry.id" :text="entry.text" /></div>
+    <MarkdownText v-else class="bubble" :text="entry.text" />
   </div>
   <div v-else-if="entry.kind === 'prose'" class="msg prose" :class="{ streaming: entry.streaming }">
     <div class="meta speakers">
@@ -33,7 +35,12 @@ const game = useGameStore();
       </button>
     </div>
     <div class="bubble">
-      <MarkdownText v-if="entry.text" :text="entry.text" />
+      <EditableText
+        v-if="entry.text && game.isChat && !entry.streaming"
+        :entry-id="entry.id"
+        :text="entry.text"
+      />
+      <MarkdownText v-else-if="entry.text" :text="entry.text" />
       <p v-else class="muted">…</p>
       <span v-if="entry.streaming" class="caret">▍</span>
     </div>

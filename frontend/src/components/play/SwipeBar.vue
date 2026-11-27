@@ -43,7 +43,11 @@ const game = useGameStore();
       <button
         type="button"
         class="link-btn"
-        :title="`Run turn ${String(game.world.turn)} again from scratch: new NPC reactions and outcomes. The current outcome stays available as a variant.`"
+        :title="
+          game.isChat
+            ? `Write the reply to turn ${String(game.world.turn)} again. The current reply stays available as a variant.`
+            : `Run turn ${String(game.world.turn)} again from scratch: new NPC reactions and outcomes. The current outcome stays available as a variant.`
+        "
         @click="game.reroll()"
       >
         ↻ reroll turn {{ game.world.turn }}

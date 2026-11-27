@@ -1147,6 +1147,16 @@
             "title": "Depth Prompt",
             "type": "string"
           },
+          "depth_prompt_depth": {
+            "default": 4,
+            "title": "Depth Prompt Depth",
+            "type": "integer"
+          },
+          "depth_prompt_role": {
+            "default": "system",
+            "title": "Depth Prompt Role",
+            "type": "string"
+          },
           "description": {
             "default": "",
             "title": "Description",
@@ -1232,6 +1242,8 @@
           "tags",
           "character_book",
           "depth_prompt",
+          "depth_prompt_depth",
+          "depth_prompt_role",
           "calendar",
           "gauges",
           "char_counts"
@@ -1828,6 +1840,98 @@
         "title": "CharacterRecord",
         "type": "object"
       },
+      "ChatState": {
+        "description": "TASK-047.2: what a chat game plays from: the card's own text and the persona's, kept from its start. The chat is\nthe transcript's player and prose entries.",
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/NormalizedCard"
+          },
+          "cut": {
+            "default": 0,
+            "title": "Cut",
+            "type": "integer"
+          },
+          "persona": {
+            "default": "",
+            "title": "Persona",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card",
+          "persona",
+          "cut"
+        ],
+        "title": "ChatState",
+        "type": "object"
+      },
+      "ChatStep": {
+        "description": "TASK-047: a chat game's writer call: the preset it was built from and what the request left out.",
+        "properties": {
+          "cap": {
+            "default": 0,
+            "title": "Cap",
+            "type": "integer"
+          },
+          "cut": {
+            "default": 0,
+            "title": "Cut",
+            "type": "integer"
+          },
+          "injections": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Injections",
+            "type": "array"
+          },
+          "kind": {
+            "const": "chat",
+            "default": "chat",
+            "title": "Kind",
+            "type": "string"
+          },
+          "messages": {
+            "default": 0,
+            "title": "Messages",
+            "type": "integer"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "preset": {
+            "default": "",
+            "title": "Preset",
+            "type": "string"
+          },
+          "preset_sha": {
+            "default": "",
+            "title": "Preset Sha",
+            "type": "string"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "model",
+          "preset",
+          "preset_sha",
+          "messages",
+          "tokens",
+          "cap",
+          "cut",
+          "injections"
+        ],
+        "title": "ChatStep",
+        "type": "object"
+      },
       "ClockStep": {
         "description": "TASK-042.1: one advance of the scene's clock, by the turn and what caused it.",
         "properties": {
@@ -2378,6 +2482,66 @@
         "title": "DirectorStep",
         "type": "object"
       },
+      "EditRequest": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "EditRequest",
+        "type": "object"
+      },
+      "EditResult": {
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id"
+        ],
+        "title": "EditResult",
+        "type": "object"
+      },
+      "EditStep": {
+        "description": "TASK-047.8: a message of a chat game edited by the player (later turns are built on the new text).",
+        "properties": {
+          "after": {
+            "default": "",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "default": "",
+            "title": "Before",
+            "type": "string"
+          },
+          "entry_id": {
+            "default": -1,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "edit",
+            "default": "edit",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entry_id",
+          "before",
+          "after"
+        ],
+        "title": "EditStep",
+        "type": "object"
+      },
       "Elapsed": {
         "description": "TASK-042.2: how much in-world time a beat takes, as the adjudicator labels it; the code gives the minutes\n(``scene_clock.STEP_MINUTES``).",
         "enum": [
@@ -2869,6 +3033,15 @@
         "title": "GameCreated",
         "type": "object"
       },
+      "GameMode": {
+        "description": "TASK-047.1: how a game is played, chosen when it is created.",
+        "enum": [
+          "staged",
+          "chat"
+        ],
+        "title": "GameMode",
+        "type": "string"
+      },
       "GameSummary": {
         "properties": {
           "card_id": {
@@ -3144,6 +3317,16 @@
             "title": "Chapters",
             "type": "array"
           },
+          "chat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "climax_answers": {
             "items": {
               "type": "string"
@@ -3374,6 +3557,10 @@
             "title": "Milestone Status",
             "type": "object"
           },
+          "mode": {
+            "$ref": "#/components/schemas/GameMode",
+            "default": "staged"
+          },
           "npc_state": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NPCRuntime"
@@ -3601,7 +3788,9 @@
           "last_seen",
           "gauges",
           "gauge_log",
-          "gauge_alerts"
+          "gauge_alerts",
+          "mode",
+          "chat"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -5180,13 +5369,28 @@
             "title": "Greeting",
             "type": "integer"
           },
+          "mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GameMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "player": {
+            "default": "",
+            "title": "Player",
+            "type": "string"
+          },
           "run_id": {
+            "default": "",
             "title": "Run Id",
             "type": "string"
           }
         },
         "required": [
-          "run_id",
           "card_id"
         ],
         "title": "NewGame",
@@ -5212,6 +5416,156 @@
           "note"
         ],
         "title": "NewPerson",
+        "type": "object"
+      },
+      "NormalizedCard": {
+        "properties": {
+          "alternate_greetings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternate Greetings",
+            "type": "array"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar"
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "character_book": {
+            "items": {
+              "$ref": "#/components/schemas/LoreEntry"
+            },
+            "title": "Character Book",
+            "type": "array"
+          },
+          "creator": {
+            "default": "",
+            "title": "Creator",
+            "type": "string"
+          },
+          "creator_notes": {
+            "default": "",
+            "title": "Creator Notes",
+            "type": "string"
+          },
+          "depth_prompt": {
+            "default": "",
+            "title": "Depth Prompt",
+            "type": "string"
+          },
+          "depth_prompt_depth": {
+            "default": 4,
+            "title": "Depth Prompt Depth",
+            "type": "integer"
+          },
+          "depth_prompt_role": {
+            "default": "system",
+            "title": "Depth Prompt Role",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "first_mes": {
+            "default": "",
+            "title": "First Mes",
+            "type": "string"
+          },
+          "gauges": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gauges"
+          },
+          "mes_example": {
+            "default": "",
+            "title": "Mes Example",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "personality": {
+            "default": "",
+            "title": "Personality",
+            "type": "string"
+          },
+          "post_history_instructions": {
+            "default": "",
+            "title": "Post History Instructions",
+            "type": "string"
+          },
+          "scenario": {
+            "default": "",
+            "title": "Scenario",
+            "type": "string"
+          },
+          "source_file": {
+            "title": "Source File",
+            "type": "string"
+          },
+          "spec": {
+            "title": "Spec",
+            "type": "string"
+          },
+          "system_prompt": {
+            "default": "",
+            "title": "System Prompt",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_id",
+          "source_file",
+          "spec",
+          "name",
+          "description",
+          "personality",
+          "scenario",
+          "first_mes",
+          "alternate_greetings",
+          "mes_example",
+          "system_prompt",
+          "post_history_instructions",
+          "creator_notes",
+          "creator",
+          "tags",
+          "character_book",
+          "depth_prompt",
+          "depth_prompt_depth",
+          "depth_prompt_role",
+          "calendar",
+          "gauges"
+        ],
+        "title": "NormalizedCard",
         "type": "object"
       },
       "OOCRequest": {
@@ -6680,9 +7034,11 @@
                 "arc_planner": "#/components/schemas/ArcPlannerStep",
                 "asks": "#/components/schemas/AsksStep",
                 "chapter_opening": "#/components/schemas/NarrationStep",
+                "chat": "#/components/schemas/ChatStep",
                 "commit": "#/components/schemas/CommitStep",
                 "continuity": "#/components/schemas/ContinuityStep",
                 "director": "#/components/schemas/DirectorStep",
+                "edit": "#/components/schemas/EditStep",
                 "empty": "#/components/schemas/EmptyStep",
                 "epilogue": "#/components/schemas/NarrationStep",
                 "interpreter": "#/components/schemas/InterpreterStep",
@@ -6742,6 +7098,12 @@
               },
               {
                 "$ref": "#/components/schemas/AsksStep"
+              },
+              {
+                "$ref": "#/components/schemas/ChatStep"
+              },
+              {
+                "$ref": "#/components/schemas/EditStep"
               },
               {
                 "$ref": "#/components/schemas/EmptyStep"
@@ -7880,6 +8242,105 @@
           }
         },
         "summary": "Step Calls"
+      }
+    },
+    "/api/games/{game_id}/entries/{entry_id}/edit": {
+      "post": {
+        "description": "Rewrite a message of a chat game, the player's or the writer's: later turns are built on the new text.",
+        "operationId": "edit_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Edit Entry"
       }
     },
     "/api/games/{game_id}/events": {

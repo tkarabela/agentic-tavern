@@ -36,6 +36,8 @@ export const useGameStore = defineStore("game", () => {
   let applied = 0; // views taken in so far
 
   const streaming = computed(() => entries.value.some((e) => e.streaming));
+  /** A chat game (TASK-047): the raw chat and one writer call a turn; no world state to show. */
+  const isChat = computed(() => world.value?.mode === "chat");
   /** The cast: the card's characters, then the people introduced in play (0.4.1). */
   const characters = computed(() => [...(base.value?.characters ?? []), ...(world.value?.extras ?? [])]);
   /** The card's character when it is the only primary one: their avatar is the card's image. */
@@ -159,6 +161,18 @@ export const useGameStore = defineStore("game", () => {
     act(() => call(client.POST("/api/games/{game_id}/retry-start", { params: path() })), true);
   const swipe = (index: number) =>
     act(() => call(client.POST("/api/games/{game_id}/swipe", { params: path(), body: { index } })), false);
+  /** Rewrite a message of a chat game, the player's or the writer's (later turns are built on the new text). */
+  const edit = (entryId: number, text: string) =>
+    act(
+      () =>
+        call(
+          client.POST("/api/games/{game_id}/entries/{entry_id}/edit", {
+            params: { path: { game_id: id.value ?? "", entry_id: entryId } },
+            body: { text },
+          }),
+        ),
+      false,
+    );
   /** Give a person introduced in play an actor of their own; `brief` (the player's description) is canon. */
   const makeActor = (characterId: string, brief: string) =>
     act(
@@ -203,6 +217,7 @@ export const useGameStore = defineStore("game", () => {
     connectionError,
     notices,
     streaming,
+    isChat,
     characters,
     cardCharacter,
     nameOf,
@@ -215,6 +230,7 @@ export const useGameStore = defineStore("game", () => {
     retryStart,
     swipe,
     makeActor,
+    edit,
     fork,
   };
 });

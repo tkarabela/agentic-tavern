@@ -27,6 +27,8 @@ from .schemas import (
     Accepted,
     BaseView,
     ChapterRequest,
+    EditRequest,
+    EditResult,
     EntryView,
     ErrorDetail,
     ForkRequest,
@@ -72,7 +74,7 @@ router = APIRouter(
 
 @router.post("")
 async def create_game(req: NewGame, games: GamesDep) -> GameCreated:
-    game = games.create(req.run_id, req.card_id, req.greeting)
+    game = games.create(req.run_id, req.card_id, req.greeting, req.mode, req.player)
     return GameCreated(game_id=game.game_id)
 
 
@@ -218,6 +220,12 @@ async def edit_gauge(game_id: str, gauge_id: str, req: GaugeEdit, games: GamesDe
     """Set one of the card's gauges (the status line's numbers) to a value, or remove it (no value). It goes through
     the gauges' one write path, clamped to the range and logged; the next reply's status line shows it."""
     return GaugeEdited(change=games.edit_gauge(game_id, gauge_id, req.value, req.note))
+
+
+@router.post("/{game_id}/entries/{entry_id}/edit")
+async def edit_entry(game_id: str, entry_id: int, req: EditRequest, games: GamesDep) -> EditResult:
+    """Rewrite a message of a chat game, the player's or the writer's: later turns are built on the new text."""
+    return EditResult(entry_id=games.edit(game_id, entry_id, req.text))
 
 
 @router.post("/{game_id}/undo")

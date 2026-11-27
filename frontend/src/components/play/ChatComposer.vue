@@ -31,7 +31,11 @@ function onKey(ev: KeyboardEvent): void {
       v-model="text"
       rows="2"
       :disabled="closed"
-      placeholder="What do you do or say? (Enter to send, Shift+Enter for a new line, ((…)) for out-of-character, e.g. ((Finish this chapter.)) or ((skip to the morning)))"
+      :placeholder="
+        game.isChat
+          ? 'What do you do or say? (Enter to send, Shift+Enter for a new line)'
+          : 'What do you do or say? (Enter to send, Shift+Enter for a new line, ((…)) for out-of-character, e.g. ((Finish this chapter.)) or ((skip to the morning)))'
+      "
       @keydown="onKey"
     ></textarea>
     <div class="composer-buttons">

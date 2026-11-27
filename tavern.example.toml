@@ -120,6 +120,22 @@ writer_prompt_tokens = 0
 # The finale's answer read in a planner call of its own (stage `answer`); set false for a local ~30B planner, where
 # the adjudicator's own label is the safer one for now.
 finale_answer_read = true
+# The mode a new game is played in, unless it is created with one: "staged" (the turn's stages above) or "chat": the
+# raw chat and one writer call a turn, its request built as SillyTavern builds it from a preset, the card's own text
+# and the persona ([chat] below). A chat game needs no ingestion; it is started from a card for a saved player.
+mode = "staged"
+
+# The chat mode. preset: a SillyTavern chat-completion preset file (exported from SillyTavern; a path relative to this
+# file's folder); empty: the engine's own plain one. The preset's samplers (temperature, top_p, the penalties) and
+# max tokens are sent; [writer] temperature and [writer.roles.chat] override them. prompt_tokens: the cap on the
+# request (estimated on the large side); over it the oldest exchanges are left out, so many at a time that the request
+# falls cut_tokens under the cap, and the request keeps the same beginning until the next cut (a provider's prompt
+# cache keeps matching). The chat itself is never cut. 0: no cap. max_tokens: the reply's; 0: the preset's.
+[chat]
+preset = ""
+prompt_tokens = 32000
+cut_tokens = 8000
+max_tokens = 0
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

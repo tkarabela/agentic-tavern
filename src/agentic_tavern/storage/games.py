@@ -26,6 +26,7 @@ from . import portraits, traces
 from .files import checked_id, timestamp_id, write_atomic_bytes, write_model
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from agentic_tavern.game.state import Entry, GameState
@@ -167,6 +168,27 @@ class GameStore:
     def load_snapshot(self, game: GameState, turn: int | None = None) -> GameState | None:
         """The state before ``turn`` (default: the latest turn), without deleting the snapshot."""
         return _read(self._snapshot(game.game_id, game.turn if turn is None else turn))
+
+    def rewrite(
+        self, game: GameState, after_turn: int, change: Callable[[GameState], object]
+    ) -> int:
+        """TASK-047.8: apply ``change`` to every saved state that holds turn ``after_turn``: the undo snapshots from
+        before later turns and the latest turn's swipe variants, so an edit of an earlier message survives an undo, a
+        reroll and a swipe. Returns how many were rewritten."""
+        done = 0
+        for n, _, path in self._snapshots(game.game_id):
+            state = _read(path) if n > after_turn else None
+            if state is not None:
+                change(state)
+                self._write(path, state)
+                done += 1
+        for i in range(self.variant_count(game)):
+            state = self.load_variant(game, i)
+            if state is not None and game.turn > after_turn:
+                change(state)
+                self.save_variant(state, i)
+                done += 1
+        return done
 
     # --- swipes: alternative outcomes of the latest turn --------------------------------------------------------
 
