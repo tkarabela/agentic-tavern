@@ -32,7 +32,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agentic_tavern.game.chat import edit_message, new_chat_game, run_chat_turn, start_chat
+from agentic_tavern.game.chat import (
+    edit_book,
+    edit_message,
+    new_chat_game,
+    run_chat_turn,
+    start_chat,
+)
 from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.enums import ActionKind, ChapterChoice, EntryKind, GameMode, StepKind
 from agentic_tavern.game.migrations import load_game
@@ -55,7 +61,7 @@ if TYPE_CHECKING:
     from agentic_tavern.llm.trace import LLMCall
     from agentic_tavern.settings import LLMConfig, Settings
 
-type ActionName = Literal["opening", "turn", "continue", "end", "make_actor", "edit"]
+type ActionName = Literal["opening", "turn", "continue", "end", "make_actor", "edit", "book"]
 
 
 @dataclass(frozen=True)
@@ -67,7 +73,12 @@ class Action:
     text: str = ""  # turn: the player's input
     character_id: str = ""  # make_actor
     brief: str = ""  # make_actor
-    entry_id: int = -1  # edit (TASK-047.8): the message edited; ``text`` is its new text
+    entry_id: int = (
+        -1
+    )  # edit (TASK-047.8): the message edited; ``text`` is its new text. book: the entry
+    changes: tuple[
+        tuple[str, object], ...
+    ] = ()  # book (TASK-048.7): the player's changes to the entry
 
 
 def actions(game: GameState) -> list[Action]:
@@ -102,6 +113,11 @@ def actions(game: GameState) -> list[Action]:
                         text=st.data.get("after", ""),
                         entry_id=st.data.get("entry_id", -1),
                     )
+                )
+            if st and st.name == StepKind.BOOK:
+                changes = tuple((st.data.get("changes") or {}).items())
+                out.append(
+                    Action("book", turn, entry_id=st.data.get("entry_id", -1), changes=changes)
                 )
             if st and st.name == StepKind.PROMOTE and st.data.get("manual"):
                 character = st.data.get("character") or {}
@@ -175,6 +191,10 @@ async def _edit(game: GameState, action: Action) -> None:
     edit_message(game, action.entry_id, action.text)
 
 
+async def _edit_book(game: GameState, action: Action) -> None:
+    edit_book(game, action.entry_id, dict(action.changes))
+
+
 def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object, object, None]:
     chat = game.mode == GameMode.CHAT
     if action.kind == "opening":
@@ -183,6 +203,8 @@ def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object
         return (run_chat_turn if chat else run_turn)(game, action.text, ctx)
     if action.kind == "edit":
         return _edit(game, action)
+    if action.kind == "book":
+        return _edit_book(game, action)
     if action.kind == "continue":
         return continue_story(game, ctx)
     if action.kind == "end":
@@ -205,7 +227,7 @@ async def _play(game: GameState, ctx: TurnContext, action: Action) -> None:
     try:
         await _work(game, ctx, action)
     except Exception as exc:  # noqa: BLE001 - as a background turn: the failure goes into the transcript
-        if action.kind not in ("make_actor", "edit"):  # its step shows the failure
+        if action.kind not in ("make_actor", "edit", "book"):  # its step shows the failure
             add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
     finally:
         game.busy, game.current_step = False, ""

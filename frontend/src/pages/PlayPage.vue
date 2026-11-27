@@ -8,6 +8,7 @@ import ChatLog from "@/components/play/ChatLog.vue";
 import ChatComposer from "@/components/play/ChatComposer.vue";
 import PlayHeader from "@/components/play/PlayHeader.vue";
 import StatePanels from "@/components/play/StatePanels.vue";
+import BookPanel from "@/components/play/panels/BookPanel.vue";
 import { storageGet, storageSet } from "@/lib/storage";
 import { useGameStore } from "@/stores/game";
 import { useModelsStore } from "@/stores/models";
@@ -42,7 +43,7 @@ onUnmounted(() => {
 <template>
   <div class="play-page">
     <PlayHeader v-model:show-internals="showInternals" />
-    <div class="play-layout" :class="{ 'chat-mode': game.isChat }">
+    <div class="play-layout" :class="{ 'chat-mode': game.isChat && !game.book?.entries.length }">
       <section class="chat-col">
         <ChatLog :class="{ 'hide-internals': !showInternals }" />
         <ChapterChoice />
@@ -50,6 +51,10 @@ onUnmounted(() => {
       </section>
       <aside v-if="!game.isChat" class="state-col">
         <StatePanels />
+      </aside>
+      <aside v-else-if="game.book?.entries.length" class="state-col">
+        <h3>Book</h3>
+        <BookPanel :book="game.book" :busy="game.busy" @change="(eid, ch) => void game.editBook(eid, ch)" />
       </aside>
     </div>
   </div>

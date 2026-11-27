@@ -158,6 +158,22 @@ class MakeActorRequest(BaseModel):
     brief: str = ""  # the player's description of the person: canon (traits, past, ties); empty: from the story
 
 
+class BookEdit(BaseModel):
+    """TASK-048.7: the player's change to an entry of a chat game's book; only the fields given change. A change
+    to the name or the text locks the entry against the keeper unless ``locked`` is given too."""
+
+    name: str | None = None
+    kind: str | None = None
+    aliases: list[str] | None = None
+    about: str | None = None
+    where: str | None = None
+    lately: str | None = None
+    status: str | None = None
+    pinned: bool | None = None
+    locked: bool | None = None
+    deleted: bool | None = None
+
+
 class GaugeEdit(BaseModel):
     """TASK-036: the player's edit of one of the card's gauges."""
 
