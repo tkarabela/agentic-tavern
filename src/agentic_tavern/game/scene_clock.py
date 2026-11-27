@@ -5,8 +5,9 @@ and cause), so the time is a fold over its steps and undo, swipes and forks cut 
 Every played turn moves it on: the adjudicator labels how long the beat takes (``SceneUpdate.elapsed``), the code
 gives the minutes, and a turn it gives none for takes the default of the player's input (its materiality), so the
 clock cannot stall. It never goes back. A step of hours is the player's (their wait, rest, sleep or skip, or a
-journey they make), and the day turns only by the player: without their skip the clock holds at the end of the night
-(``hold``). ``scene.time`` is rendered from it, at the precision the game opened with (``time_labels``).
+journey they make): without their skip a longer step holds at the end of the night (``hold``), while a beat's own
+time passes it (TASK-046.1); on a card with a calendar the day turns only by the player, and a night played through
+runs on. ``scene.time`` is rendered from it, at the precision the game opened with (``time_labels``).
 
 Times set in the story (a meeting, the start of an event, a card's countdown) are held on the clock as appointments
 (``Appointment``), which the planners see as "in 20 minutes" or "20 minutes ago"; nothing fires when one falls due.
@@ -15,6 +16,7 @@ No pacing rule reads the clock and the chapter's turn budget never moves it (RES
 (``label``, ``planner_lines``): in P1 everyone sees the same time."""
 
 import re
+from bisect import bisect_right
 from typing import TYPE_CHECKING
 
 from . import card_calendar as cal
@@ -53,6 +55,9 @@ DEFAULT_MINUTES = {Materiality.MINOR: 2, Materiality.MATERIAL: 4, Materiality.SC
 WAIT_MINUTES = 20  # a wait the player chose, when the adjudicator gives no step for it
 PLAYERS = (Elapsed.HOURS, Elapsed.UNTIL)  # steps only the player's choice takes
 LARGEST_OWN = Elapsed.AN_HOUR  # the largest step without it
+BEAT = STEP_MINUTES[
+    Elapsed.A_WHILE
+]  # a beat's own time: it passes the night's end without the player (TASK-046.1)
 DAWN = 5 * HOUR  # a game's day runs from dawn to the end of the night after it
 EVENING = 19 * HOUR  # the start of a game whose opening names no time at all
 NIGHT_ENDS = 4 * HOUR  # past this the director is told the night is at its end
@@ -89,17 +94,53 @@ def now(c: SceneClock) -> int:
     return c.start + sum(s.minutes for s in c.steps)
 
 
+def _days(c: SceneClock) -> tuple[list[int], int]:
+    """TASK-046.1: (the first minute of each game day after the opening's, the last minute of the current one), a
+    fold over the steps. A day ends at the dawn after it; a step past that dawn turns the day at each dawn it
+    crosses, unless it ran on without the player's skip (``ClockStep.night``): then the night runs on to the next
+    dawn and the day does not turn."""
+    t = c.start
+    end = ((t - DAWN) // DAY + 1) * DAY + DAWN - 1
+    starts: list[int] = []
+    for s in c.steps:
+        t += s.minutes
+        while end < t:
+            if not s.night:
+                starts.append(end + 1)
+            end += DAY
+    return starts, end
+
+
 def day(c: SceneClock, minute: int | None = None) -> int:
-    """The game's day of ``minute`` (default now), counted from the opening's (0); a day turns at dawn."""
+    """The game's day of ``minute`` (default now), counted from the opening's (0). A day turns at dawn when the player
+    turns it (their skip, or a chapter); a time to come is on the day its dawns make it."""
     t = now(c) if minute is None else minute
-    return (t - DAWN) // DAY - (c.start - DAWN) // DAY
+    starts, end = _days(c)
+    if t > end:
+        return len(starts) + 1 + (t - end - 1) // DAY
+    return bisect_right(starts, t)
 
 
 def hold(c: SceneClock, minute: int | None = None) -> int:
-    """The last minute of ``minute``'s game day (the end of the night after it): the furthest a step goes without the
-    player's skip."""
+    """The last minute of ``minute``'s game day (the end of the night after it): the furthest a long step goes
+    without the player's skip."""
     t = now(c) if minute is None else minute
-    return ((t - DAWN) // DAY + 1) * DAY + DAWN - 1
+    starts, end = _days(c)
+    if t > end:
+        return end + ((t - end - 1) // DAY + 1) * DAY
+    if (i := bisect_right(starts, t)) < len(starts):
+        return starts[i] - 1
+    return end
+
+
+def _next_morning(t: int, minute: int) -> int:
+    """TASK-046.2: 'the next morning' at ``minute``: that minute on the date after the last dawn before ``t``, the
+    first after ``t``. 'Just before five the next morning', said at 23:14, is in five hours (on the game day's count it
+    had been a day later); said at two in the morning, 'eight the next morning' is in six."""
+    at = ((t - DAWN) // DAY + 1) * DAY + minute
+    while at <= t:
+        at += DAY
+    return at
 
 
 def night_ending(c: SceneClock) -> bool:
@@ -245,21 +286,36 @@ def ensure(game: GameState) -> None:
 def advance(
     game: GameState, minutes: int, *, step: str, by: str, players: bool = False
 ) -> ClockStep:
-    """Move the clock on by ``minutes`` (never back). Without the player's skip (``players``) it goes no further
-    than the end of the night (``hold``); with it, on a card with a calendar, one day at most and never past its last
-    day; otherwise ``LONGEST``. The step is logged with what the rules held back."""
+    """Move the clock on by ``minutes`` (never back). Without the player's skip (``players``) a longer step goes no
+    further than the end of the night (``hold``), but a beat's own time (up to ``BEAT``) always passes (TASK-046.1:
+    The Orison's galley had stood at 04:59 for 16 turns, EXP-088.F2). Past dawn the night runs on and the day does not
+    turn (``ClockStep.night``): a calendar keeps today until the player turns it (TASK-034.5), and a scene played
+    through is not 'the next day' (the replay had told the writer so eleven minutes in). Only where the label names
+    the weekday does the day turn with the clock, so it stays the true one. With the skip, on a card with a calendar,
+    one day at most and never past its last day; otherwise ``LONGEST``. The step is logged with what the rules held
+    back."""
     c = of(game)
     t = now(c)
     wanted = max(0, minutes)
+    end = hold(c, t)
+    calendar = cal.active(game)
+    runs_on = calendar is not None or c.weekday < 0
     if not players:
-        limit = hold(c, t)
-    elif (calendar := cal.active(game)) is not None:
+        limit = end if wanted > BEAT else max(end, t + wanted)
+    elif calendar is not None:
         days_left = len(calendar.days) - 1 - (c.first_day + day(c, t))
-        limit = hold(c, t) + DAY * min(1, max(0, days_left))
+        limit = end + DAY * min(1, max(0, days_left))
     else:
         limit = t + LONGEST
     taken = max(0, min(wanted, limit - t))
-    s = ClockStep(turn=game.turn, minutes=taken, step=step, by=by, held=wanted - taken)
+    s = ClockStep(
+        turn=game.turn,
+        minutes=taken,
+        step=step,
+        by=by,
+        held=wanted - taken,
+        night=not players and runs_on and t + taken > end,
+    )
     c.steps.append(s)
     return s
 
@@ -298,8 +354,8 @@ def time_of(game: GameState, text: str, *, past: bool = False) -> int | None:
         days = max(0, named - (c.first_day + day(c, t))) if named >= 0 else 0
     elif r.weekday >= 0 and c.weekday >= 0:
         days = (r.weekday - (c.weekday + day(c, t))) % 7
-    if r.next_day:
-        days = max(days, 1)
+    if r.next_day and days == 0:
+        return _next_morning(t, r.minute)
     at = _next_at(c, t, r.minute, days)
     if past and days == 0 and r.weekday < 0 and 0 < t - (at - DAY) <= SHOWN_FOR:
         return at - DAY
@@ -397,16 +453,20 @@ def open_chapter(game: GameState, time_skip: str, time: str) -> list[str]:
     t = now(c)
     skip_text = (time_skip or "").strip()
     days = 0
+    worded = False  # the one day is only named in words ('the next morning', 'overnight')
     if cal.active(game) is not None:
         days = max(0, game.calendar_day - (c.first_day + day(c, t)))
     elif skip_text.lower() not in {"", "none", "no", "0"}:
         length = T.duration(skip_text) or 0
         days = length // DAY
         if days == 0 and _NAMES_A_DAY.search(skip_text):
-            days = 1
+            days, worded = 1, True
     reading = T.read_time(time)
     if reading is not None:
-        at = _next_at(c, t, reading.minute, max(days, 1 if reading.next_day else 0))
+        if worded or (days == 0 and reading.next_day):
+            at = _next_morning(t, reading.minute)  # TASK-046.2
+        else:
+            at = _next_at(c, t, reading.minute, max(days, 1 if reading.next_day else 0))
         if days == 0 and not reading.next_day and at - t > DAY - SHOWN_FOR:
             # the time named has just gone by ('nine in the morning', said at five past nine) and no day is skipped:
             # it is that time now, not tomorrow's (EXP-084: a chapter that took up 'a few minutes on' jumped a day)

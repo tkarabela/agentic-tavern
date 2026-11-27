@@ -1616,6 +1616,11 @@ export interface components {
       /** Minutes */
       minutes: number;
       /**
+       * Night
+       * @default false
+       */
+      night: boolean;
+      /**
        * Step
        * @default
        */

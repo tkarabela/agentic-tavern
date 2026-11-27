@@ -176,6 +176,9 @@ class ClockStep(BaseModel):
     held: int = (
         0  # the minutes the rules held back: the night's end without the player's skip, or the cap
     )
+    # TASK-046.1: the step ran on past the end of the night without the player's skip, so the day did not turn (a
+    # scene played through dawn); False on every step of an older save, where no such step could cross it
+    night: bool = False
 
 
 class Appointment(BaseModel):

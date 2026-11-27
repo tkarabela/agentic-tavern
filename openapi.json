@@ -1845,6 +1845,11 @@
             "title": "Minutes",
             "type": "integer"
           },
+          "night": {
+            "default": false,
+            "title": "Night",
+            "type": "boolean"
+          },
           "step": {
             "default": "",
             "title": "Step",
@@ -1860,7 +1865,8 @@
           "minutes",
           "step",
           "by",
-          "held"
+          "held",
+          "night"
         ],
         "title": "ClockStep",
         "type": "object"
