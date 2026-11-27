@@ -554,3 +554,31 @@ def test_a_chat_game_needs_a_player_and_a_known_card(chat_client):
         ).status_code
         == 404
     )
+
+
+def test_an_edit_of_an_earlier_reply_survives_a_reroll_a_swipe_and_an_undo(chat_client):
+    client, writer = chat_client
+    gid = client.post(
+        "/api/games", json={"card_id": "fae-1", "mode": "chat", "player": "mira"}
+    ).json()["game_id"]
+    wait(client, gid)
+    for text in ("I sit.", "Go on."):
+        client.post(f"/api/games/{gid}/turn", json={"text": text})
+        wait(client, gid)
+    client.post(f"/api/games/{gid}/reroll")  # a variant of turn 2 to swipe to later
+    g = wait(client, gid)
+    first_reply = next(e for e in g["entries"] if e["kind"] == "prose" and e["turn"] == 1)
+    client.post(
+        f"/api/games/{gid}/entries/{first_reply['id']}/edit", json={"text": "An edited reply."}
+    )
+
+    client.post(f"/api/games/{gid}/reroll")
+    g = wait(client, gid)
+    assert {"role": "assistant", "content": "An edited reply."} in writer.prose_messages[-1]
+    for index in (0, 1):
+        client.post(f"/api/games/{gid}/swipe", json={"index": index})
+        g = client.get(f"/api/games/{gid}").json()
+        assert "An edited reply." in _texts(g, "prose")
+    client.post(f"/api/games/{gid}/undo")
+    g = client.get(f"/api/games/{gid}").json()
+    assert _texts(g, "prose")[-1] == "An edited reply." and g["world"]["turn"] == 1

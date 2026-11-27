@@ -276,6 +276,9 @@ class GameSessions:
                 and game.last_action.kind == ActionKind.TURN
             ):
                 game.last_action.text = text  # a reroll answers the message as it now reads
+            elif entry.turn < game.turn:
+                # the saved states that hold the message too: an undo, a reroll or a swipe keeps the edit
+                self.store.rewrite(game, entry.turn, lambda s: edit_message(s, entry_id, text))
             self.store.save(game)
         return entry_id
 
