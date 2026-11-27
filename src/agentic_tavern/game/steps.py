@@ -225,6 +225,29 @@ class AsksStep(BaseModel):
     error: str = ""
 
 
+class ChatStep(BaseModel):
+    """TASK-047: a chat game's writer call: the preset it was built from and what the request left out."""
+
+    kind: Literal[StepKind.CHAT] = StepKind.CHAT
+    model: str = ""
+    preset: str = ""  # the preset's name ('built-in': the engine's own)
+    preset_sha: str = ""  # the first 12 hex digits of its file's SHA-256
+    messages: int = 0  # in the request
+    tokens: int = 0  # the request's size as the cap estimated it
+    cap: int = 0  # the cap it was held to (0: none)
+    cut: int = 0  # the chat's oldest messages left out
+    injections: list[str] = []  # what went into the chat at a depth, and where
+
+
+class EditStep(BaseModel):
+    """TASK-047.8: a message of a chat game edited by the player (later turns are built on the new text)."""
+
+    kind: Literal[StepKind.EDIT] = StepKind.EDIT
+    entry_id: int = -1  # the edited entry
+    before: str = ""
+    after: str = ""
+
+
 class EmptyStep(BaseModel):
     """A step that recorded nothing (yet): still running, failed, or one with nothing to show."""
 
@@ -254,6 +277,8 @@ StepData = Annotated[
     | ValidateStep
     | PromoteStep
     | AsksStep
+    | ChatStep
+    | EditStep
     | EmptyStep
     | RawStep,
     Field(discriminator="kind"),

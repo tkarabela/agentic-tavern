@@ -10,10 +10,12 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundError
+from agentic_tavern.models import SessionState
 
 from . import gauges as G
+from .chat import edit_message, editable, new_chat_game, run_chat_turn, start_chat
 from .context import TurnContext
-from .enums import ActionKind, ArcState, ChapterChoice, StepStatus
+from .enums import ActionKind, ArcState, ChapterChoice, EntryKind, GameMode, StepStatus
 from .ids import is_adhoc
 from .stages.promote import promote_character
 from .state import GameState, LastAction
@@ -27,7 +29,6 @@ if TYPE_CHECKING:
 
     from agentic_tavern.cards import CardLibrary
     from agentic_tavern.llm.models import ModelsProvider
-    from agentic_tavern.models import SessionState
     from agentic_tavern.settings import SettingsSource
     from agentic_tavern.storage import Storage
 
@@ -161,12 +162,26 @@ class GameSessions:
             raise ConflictError("nothing to redo")
         if a.kind == ActionKind.CHAPTER:
             return (end_story if a.choice == ChapterChoice.END else continue_story)(game, ctx)
+        if game.mode == GameMode.CHAT:
+            return run_chat_turn(game, a.text, ctx)
         return run_turn(game, a.text, ctx)
 
     # --- actions -------------------------------------------------------------------------------------------
 
-    def create(self, run_id: str, card_id: str, greeting: int) -> GameState:
-        """Start a game from an ingested card; its opening is written in the background."""
+    def create(
+        self,
+        run_id: str,
+        card_id: str,
+        greeting: int,
+        mode: GameMode | None = None,
+        player: str = "",
+    ) -> GameState:
+        """Start a game: a staged one from an ingested card, its opening written in the background; or (TASK-047) a
+        chat game from the card itself. ``mode``: default ``[game] mode``. A chat game's player is the saved player
+        ``player`` (a slug), or else the run's."""
+        mode = mode or GameMode(self.settings.get().game.mode)
+        if mode == GameMode.CHAT:
+            return self._create_chat(run_id, card_id, greeting, player)
         try:
             run = self.storage.runs.get(run_id)
         except FileNotFoundError as exc:
@@ -192,6 +207,77 @@ class GameSessions:
         self.store.set_portrait(game.game_id, run.portrait())
         self._spawn(game, start_game(game, ctx, card))
         return game
+
+    def _create_chat(self, run_id: str, card_id: str, greeting: int, player: str) -> GameState:
+        """TASK-047.2: a chat game from the card's own text, with no ingestion call; the greeting is its first
+        message."""
+        card = self.cards.get(card_id)
+        if card is None:
+            raise NotFoundError("unknown card")
+        try:
+            card.greeting(greeting)
+        except IndexError as exc:
+            raise InvalidRequestError(f"the card has no opening {greeting}") from exc
+        portrait = None
+        if player:
+            found = next((p for p in self.storage.players.list() if p["slug"] == player), None)
+            if found is None:
+                raise NotFoundError("unknown player")
+            profile = found["profile"]
+            portrait = self.storage.players.portrait(player)
+        elif run_id:
+            try:
+                run = self.storage.runs.get(run_id)
+            except FileNotFoundError as exc:
+                raise NotFoundError("unknown run") from exc
+            profile = next((s.player for s in run.states() if s.card_id == card_id), None)
+            if profile is None:
+                raise NotFoundError("card not in run")
+            portrait = run.portrait()
+        else:
+            raise InvalidRequestError(
+                "a chat game needs a player (or a run to take the player from)"
+            )
+        base = SessionState(
+            card_id=card.card_id,
+            card_name=card.name,
+            source_file=card.source_file,
+            run_id=run_id,
+            player=profile,
+            greeting=greeting,
+        )
+        game = new_chat_game(base, card, greeting, game_id=self.store.new_id())
+        ctx = self._context(game)
+        self._keep(game)
+        self.store.save(game)
+        self.store.set_portrait(game.game_id, portrait)
+        self._spawn(game, start_chat(game, ctx))
+        return game
+
+    def edit(self, game_id: str, entry_id: int, text: str) -> int:
+        """TASK-047.8: rewrite a message of a chat game, the player's or the writer's; later turns are built on the
+        new text. Not a turn: undoing the turn the message is in, or an earlier one, undoes the edit too. Returns the
+        entry's id."""
+        game = self._idle(game_id)
+        text = text.strip()
+        if not text:
+            raise InvalidRequestError("empty text")
+        try:
+            entry = editable(game, entry_id)
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        last_player = next(
+            (e for e in reversed(game.transcript) if e.kind == EntryKind.PLAYER), None
+        )
+        if edit_message(game, entry_id, text):
+            if (
+                entry is last_player
+                and game.last_action
+                and game.last_action.kind == ActionKind.TURN
+            ):
+                game.last_action.text = text  # a reroll answers the message as it now reads
+            self.store.save(game)
+        return entry_id
 
     def retry_start(self, game_id: str) -> None:
         """Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over."""
@@ -232,13 +318,16 @@ class GameSessions:
             raise InvalidRequestError("empty input")
         ctx = self._context(game)
         self._begin(game, ctx, LastAction(kind=ActionKind.TURN, text=text))
-        self._spawn(game, run_turn(game, text, ctx))
+        play = run_chat_turn if game.mode == GameMode.CHAT else run_turn
+        self._spawn(game, play(game, text, ctx))
         return game.turn + 1
 
     def choose_chapter(self, game_id: str, choice: ChapterChoice) -> None:
         """At the end of a chapter, or when its end is offered (the finale's climax is settled and the scene plays
         on): write the epilogue, or plan the next chapter."""
         game = self._idle(game_id, "a turn is already running")
+        if game.mode == GameMode.CHAT:
+            raise ConflictError("a chat game has no chapters")
         if game.arc_state != ArcState.AWAITING_CHOICE and not chapter_end_offered(game):
             raise ConflictError("the chapter has not ended")
         ctx = self._context(game)

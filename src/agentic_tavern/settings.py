@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 CONFIG_NAME = "tavern.toml"
+GAME_MODES = ("staged", "chat")  # TASK-047: ``game.enums.GameMode``
 _PACKAGE = Path(__file__).resolve().parent
 _SOURCE = _PACKAGE.parents[1]  # the checkout, when running from one
 
@@ -258,8 +259,14 @@ class GameSettings:
     # false: the adjudicator labels it alone. Off for a local 30B planner, on which the read and the director's
     # staging are not yet in step (devel EXP-032: 3 of 6 Gemma 4 31B finales ended on the player's answer)
     finale_answer_read: bool = True
+    # TASK-047: the mode a new game is played in unless it is created with one: "staged" (the turn's stages) or
+    # "chat" (the raw chat and one writer call, ``[chat]``)
+    mode: str = "staged"
 
     def __post_init__(self) -> None:
+        if self.mode not in GAME_MODES:
+            msg = f"mode must be one of {', '.join(GAME_MODES)}, got {self.mode!r}"
+            raise ValueError(msg)
         if self.chapter_turns < 0:
             msg = "need chapter_turns >= 0"
             raise ValueError(msg)
@@ -269,6 +276,32 @@ class GameSettings:
         ):
             msg = "need actor_recent_events >= 1 and 1 <= actor_event_chunk <= actor_recent_events"
             raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class ChatSettings:
+    """``[chat]``: the chat mode's request (TASK-047)."""
+
+    # a SillyTavern chat-completion preset file (relative to tavern.toml's folder); "" the engine's own plain one
+    preset: str = ""
+    # the cap on the request in tokens (estimated): over it the chat's oldest exchanges are left out, so many at a
+    # time that the request falls cut_tokens under the cap; 0: no cap. The chat itself is never cut
+    prompt_tokens: int = 32000
+    cut_tokens: int = 8000
+    # the reply's max_tokens; 0: the preset's (SillyTavern's openai_max_tokens)
+    max_tokens: int = 0
+
+    def __post_init__(self) -> None:
+        if self.prompt_tokens and self.cut_tokens >= self.prompt_tokens:
+            msg = "need cut_tokens < prompt_tokens"
+            raise ValueError(msg)
+
+    def preset_path(self, config: Path) -> Path | None:
+        """The preset's file, or None for the engine's own."""
+        if not self.preset:
+            return None
+        path = Path(self.preset).expanduser()
+        return path if path.is_absolute() else config.parent / path
 
 
 @dataclass(frozen=True)
@@ -356,7 +389,7 @@ def _section[T](table: dict, name: str, cls: type[T]) -> T:
 
 # --- all of it --------------------------------------------------------------------------------------------------
 
-_SECTIONS = ("planner", "writer", "game", "nlp", "server")
+_SECTIONS = ("planner", "writer", "game", "chat", "nlp", "server")
 
 
 @dataclass(frozen=True)
@@ -365,6 +398,7 @@ class Settings:
     planner: LLMConfig | None = None  # None: tavern.toml names no planner (``models`` explains)
     writer: LLMConfig | None = None  # the planner itself without a [writer] endpoint
     game: GameSettings = field(default_factory=GameSettings)
+    chat: ChatSettings = field(default_factory=ChatSettings)
     nlp: NlpSettings = field(default_factory=NlpSettings)
     server: ServerSettings = field(default_factory=ServerSettings)
 
@@ -403,6 +437,7 @@ def load_settings(paths: Paths | None = None) -> Settings:
         planner=planner,
         writer=_writer(table.get("writer") or {}, planner),
         game=_section(table, "game", GameSettings),
+        chat=_section(table, "chat", ChatSettings),
         nlp=_section(table, "nlp", NlpSettings),
         server=_section(table, "server", ServerSettings),
     )

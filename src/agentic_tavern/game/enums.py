@@ -47,6 +47,8 @@ class StepKind(StrEnum):
     VALIDATE = "validate"
     PROMOTE = "promote"  # 0.4.1: a person introduced in play becomes an actor
     ASKS = "asks"  # TASK-022: the list of what each NPC has asked for, and what came of it
+    CHAT = "chat"  # TASK-047: a chat game's writer call
+    EDIT = "edit"  # TASK-047.8: a message of a chat game edited by the player
     EMPTY = "empty"  # nothing recorded (yet)
     RAW = "raw"  # a record that fits no model
 
@@ -100,6 +102,13 @@ class ArcState(StrEnum):
     FINALE = "finale"  # only the climax is left: pressure builds until it is reached or abandoned
     AWAITING_CHOICE = "awaiting_choice"  # the chapter ended: the player chooses to end or continue
     ENDED = "ended"
+
+
+class GameMode(StrEnum):
+    """TASK-047.1: how a game is played, chosen when it is created."""
+
+    STAGED = "staged"  # the turn's stages: interpreter, director, actors, adjudicator, writer, ...
+    CHAT = "chat"  # the raw chat and one writer call, built as SillyTavern builds it (``chat``)
 
 
 class ActionKind(StrEnum):

@@ -21,6 +21,7 @@ from .enums import (
     EntityKind,
     EntryKind,
     EventSource,
+    GameMode,
     MilestoneStatus,
     Purpose,
     StepKind,
@@ -137,7 +138,9 @@ def apply_base(game: GameState, base: SessionState) -> None:
 def opening_missing(game: GameState) -> bool:
     """True while the story has no opening yet (it failed, or has not finished): only a retry makes sense then."""
     return (
-        game.turn == 0
+        game.mode
+        == GameMode.STAGED  # TASK-047: a chat game opens on its greeting, or on the player's message
+        and game.turn == 0
         and game.chapter == 1
         and not any(e.kind in PROSE_KINDS and e.text and not e.streaming for e in game.transcript)
     )

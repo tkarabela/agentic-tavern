@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import Field, PrivateAttr
 
+from agentic_tavern.cards import NormalizedCard
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import (
     BaseModel,
@@ -33,6 +34,7 @@ from .enums import (
     EntitySource,
     EntryKind,
     EventSource,
+    GameMode,
     GaugeDirection,
     GaugeSource,
     GaugeStep,
@@ -276,6 +278,15 @@ class LastAction(BaseModel):
     choice: ChapterChoice | Literal[""] = ""  # chapter: what the player chose; a turn has none
 
 
+class ChatState(BaseModel):
+    """TASK-047.2: what a chat game plays from: the card's own text and the persona's, kept from its start. The chat is
+    the transcript's player and prose entries."""
+
+    card: NormalizedCard
+    persona: str = ""  # the persona's text, as ``{{persona}}`` reads it
+    cut: int = 0  # TASK-047.6: the chat's oldest messages the last request left out to fit the cap
+
+
 class GameWorld(BaseModel):
     """Everything about a game except its ingested base and its transcript: what clients see as its world."""
 
@@ -403,6 +414,9 @@ class GameWorld(BaseModel):
     gauges: Gauges | None = None
     gauge_log: list[GaugeChange] = []
     gauge_alerts: list[str] = []
+    # --- TASK-047: the mode the game is played in, and a chat game's card and persona (None in a staged game) ---
+    mode: GameMode = GameMode.STAGED
+    chat: ChatState | None = None
 
     @property
     def scene_turns(self) -> int:

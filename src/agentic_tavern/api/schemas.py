@@ -11,7 +11,7 @@ from pydantic import BaseModel as _PydanticBaseModel
 from pydantic import ConfigDict, Field
 
 from agentic_tavern.cards import NormalizedCard
-from agentic_tavern.game.enums import ChapterChoice, EntryKind, StepStatus
+from agentic_tavern.game.enums import ChapterChoice, EntryKind, GameMode, StepStatus
 from agentic_tavern.game.state import Entry, GameWorld, StepInfo
 from agentic_tavern.game.steps import StepData, step_data
 from agentic_tavern.llm.status import ModelsInfo, RolesStatus
@@ -127,9 +127,19 @@ class RunDetail(BaseModel):
 
 
 class NewGame(BaseModel):
-    run_id: str
+    run_id: str = ""  # the ingestion run (a staged game); a chat game may take its player from it
     card_id: str
     greeting: int = 0  # the card's opening: 0 = first message, n = alternate greeting n
+    mode: GameMode | None = None  # TASK-047: staged or chat; default [game] mode
+    player: str = ""  # a chat game: the saved player (slug) who plays it
+
+
+class EditRequest(BaseModel):
+    text: str
+
+
+class EditResult(BaseModel):
+    entry_id: int
 
 
 class TurnRequest(BaseModel):

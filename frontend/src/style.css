@@ -731,6 +731,27 @@ a {
 .hide-internals .step {
   display: none;
 }
+/* TASK-047: a chat game has no world panels; the chat takes the width */
+.play-layout.chat-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+.edit-btn {
+  font-size: 0.8em;
+  opacity: 0.6;
+}
+.edit-btn:hover {
+  opacity: 1;
+}
+.edit-box textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+.edit-actions {
+  display: flex;
+  gap: 0.5em;
+  margin-top: 0.3em;
+}
 tr.chosen td {
   background: var(--chip);
 }

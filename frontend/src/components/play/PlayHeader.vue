@@ -13,6 +13,7 @@ const models = useModelsStore();
 
 const meta = computed(() => {
   const w = game.world;
+  if (w?.mode === "chat") return `chat · turn ${String(w.turn)}`;
   return w
     ? `chapter ${String(w.chapter)} · turn ${String(w.turn)} · scene ${String(w.scene_index + 1)} · ${w.scene.location}`
     : "";

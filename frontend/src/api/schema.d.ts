@@ -148,6 +148,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/entries/{entry_id}/edit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Edit Entry
+     * @description Rewrite a message of a chat game, the player's or the writer's: later turns are built on the new text.
+     */
+    post: operations["edit_entry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}/events": {
     parameters: {
       query?: never;
@@ -1181,6 +1201,16 @@ export interface components {
        */
       depth_prompt: string;
       /**
+       * Depth Prompt Depth
+       * @default 4
+       */
+      depth_prompt_depth: number;
+      /**
+       * Depth Prompt Role
+       * @default system
+       */
+      depth_prompt_role: string;
+      /**
        * Description
        * @default
        */
@@ -1599,6 +1629,75 @@ export interface components {
       voice: components["schemas"]["Voice"];
     };
     /**
+     * ChatState
+     * @description TASK-047.2: what a chat game plays from: the card's own text and the persona's, kept from its start. The chat is
+     *     the transcript's player and prose entries.
+     */
+    ChatState: {
+      card: components["schemas"]["NormalizedCard"];
+      /**
+       * Cut
+       * @default 0
+       */
+      cut: number;
+      /**
+       * Persona
+       * @default
+       */
+      persona: string;
+    };
+    /**
+     * ChatStep
+     * @description TASK-047: a chat game's writer call: the preset it was built from and what the request left out.
+     */
+    ChatStep: {
+      /**
+       * Cap
+       * @default 0
+       */
+      cap: number;
+      /**
+       * Cut
+       * @default 0
+       */
+      cut: number;
+      /**
+       * Injections
+       * @default []
+       */
+      injections: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "chat";
+      /**
+       * Messages
+       * @default 0
+       */
+      messages: number;
+      /**
+       * Model
+       * @default
+       */
+      model: string;
+      /**
+       * Preset
+       * @default
+       */
+      preset: string;
+      /**
+       * Preset Sha
+       * @default
+       */
+      preset_sha: string;
+      /**
+       * Tokens
+       * @default 0
+       */
+      tokens: number;
+    };
+    /**
      * ClockStep
      * @description TASK-042.1: one advance of the scene's clock, by the turn and what caused it.
      */
@@ -1951,6 +2050,42 @@ export interface components {
        */
       urgent_character_ids: string[];
     };
+    /** EditRequest */
+    EditRequest: {
+      /** Text */
+      text: string;
+    };
+    /** EditResult */
+    EditResult: {
+      /** Entry Id */
+      entry_id: number;
+    };
+    /**
+     * EditStep
+     * @description TASK-047.8: a message of a chat game edited by the player (later turns are built on the new text).
+     */
+    EditStep: {
+      /**
+       * After
+       * @default
+       */
+      after: string;
+      /**
+       * Before
+       * @default
+       */
+      before: string;
+      /**
+       * Entry Id
+       * @default -1
+       */
+      entry_id: number;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "edit";
+    };
     /**
      * Elapsed
      * @description TASK-042.2: how much in-world time a beat takes, as the adjudicator labels it; the code gives the minutes
@@ -2239,6 +2374,12 @@ export interface components {
       /** Game Id */
       game_id: string;
     };
+    /**
+     * GameMode
+     * @description TASK-047.1: how a game is played, chosen when it is created.
+     * @enum {string}
+     */
+    GameMode: "staged" | "chat";
     /** GameSummary */
     GameSummary: {
       /** Card Id */
@@ -2394,6 +2535,7 @@ export interface components {
        * @default []
        */
       chapters: components["schemas"]["Chapter"][];
+      chat: components["schemas"]["ChatState"] | null;
       /** Climax Answers */
       climax_answers: string[];
       /**
@@ -2554,6 +2696,8 @@ export interface components {
       milestone_status: {
         [key: string]: components["schemas"]["MilestoneStatus"];
       };
+      /** @default staged */
+      mode: components["schemas"]["GameMode"];
       /**
        * Npc State
        * @default {}
@@ -3605,7 +3749,16 @@ export interface components {
        * @default 0
        */
       greeting: number;
-      /** Run Id */
+      mode?: components["schemas"]["GameMode"] | null;
+      /**
+       * Player
+       * @default
+       */
+      player: string;
+      /**
+       * Run Id
+       * @default
+       */
       run_id: string;
     };
     /** NewPerson */
@@ -3622,6 +3775,91 @@ export interface components {
        * @default
        */
       note: string;
+    };
+    /** NormalizedCard */
+    NormalizedCard: {
+      /** Alternate Greetings */
+      alternate_greetings: string[];
+      /** Calendar */
+      calendar: {
+        [key: string]: unknown;
+      } | null;
+      /** Card Id */
+      card_id: string;
+      /** Character Book */
+      character_book: components["schemas"]["LoreEntry"][];
+      /**
+       * Creator
+       * @default
+       */
+      creator: string;
+      /**
+       * Creator Notes
+       * @default
+       */
+      creator_notes: string;
+      /**
+       * Depth Prompt
+       * @default
+       */
+      depth_prompt: string;
+      /**
+       * Depth Prompt Depth
+       * @default 4
+       */
+      depth_prompt_depth: number;
+      /**
+       * Depth Prompt Role
+       * @default system
+       */
+      depth_prompt_role: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * First Mes
+       * @default
+       */
+      first_mes: string;
+      /** Gauges */
+      gauges: {
+        [key: string]: unknown;
+      } | null;
+      /**
+       * Mes Example
+       * @default
+       */
+      mes_example: string;
+      /** Name */
+      name: string;
+      /**
+       * Personality
+       * @default
+       */
+      personality: string;
+      /**
+       * Post History Instructions
+       * @default
+       */
+      post_history_instructions: string;
+      /**
+       * Scenario
+       * @default
+       */
+      scenario: string;
+      /** Source File */
+      source_file: string;
+      /** Spec */
+      spec: string;
+      /**
+       * System Prompt
+       * @default
+       */
+      system_prompt: string;
+      /** Tags */
+      tags: string[];
     };
     /**
      * OOCRequest
@@ -4515,6 +4753,8 @@ export interface components {
         | components["schemas"]["ValidateStep"]
         | components["schemas"]["PromoteStep"]
         | components["schemas"]["AsksStep"]
+        | components["schemas"]["ChatStep"]
+        | components["schemas"]["EditStep"]
         | components["schemas"]["EmptyStep"]
         | components["schemas"]["RawStep"];
       /** Name */
@@ -5265,6 +5505,78 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["LLMCall"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  edit_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+        entry_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EditRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EditResult"];
         };
       };
       /** @description Bad Request */

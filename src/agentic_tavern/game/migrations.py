@@ -138,6 +138,8 @@ def load_game(data: Raw) -> GameState:
     """A saved game, whatever version saved it. A save from before the entity registry gets its places
     (``entities.ensure_places``: needs no version, it does nothing for a game that has them)."""
     game = GameState.model_validate(upgrade_game(data))
+    if game.chat is not None:  # TASK-047: a chat game keeps no world state
+        return game
     ensure_places(game)
     ensure_things(game)  # TASK-037: the scene's objects become its place's things
     ensure_clock(

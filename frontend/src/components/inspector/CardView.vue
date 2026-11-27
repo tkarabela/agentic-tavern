@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, type Component } from "vue";
+import { useRouter } from "vue-router";
+
+import { playRoute } from "@/router";
 
 import { SUBTABS, type SubTab, useInspectorStore } from "@/stores/inspector";
 
@@ -29,6 +32,15 @@ const TABS: Record<Exclude<SubTab, "raw">, Component> = {
 const tabCards = computed(() => store.cards.filter((c) => store.states[c.card_id]));
 const card = computed(() => store.selectedCard);
 const state = computed(() => (card.value ? store.states[card.value.card_id] : undefined));
+const router = useRouter();
+
+/** TASK-047: a chat game of the card, played by the selected saved player; no ingestion needed. */
+async function chat(cardId: string): Promise<void> {
+  const gameId = await store.startChat(cardId);
+  if (gameId) await router.push(playRoute(gameId));
+}
+const CHAT_TITLE =
+  "A chat game: the card's own text and one writer call a turn, with tavern.toml's chat preset";
 </script>
 
 <template>
@@ -47,6 +59,22 @@ const state = computed(() => (card.value ? store.states[card.value.card_id] : un
       Fill in the player profile and press <b>Ingest all cards</b>, or load a past run.
     </div>
     <template v-else>
+      <div class="play-bar chat-bar">
+        <button
+          type="button"
+          class="secondary"
+          :disabled="!store.playerSlug"
+          :title="
+            store.playerSlug ? CHAT_TITLE : 'Save the player first: a chat game is played by a saved player'
+          "
+          @click="chat(card.card_id)"
+        >
+          💬 Chat with this card
+        </button>
+        <span class="muted">{{
+          store.playerSlug ? `as ${store.player.name}, no ingestion` : "needs a saved player"
+        }}</span>
+      </div>
       <nav class="tabs subtabs">
         <button
           v-for="[key, label] in SUBTABS"

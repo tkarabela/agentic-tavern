@@ -26,6 +26,10 @@ EXTENSION = (
 )
 
 
+DEPTH_PROMPT_DEPTH = 4
+DEPTH_PROMPT_ROLES = ("system", "user", "assistant")
+
+
 class CardParseError(ValueError):
     pass
 
@@ -64,6 +68,9 @@ class NormalizedCard(BaseModel):
     tags: list[str] = Field(default_factory=list)
     character_book: list[LoreEntry] = Field(default_factory=list)
     depth_prompt: str = ""
+    # TASK-047: where the depth prompt goes in the chat (SillyTavern's defaults: 4 messages from the end, as system)
+    depth_prompt_depth: int = 4
+    depth_prompt_role: str = "system"
     # TASK-034: the card's calendar as its author set it (``extensions.agentic_tavern.calendar``, in the form of
     # ``models.CardCalendar``); ingestion takes it in place of extracting one. None: not set
     calendar: dict[str, Any] | None = None
@@ -189,8 +196,11 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
         raise CardParseError("card has no name")
 
     extensions = data.get("extensions") if isinstance(data.get("extensions"), dict) else {}
-    depth_prompt = extensions.get("depth_prompt")
-    depth_prompt = _str(depth_prompt.get("prompt")) if isinstance(depth_prompt, dict) else ""
+    depth = extensions.get("depth_prompt")
+    depth = depth if isinstance(depth, dict) else {}
+    depth_prompt = _str(depth.get("prompt"))
+    depth_at = depth.get("depth")
+    depth_role = depth.get("role")
     ours = extensions.get(EXTENSION)
     calendar = ours.get("calendar") if isinstance(ours, dict) else None
     gauges = ours.get("gauges") if isinstance(ours, dict) else None
@@ -214,6 +224,10 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
         tags=[t for t in data.get("tags") or [] if isinstance(t, str)],
         character_book=_lore_entries(data.get("character_book")),
         depth_prompt=depth_prompt,
+        depth_prompt_depth=depth_at
+        if isinstance(depth_at, int) and not isinstance(depth_at, bool) and depth_at >= 0
+        else DEPTH_PROMPT_DEPTH,
+        depth_prompt_role=depth_role if depth_role in DEPTH_PROMPT_ROLES else "system",
         calendar=calendar if isinstance(calendar, dict) else None,
         gauges=gauges if isinstance(gauges, dict) else None,
     )

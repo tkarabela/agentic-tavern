@@ -32,8 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from agentic_tavern.game.chat import edit_message, new_chat_game, run_chat_turn, start_chat
 from agentic_tavern.game.context import TurnContext
-from agentic_tavern.game.enums import ActionKind, ChapterChoice, EntryKind, StepKind
+from agentic_tavern.game.enums import ActionKind, ChapterChoice, EntryKind, GameMode, StepKind
 from agentic_tavern.game.migrations import load_game
 from agentic_tavern.game.stages.promote import promote_character
 from agentic_tavern.game.state import GameState, LastAction
@@ -54,7 +55,7 @@ if TYPE_CHECKING:
     from agentic_tavern.llm.trace import LLMCall
     from agentic_tavern.settings import LLMConfig, Settings
 
-type ActionName = Literal["opening", "turn", "continue", "end", "make_actor"]
+type ActionName = Literal["opening", "turn", "continue", "end", "make_actor", "edit"]
 
 
 @dataclass(frozen=True)
@@ -66,11 +67,17 @@ class Action:
     text: str = ""  # turn: the player's input
     character_id: str = ""  # make_actor
     brief: str = ""  # make_actor
+    entry_id: int = -1  # edit (TASK-047.8): the message edited; ``text`` is its new text
 
 
 def actions(game: GameState) -> list[Action]:
     """The player's actions that produced ``game``, read back from its transcript, in order."""
     out: list[Action] = []
+    # TASK-047.8: a chat message edited later was sent as first written
+    first_text: dict[int, str] = {}
+    for e in game.transcript:
+        if e.step and e.step.name == StepKind.EDIT:
+            first_text.setdefault(e.step.data.get("entry_id", -1), e.step.data.get("before", ""))
     by_turn: dict[int, list[Entry]] = {}
     for e in game.transcript:
         by_turn.setdefault(e.turn, []).append(e)
@@ -80,13 +87,22 @@ def actions(game: GameState) -> list[Action]:
         else:
             player = next((e for e in entries if e.kind == EntryKind.PLAYER), None)
             if player is not None:
-                out.append(Action("turn", turn, text=player.text))
+                out.append(Action("turn", turn, text=first_text.get(player.id, player.text)))
             elif any(e.step and e.step.name == StepKind.ARC_PLANNER for e in entries):
                 out.append(Action("continue", turn))
             elif any(e.kind == EntryKind.CHAPTER and e.text == "Epilogue" for e in entries):
                 out.append(Action("end", turn))
         for e in entries:
             st = e.step
+            if st and st.name == StepKind.EDIT:
+                out.append(
+                    Action(
+                        "edit",
+                        turn,
+                        text=st.data.get("after", ""),
+                        entry_id=st.data.get("entry_id", -1),
+                    )
+                )
             if st and st.name == StepKind.PROMOTE and st.data.get("manual"):
                 character = st.data.get("character") or {}
                 cid = character.get("id") or _promoted_id(st.title, game)
@@ -155,11 +171,18 @@ class Replay:
         return self.cassette.notes
 
 
+async def _edit(game: GameState, action: Action) -> None:
+    edit_message(game, action.entry_id, action.text)
+
+
 def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object, object, None]:
+    chat = game.mode == GameMode.CHAT
     if action.kind == "opening":
-        return start_game(game, ctx)
+        return start_chat(game, ctx) if chat else start_game(game, ctx)
     if action.kind == "turn":
-        return run_turn(game, action.text, ctx)
+        return (run_chat_turn if chat else run_turn)(game, action.text, ctx)
+    if action.kind == "edit":
+        return _edit(game, action)
     if action.kind == "continue":
         return continue_story(game, ctx)
     if action.kind == "end":
@@ -182,7 +205,7 @@ async def _play(game: GameState, ctx: TurnContext, action: Action) -> None:
     try:
         await _work(game, ctx, action)
     except Exception as exc:  # noqa: BLE001 - as a background turn: the failure goes into the transcript
-        if action.kind != "make_actor":  # its step shows the failure
+        if action.kind not in ("make_actor", "edit"):  # its step shows the failure
             add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
     finally:
         game.busy, game.current_step = False, ""
@@ -207,9 +230,17 @@ async def replay(
     called with the game after each action (e.g. to save the state at chosen turns)."""
     if start is None:
         first = -1  # the opening (turn 0) is replayed too
-        game = new_game(
-            recorded.base, recorded.card_first_mes, recorded.greeting, game_id=recorded.game_id
-        )
+        if recorded.mode == GameMode.CHAT and recorded.chat is not None:
+            game = new_chat_game(
+                recorded.base, recorded.chat.card, recorded.greeting, game_id=recorded.game_id
+            )
+        else:
+            game = new_game(
+                recorded.base,
+                recorded.card_first_mes,
+                recorded.greeting,
+                game_id=recorded.game_id,
+            )
         game.created_at = recorded.created_at
     else:
         if start.game_id != recorded.game_id:
