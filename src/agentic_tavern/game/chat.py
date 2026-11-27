@@ -26,9 +26,11 @@ from agentic_tavern.chat.book import (
     BookEntry,
     Core,
     KeeperAnswer,
+    ReviewAnswer,
     block,
     chosen,
     core_for,
+    join,
     merge,
     newcomers,
 )
@@ -57,6 +59,7 @@ STREAM_TOUCH_S = 0.3
 STAGE = "chat"  # the writer call's stage (``[writer.roles.chat]`` sets its parameters)
 KEEPER = "keeper"  # the keeper's stage, on the [planner] route (``[planner.roles.keeper]``)
 KEEPER_TEMPERATURE = 0.3
+REVIEW = "review"  # the review's label, on the keeper's stage and route
 CHAT_KINDS = (EntryKind.PLAYER, EntryKind.PROSE)
 AUDIENCE = [PLAYER_ID]
 
@@ -252,6 +255,7 @@ async def run_chat_turn(game: GameState, text: str, ctx: TurnContext) -> None:
         game.current_step = ""
     if ctx.settings.chat.book:
         await keep(game, ctx)
+        await review(game, ctx)
 
 
 def _name(entry: BookEntry | None) -> str:
@@ -323,6 +327,74 @@ async def keep(game: GameState, ctx: TurnContext) -> None:
                 entries=len(book.entries),
             ).model_dump()
     except Exception:  # noqa: BLE001, S110 - the step shows the failure; the turn stands without the book's update
+        pass
+    finally:
+        game.current_step = ""
+
+
+async def review(game: GameState, ctx: TurnContext) -> None:
+    """TASK-048.8: after every ``review_every``-th reply, one structured call reads the whole book against the last
+    ``review_every`` exchanges, corrects the lines they left out of date or wrong, and names entries found to be one,
+    which code joins. Bounded and caught as the keeper is: a failure leaves the book as it was."""
+    settings = ctx.settings.chat
+    every = settings.review_every
+    chat = _chat(game)
+    book = chat.book
+    if every <= 0 or game.turn % every or not book.live():
+        return
+    lines = chat_lines(game)
+    passage = [x for x in lines if x.turn > game.turn - every]
+    if not passage:
+        return
+    planner = ctx.planner
+    user, char = game.player.name, chat.card.name
+    try:
+        async with step(game, StepKind.KEEPER, title=f"Book review · {planner.config.model}") as st:
+            try:
+                answer = await asyncio.wait_for(
+                    planner.structured(
+                        stage=KEEPER,
+                        label=REVIEW,
+                        system=K.review_system(chat.card, user, char),
+                        user=K.review_message(book, passage, user, char),
+                        output=ReviewAnswer,
+                        trace=st.calls,
+                        temperature=KEEPER_TEMPERATURE,
+                        retries=1,
+                        session=game.game_id,
+                    ),
+                    settings.keeper_timeout_s or None,
+                )
+            except TimeoutError:
+                st.status = StepStatus.SKIPPED
+                st.summary = f"no answer in {settings.keeper_timeout_s:g} s; the book is as it was"
+                return
+            source = "\n".join(x.text for x in lines)
+            done = merge(
+                book,
+                KeeperAnswer(entries=answer.entries),
+                game.turn,
+                source,
+                player=[user],
+                card_name=char,
+                review=True,
+            )
+            joined = [join(book, s.keep, s.drop) for s in answer.same]
+            st.summary = (
+                f"{len(done.changed)} corrected · {sum(' joined into ' in j for j in joined)} joined"
+                + (f" · {len(done.refused)} refused" if done.refused else "")
+                + f" · {len(book.entries)} in the book"
+            )
+            st.data = KeeperStep(
+                model=planner.config.model,
+                turns=sorted({x.turn for x in passage}),
+                changed=done.changed,
+                refused=done.refused,
+                entries=len(book.entries),
+                review=True,
+                joined=joined,
+            ).model_dump()
+    except Exception:  # noqa: BLE001, S110 - the step shows the failure; the turn stands without the review
         pass
     finally:
         game.current_step = ""

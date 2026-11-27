@@ -140,7 +140,9 @@ mode = "staged"
 # end. book_core_tokens and book_tokens are their budgets. keeper_timeout_s: past it the turn ends with the book as it
 # was, and the next keeper reads what it missed (at most keeper_turns exchanges). keeper_every: the keeper runs
 # after every n-th reply and reads the exchanges since the last; keeper_context: the exchanges before those it is
-# shown as already kept (who asked and who agreed; a person described before and named now).
+# shown as already kept (who asked and who agreed; a person described before and named now). review_every: after
+# every n-th reply a second call checks the whole book against the last n exchanges, corrects the lines they made out
+# of date and joins entries found to be one (0: off).
 [chat]
 preset = ""
 prompt_tokens = 32000
@@ -154,6 +156,7 @@ keeper_timeout_s = 60
 keeper_turns = 3
 keeper_every = 1
 keeper_context = 1
+review_every = 5
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

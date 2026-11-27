@@ -304,6 +304,9 @@ class ChatSettings:
         1  # the keeper runs after every n-th reply, and reads the exchanges since the last
     )
     keeper_context: int = 1  # the exchanges before the passage the keeper is shown as already kept
+    review_every: int = (
+        5  # after every n-th reply the whole book is checked against the last n exchanges (0: off)
+    )
 
     def __post_init__(self) -> None:
         if self.prompt_tokens and self.cut_tokens >= self.prompt_tokens:

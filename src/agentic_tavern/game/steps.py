@@ -255,6 +255,8 @@ class KeeperStep(BaseModel):
     changed: list[str] = []
     refused: list[str] = []  # what the merge would not take, and why
     entries: int = 0  # in the book after it
+    review: bool = False  # the review of the whole book (``[chat] review_every``), not the keeper of the exchange
+    joined: list[str] = []  # the review's: entries found to be one
 
 
 class BookStep(BaseModel):
