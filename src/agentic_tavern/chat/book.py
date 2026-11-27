@@ -315,28 +315,6 @@ class KeeperAnswer(BaseModel):
     )
 
 
-class Same(BaseModel):
-    """Two entries the story has shown to be one."""
-
-    keep: str = Field(description="the name of the entry to keep")
-    drop: str = Field(
-        description="the name of the entry that is the same one, to be joined into it"
-    )
-
-
-class ReviewAnswer(BaseModel):
-    """The review's answer: corrections to existing entries, and entries to join."""
-
-    entries: list[KeptEntry] = Field(
-        default_factory=list,
-        description="only existing entries (by their name in the book) whose lines are wrong or out of date, "
-        "with the corrected fields; none if all are right",
-    )
-    same: list[Same] = Field(
-        default_factory=list, description="pairs of entries the story has shown to be the same one"
-    )
-
-
 @dataclass
 class Merge:
     """What a keeper's answer changed, as readable lines."""
@@ -356,14 +334,12 @@ def merge(
     player: Sequence[str] = (),
     card_name: str = "",
     lines: Sequence[tuple[int, str]] = (),
-    review: bool = False,
 ) -> Merge:
     """TASK-048.2: fold the keeper's ``answer`` for the exchanges up to ``turn`` into ``book``. A name or alias joins
     an existing entry; a deleted entry stays deleted; a locked entry keeps its text; a field with a quote not found in
     ``source`` (the chat) is refused; the player (``player``: their names) is never an entry. A new entry's
     ``first_turn`` is the first turn of ``lines`` (the chat, as turn and text) that names it; a place has no
-    "where". A review (``review``) changes existing entries only, and leaves the scene and ``kept_to`` as they
-    were."""
+    "where"."""
     out = Merge([], [], [], [])
     players = {norm(n) for n in player if norm(n)}
     touched: set[int] = set()
@@ -376,9 +352,6 @@ def merge(
         )
         if entry is not None and entry.deleted:
             out.refused.append(f"{name}: deleted by the player")
-            continue
-        if entry is None and review:
-            out.refused.append(f"{name}: not in the book (a review does not add)")
             continue
         new = entry is None
         if entry is None:
@@ -424,8 +397,6 @@ def merge(
             out.added.append(entry.name + ("" if entry.about else " (stub)"))
         elif changed:
             out.changed.append(f"{entry.name} ({', '.join(dict.fromkeys(changed))})")
-    if review:
-        return out
     present: list[int] = []
     for name in answer.present:
         e = book.find(name)
@@ -440,29 +411,6 @@ def merge(
     book.present = present
     book.kept_to = turn
     return out
-
-
-def join(book: Book, keep_name: str, drop_name: str) -> str:
-    """Join the entry ``drop_name`` into ``keep_name``: its names become aliases, its turns join, its text fills
-    what the kept one lacks, and it leaves the book. Returns what was done, or why not."""
-    keep, drop = book.find(keep_name), book.find(drop_name)
-    if keep is None or drop is None or keep is drop:
-        return f"{keep_name} = {drop_name}: not two entries of the book"
-    if keep.deleted or drop.deleted or drop.locked or drop.pinned:
-        return f"{keep_name} = {drop_name}: the player's (deleted, locked or pinned)"
-    for n in drop.names():
-        if norm(n) not in {norm(x) for x in keep.names()}:
-            keep.aliases.append(n)
-    keep.seen = sorted({*keep.seen, *drop.seen})
-    keep.first_turn = min(keep.first_turn, drop.first_turn)
-    if not keep.locked:
-        for field in ("about", "where", "lately"):
-            if not getattr(keep, field).strip():
-                setattr(keep, field, getattr(drop, field))
-    keep.rev += 1
-    book.entries.remove(drop)
-    book.present = list(dict.fromkeys(keep.id if i == drop.id else i for i in book.present))
-    return f"{drop.name} joined into {keep.name}"
 
 
 def index_lines(book: Book) -> list[str]:

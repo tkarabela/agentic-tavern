@@ -3503,11 +3503,6 @@ export interface components {
        */
       entries: number;
       /**
-       * Joined
-       * @default []
-       */
-      joined: string[];
-      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
@@ -3527,11 +3522,6 @@ export interface components {
        * @default []
        */
       refused: string[];
-      /**
-       * Review
-       * @default false
-       */
-      review: boolean;
       /**
        * Turns
        * @default []

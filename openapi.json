@@ -4924,14 +4924,6 @@
             "title": "Entries",
             "type": "integer"
           },
-          "joined": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Joined",
-            "type": "array"
-          },
           "kind": {
             "const": "keeper",
             "default": "keeper",
@@ -4959,11 +4951,6 @@
             "title": "Refused",
             "type": "array"
           },
-          "review": {
-            "default": false,
-            "title": "Review",
-            "type": "boolean"
-          },
           "turns": {
             "default": [],
             "items": {
@@ -4981,9 +4968,7 @@
           "added",
           "changed",
           "refused",
-          "entries",
-          "review",
-          "joined"
+          "entries"
         ],
         "title": "KeeperStep",
         "type": "object"

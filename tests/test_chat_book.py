@@ -18,12 +18,9 @@ from agentic_tavern.chat.book import (
     Book,
     KeeperAnswer,
     KeptEntry,
-    ReviewAnswer,
-    Same,
     block,
     chosen,
     core_for,
-    join,
     merge,
     named_in,
     newcomers,
@@ -170,42 +167,6 @@ def test_the_keeper_is_shown_the_scene_before_and_the_exchange_before_as_context
     assert "In the scene before the passage: Wren" in text
     assert text.index("Three coppers?") < text.index("The new passage") < text.index("Two, then.")
     assert "already kept" not in user_message(book, passage, "Mira", "Thistle")
-
-
-def test_a_review_corrects_entries_but_adds_none_and_leaves_the_scene():
-    book = Book()
-    merge(book, answer(["Wren"], kept("Wren", ABOUT, where="at the gate")), 1, "")
-    done = merge(
-        book,
-        KeeperAnswer(entries=[kept("Wren", where="gone home"), kept("Oak", ABOUT)]),
-        5,
-        "",
-        review=True,
-    )
-    (wren,) = book.entries
-    assert wren.where == "gone home" and done.changed == ["Wren (where)"]
-    assert done.refused == ["Oak: not in the book (a review does not add)"]
-    assert book.present == [wren.id] and book.kept_to == 1
-
-
-def test_two_entries_found_to_be_one_are_joined():
-    book = Book()
-    merge(
-        book,
-        answer(["the muddy man"], kept("the muddy man", ABOUT, where="across the street")),
-        2,
-        "",
-    )
-    merge(book, answer(["the muddy man"], kept("Hallow", "")), 6, "")
-    hallow = book.find("Hallow")
-    assert hallow is not None
-    hallow.seen = [6]
-    assert join(book, "Hallow", "the muddy man") == "the muddy man joined into Hallow"
-    (one,) = book.entries
-    assert one is hallow and one.aliases == ["the muddy man"] and one.about == ABOUT
-    assert (one.first_turn, one.seen, one.where) == (2, [2, 6], "across the street")
-    assert book.present == [one.id] and book.find("the muddy man") is one
-    assert "not two entries" in join(book, "Hallow", "nobody")
 
 
 def test_names_compare_without_case_article_or_punctuation():
@@ -446,15 +407,10 @@ def test_a_chat_game_with_a_book_replays_with_no_divergence(chat_game, tmp_path)
         ),
         json.dumps({"present": ["Wren"], "entries": []}),
         json.dumps({"present": ["Wren"], "entries": [{"name": "Wren", "where": "at the gate"}]}),
-        # the review after the third reply
-        json.dumps({"entries": [{"name": "Wren", "where": "by the well"}], "same": []}),
     ]
     client = Scripted(WRITER, {"chat": ["One.", "Two.", "Three."], "keeper": keeper})
     settings = Settings(
-        paths=Paths.under(tmp_path),
-        planner=WRITER,
-        writer=WRITER,
-        chat=ChatSettings(book=True, review_every=3),
+        paths=Paths.under(tmp_path), planner=WRITER, writer=WRITER, chat=ChatSettings(book=True)
     )
     ctx = TurnContext(Models(client, client), settings)
     for i, text in enumerate(("I sit.", "Go on.", "And?")):
@@ -462,7 +418,7 @@ def test_a_chat_game_with_a_book_replays_with_no_divergence(chat_game, tmp_path)
         asyncio.run(C.run_chat_turn(chat_game, text, ctx))
         if i == 0:
             C.edit_book(chat_game, chat_game.chat.book.entries[0].id, {"pinned": True})
-    assert chat_game.chat.book.entries[0].where == "by the well"
+    assert chat_game.chat.book.entries[0].where == "at the gate"
     store = GameStore(tmp_path / "games")
     store.save(chat_game)
     recorded = store.load(chat_game.game_id)
@@ -566,29 +522,3 @@ def test_the_keeper_can_run_every_nth_reply_and_reads_what_came_since(chat_game,
     for text in ("a", "b", "c", "d"):
         asyncio.run(C.run_chat_turn(chat_game, text, ctx))
     assert [s.data["turns"] for s in _steps(chat_game, "keeper")] == [[0, 1, 2], [3, 4]]
-
-
-def test_the_review_runs_after_every_nth_reply_on_the_whole_book(chat_game, tmp_path):
-    planner = FakeLLM(
-        {
-            "keeper": [
-                answer(["Wren"], kept("Wren", ABOUT, where="at the gate")),
-                answer([]),
-                ReviewAnswer(
-                    entries=[kept("Wren", where="gone home")], same=[Same(keep="Wren", drop="x")]
-                ),
-            ]
-        }
-    )
-    writer = FakeLLM({}, prose=["Wren waits.", "Wren leaves."], model="w")
-    ctx = ctx_book(planner, writer, tmp_path, review_every=2)
-    asyncio.run(C.run_chat_turn(chat_game, "I sit.", ctx))
-    assert planner.calls == ["keeper"]
-    asyncio.run(C.run_chat_turn(chat_game, "Goodbye.", ctx))
-    assert planner.calls == ["keeper", "keeper", "review"]
-    review = _steps(chat_game, "keeper")[-1]
-    assert review.data["review"] and review.data["turns"] == [1, 2]
-    assert (
-        review.data["changed"] == ["Wren (where)"] and "not two entries" in review.data["joined"][0]
-    )
-    assert chat_game.chat.book.entries[0].where == "gone home"

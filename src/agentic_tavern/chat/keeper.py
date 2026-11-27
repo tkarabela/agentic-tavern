@@ -66,35 +66,6 @@ The story is played from this card ({char}):
 {card}"""
 
 
-REVIEW = """You check the lorebook of a roleplay story while it is played: short entries about the people, places, \
-things and groups in it, which the storyteller will be shown later. A wrong or out-of-date line is worse than a \
-missing one: the storyteller will believe it. Another keeper adds and changes entries after each reply, but only \
-those the newest reply touches; your job is everything it missed.
-
-You are given the whole book and the last stretch of the story. Read every entry against the story as it stands at \
-the end of the passage, and answer with:
-
-- "entries": only existing entries (by their name in the book) that need a correction, with only the corrected \
-fields. Correct:
-  - "where" (people and things, not places) and "lately" that the passage has left behind: someone who has moved or \
-left, a thing now with someone else, a scene that is over. "where" is where it is now, or where it was last left; \
-"lately" is the latest change to it.
-  - "about" that holds a plan which has since happened, failed or been dropped, or a passing state: rewrite it with \
-the lasting facts only.
-  - a line that is wrong: who did what the wrong way round, a number not as the story gives it, a detail nobody \
-said, or a character's word written as fact (write it as their claim: "she says...").
-- "same": pairs of entries the story has shown to be one person, place, thing or group (a description that turned \
-out to be a named person; one place under two names). Not things that are only connected: a group and its \
-building, a person and their house, two things of the same sort.
-
-Leave right entries alone, and do not rewrite in other words. Write only what the story, the card or the entry \
-already says. {user} is the player and has no entry.
-
-The story is played from this card ({char}):
-
-{card}"""
-
-
 def card_text(card: NormalizedCard) -> str:
     """The card's own text as the keeper reads it: description, personality, scenario (cut to ``CARD_CHARS``)."""
     parts = [card.description.strip(), card.personality.strip(), card.scenario.strip()]
@@ -145,25 +116,3 @@ def user_message(
         )
     parts.append(f"The new passage:\n{said(passage)}")
     return "\n\n".join(parts)
-
-
-def review_system(card: NormalizedCard, user: str, char: str) -> str:
-    """The review's system part, the same on every review of a game."""
-    return (
-        REVIEW.replace("{user}", user)
-        .replace("{char}", char)
-        .replace("{card}", card_text(card).replace("{{user}}", user).replace("{{char}}", char))
-    )
-
-
-def review_message(book: Book, passage: Sequence[ChatLine], user: str, char: str) -> str:
-    """The review's user message: every written entry (with the turn it was last written) and the passage."""
-    entries = (
-        "\n\n".join(f"[last written at turn {e.written}] {e.text()}" for e in book.live())
-        or "(none yet)"
-    )
-    first, last = passage[0].turn, passage[-1].turn
-    lines = "\n\n".join(f"{user if x.role == 'user' else char}: {x.text}" for x in passage)
-    return (
-        f"The book:\n{entries}\n\nThe last stretch of the story (turns {first} to {last}):\n{lines}"
-    )
