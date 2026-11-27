@@ -273,6 +273,7 @@ async def keep(game: GameState, ctx: TurnContext) -> None:
     passage = [x for x in lines if x.turn >= first]
     if not passage:
         return
+    before = [x for x in lines if first - settings.keeper_context <= x.turn < first]
     planner = ctx.planner
     user, char = game.player.name, chat.card.name
     try:
@@ -283,7 +284,7 @@ async def keep(game: GameState, ctx: TurnContext) -> None:
                         stage=KEEPER,
                         label=KEEPER,
                         system=K.system(chat.card, user, char),
-                        user=K.user_message(book, passage, user, char),
+                        user=K.user_message(book, passage, user, char, before=before),
                         output=KeeperAnswer,
                         trace=st.calls,
                         temperature=KEEPER_TEMPERATURE,
@@ -297,7 +298,15 @@ async def keep(game: GameState, ctx: TurnContext) -> None:
                 st.summary = f"no answer in {settings.keeper_timeout_s:g} s; the book is as it was"
                 return
             source = "\n".join(x.text for x in lines)
-            done = merge(book, answer, game.turn, source, player=[user], card_name=char)
+            done = merge(
+                book,
+                answer,
+                game.turn,
+                source,
+                player=[user],
+                card_name=char,
+                lines=[(x.turn, x.text) for x in lines],
+            )
             st.summary = (
                 f"{len(done.present)} in the scene · {len(done.added)} added · "
                 f"{len(done.changed)} changed"

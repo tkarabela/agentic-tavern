@@ -139,7 +139,8 @@ mode = "staged"
 # (before) marker, unchanged until the next cut so the cache holds; the others go in at book_depth messages from the
 # end. book_core_tokens and book_tokens are their budgets. keeper_timeout_s: past it the turn ends with the book as it
 # was, and the next keeper reads what it missed (at most keeper_turns exchanges). keeper_every: the keeper runs
-# after every n-th reply and reads the exchanges since the last.
+# after every n-th reply and reads the exchanges since the last; keeper_context: the exchanges before those it is
+# shown as already kept (who asked and who agreed; a person described before and named now).
 [chat]
 preset = ""
 prompt_tokens = 32000
@@ -152,6 +153,7 @@ book_depth = 3
 keeper_timeout_s = 60
 keeper_turns = 3
 keeper_every = 1
+keeper_context = 1
 
 # Optional local-model checks (CPU), all off by default; they need `uv sync --extra nlp` and download the models from
 # Hugging Face on first use. Each check falls back to the built-in heuristics if its model cannot be loaded.

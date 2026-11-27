@@ -98,7 +98,7 @@ class BookEntry(BaseModel):
         """The entry as the writer reads it: plain prose, no ids."""
         head = self.name + (f" (also: {', '.join(self.aliases)})" if self.aliases else "")
         lines = [f"{head}: {self.about.strip()}"]
-        if self.where.strip():
+        if self.where.strip() and self.kind != "place":
             lines.append(f"Last seen: {self.where.strip()}")
         if self.lately.strip():
             lines.append(f"Lately: {self.lately.strip()}")
@@ -195,6 +195,22 @@ def named_in(book: Book, texts: Iterable[str]) -> list[BookEntry]:
     return [
         e for e in book.live() if any(f" {k} " in hay for k in {norm(n) for n in e.names()} if k)
     ]
+
+
+def first_named(entry: BookEntry, lines: Iterable[tuple[int, str]]) -> int | None:
+    """The first turn of ``lines`` (turn, text) that names ``entry`` by name or alias as whole words. Only names of
+    two words or more, or one capitalised word, count: "the grey" or "the blank" alone would match a colour or a
+    "blank chart" long before the thing is met."""
+    keys = {
+        k
+        for n in entry.names()
+        if (k := norm(n)) and (" " in k or _ARTICLE.sub("", n.strip())[:1].isupper())
+    }
+    for turn, text in lines:
+        hay = " " + norm(text) + " "
+        if any(f" {k} " in hay for k in keys):
+            return turn
+    return None
 
 
 def _fill(entries: Iterable[BookEntry], budget: int) -> list[BookEntry]:
@@ -317,10 +333,13 @@ def merge(
     *,
     player: Sequence[str] = (),
     card_name: str = "",
+    lines: Sequence[tuple[int, str]] = (),
 ) -> Merge:
     """TASK-048.2: fold the keeper's ``answer`` for the exchanges up to ``turn`` into ``book``. A name or alias joins
     an existing entry; a deleted entry stays deleted; a locked entry keeps its text; a field with a quote not found in
-    ``source`` (the chat) is refused; the player (``player``: their names) is never an entry."""
+    ``source`` (the chat) is refused; the player (``player``: their names) is never an entry. A new entry's
+    ``first_turn`` is the first turn of ``lines`` (the chat, as turn and text) that names it; a place has no
+    "where"."""
     out = Merge([], [], [], [])
     players = {norm(n) for n in player if norm(n)}
     touched: set[int] = set()
@@ -354,6 +373,8 @@ def merge(
         if not entry.locked:
             for field in ("about", "where", "lately"):
                 value = getattr(kept, field).strip()
+                if field == "where" and entry.kind == "place":
+                    continue
                 if not value or value == getattr(entry, field):
                     continue
                 missing = unfound_quotes(value, source)
@@ -368,6 +389,10 @@ def merge(
             entry.rev += 1
             entry.written = turn
         touched.add(entry.id)
+        if new and lines:
+            first = first_named(entry, lines)
+            if first is not None and first < entry.first_turn:
+                entry.first_turn = first
         if new:
             out.added.append(entry.name + ("" if entry.about else " (stub)"))
         elif changed:

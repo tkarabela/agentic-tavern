@@ -303,6 +303,7 @@ class ChatSettings:
     keeper_every: int = (
         1  # the keeper runs after every n-th reply, and reads the exchanges since the last
     )
+    keeper_context: int = 1  # the exchanges before the passage the keeper is shown as already kept
 
     def __post_init__(self) -> None:
         if self.prompt_tokens and self.cut_tokens >= self.prompt_tokens:

@@ -125,6 +125,50 @@ def test_a_quote_the_chat_does_not_hold_is_refused():
     assert done.refused and book.entries[0].about == "" and book.entries[0].lately == "kind"
 
 
+def test_a_new_entry_starts_where_the_chat_first_names_it_and_a_place_has_no_where():
+    book = Book()
+    lines = [
+        (1, "We pass the Lace Market."),
+        (2, "Nothing."),
+        (5, "Back at the lace market, Wren waits."),
+    ]
+    merge(
+        book,
+        answer(
+            ["Wren"],
+            kept("the Lace Market", ABOUT, kind="place", where="Mira stands at its end"),
+            kept("Wren", ABOUT, where="at the market"),
+        ),
+        5,
+        "",
+        lines=lines,
+    )
+    market, wren = book.entries
+    assert (market.first_turn, wren.first_turn) == (1, 5)
+    merge(
+        book,
+        answer([], kept("the grey", ABOUT, kind="place")),
+        9,
+        "",
+        lines=[(2, "a grey sky"), (9, "")],
+    )
+    grey = book.find("the grey")
+    assert grey is not None and grey.first_turn == 9  # one common word: not matched
+    assert market.where == "" and wren.where == "at the market"
+    assert "Last seen" not in market.text() and "Last seen" in wren.text()
+
+
+def test_the_keeper_is_shown_the_scene_before_and_the_exchange_before_as_context():
+    book = Book()
+    merge(book, answer(["Wren"], kept("Wren", ABOUT)), 1, "")
+    before = [ChatLine(role="user", text="Three coppers?", turn=1)]
+    passage = [ChatLine(role="assistant", text="Two, then.", turn=2)]
+    text = user_message(book, passage, "Mira", "Thistle", before=before)
+    assert "In the scene before the passage: Wren" in text
+    assert text.index("Three coppers?") < text.index("The new passage") < text.index("Two, then.")
+    assert "already kept" not in user_message(book, passage, "Mira", "Thistle")
+
+
 def test_names_compare_without_case_article_or_punctuation():
     assert norm("The Gilded  Hook!") == norm("gilded hook") == "gilded hook"
     book = Book()

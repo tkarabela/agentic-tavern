@@ -21,26 +21,45 @@ if TYPE_CHECKING:
 CARD_CHARS = 4000  # the card's text shown to the keeper, at most
 
 SYSTEM = """You keep the lorebook of a roleplay story while it is played: short entries about the people, places, \
-things and groups in it, which the storyteller will be shown later so that what was established stays true after \
-it has scrolled out of view.
+things and groups in it, which the storyteller will be shown later so that what was established stays true after it \
+has scrolled out of view. A wrong entry is worse than a missing one: the storyteller will believe it.
 
-You are given the book's index, the entries the new passage touches, and the new passage. Answer with:
+You are given the book's index, the entries the new passage touches, who was in the scene before it, the exchange \
+before it (already kept, for context only) and the new passage. Answer with:
 
 - "present": everyone and everything that is in the scene at the end of the passage, by the name in the book (or \
 the new name). Not {user}: {user} is the player and gets no entry.
 - "entries": only the entries to add or change.
-  - Add an entry for every person, place, thing or group the passage names or keeps referring to, even one that is \
-only spoken of: someone who is talked about, a place someone plans to go, a contract, a key or a letter handed over. \
-Leave out only passing scenery. Give its kind and the other names the story has used for it.
-  - Write "about" (60 to 120 words, plain prose, no lists) once there is something to say: who or what it is, looks \
-and manner in a phrase, ties to {user} and to others. Keep what the story established: names, ages, roles, numbers, \
-promises. What a character only said or claimed is written as their claim ("she says she is the duke's niece").
-  - "where": where it was left, or who has it, in one line. "lately": what changed lately, in one line. These two \
-replace the old lines, so write them whole.
-  - Change an entry only when the passage establishes something new or contradicts the entry's current lines. Do \
-not rewrite an entry in other words.
-  - The same person or thing under a new name is the existing entry: add the new name to its aliases.
-  - Never invent: write only what the passage or the entry already says.
+
+Which entries:
+- Add an entry for every person, place, thing or group the passage names or keeps referring to, even one that is \
+only spoken of: someone who is talked about, a place someone plans to go, a contract, a key or a letter handed \
+over. Something that matters to the story gets its own entry even if another entry mentions it. Leave out only \
+passing scenery.
+- One entry is one person, place, thing or group. A group is not its building or its leader, a person is not their \
+house, and two things of the same sort (two candles, two letters) are two entries.
+- Aliases are only other names the story has used for that very same one ("the tall man" once the story shows he is \
+Hallow). Never an alias for something that is only connected to it. When you are not sure two are the same, make \
+two entries.
+- Before adding a person, check the index and the touched entries: someone described before ("the man in muddy \
+boots") and named or seen again now is the existing entry, with the new name as an alias.
+
+What to write:
+- "about": 60 to 120 words, plain prose, no lists, written once there is something to say: who or what it is, looks \
+and manner in a phrase, ties to {user} and to others. Lasting facts only: names, ages, roles, numbers, promises, \
+what was agreed. Not where it is now, and not what is about to happen.
+- "where" (people and things only, not places): where it was left, or who has it, in one line, as of the end of the \
+passage.
+- "lately": what changed most recently, in one line, as of the end of the passage.
+- "where" and "lately" replace the old lines, so write them whole. Everyone in the scene who moved, and everyone \
+who was in the scene before and is not at the end, gets a new "where".
+- Who did what: read who asked, who offered, who refused and who agreed, and write it that way round. Numbers, \
+prices and counts exactly as the story gives them.
+- What the narration shows is fact. What a character only says (about the past, about others, about what they are \
+owed, about their own powers or rank) is their claim, and is written as one: "Thistle says she is owed...".
+- Change an entry only when the passage establishes something new or contradicts the entry's lines. Do not rewrite \
+an entry in other words.
+- Never invent: write only what the passage, the exchange before it, the card or the entry already says.
 
 The story is played from this card ({char}):
 
@@ -63,9 +82,16 @@ def system(card: NormalizedCard, user: str, char: str) -> str:
     )
 
 
-def user_message(book: Book, passage: Sequence[ChatLine], user: str, char: str) -> str:
+def user_message(
+    book: Book,
+    passage: Sequence[ChatLine],
+    user: str,
+    char: str,
+    *,
+    before: Sequence[ChatLine] = (),
+) -> str:
     """The keeper's user message: the index, the entries the passage touches (those named in it and those last
-    present), and the passage."""
+    present), who was in the scene before it, the exchange before it (``before``, already kept) and the passage."""
     texts = [x.text for x in passage]
     touched = {e.id: e for e in named_in(book, texts)}
     for i in book.present:
@@ -74,9 +100,19 @@ def user_message(book: Book, passage: Sequence[ChatLine], user: str, char: str) 
             touched.setdefault(e.id, e)
     index = "\n".join(index_lines(book)) or "(empty)"
     entries = block(e for e in touched.values() if e.about.strip()) or "(none yet)"
-    lines = "\n\n".join(f"{user if x.role == 'user' else char}: {x.text}" for x in passage)
-    return (
-        f"The book's index:\n{index}\n\n"
-        f"The entries this passage touches:\n{entries}\n\n"
-        f"The new passage:\n{lines}"
-    )
+    scene = [e.name for i in book.present if (e := book.get(i)) is not None and not e.deleted]
+
+    def said(lines: Sequence[ChatLine]) -> str:
+        return "\n\n".join(f"{user if x.role == 'user' else char}: {x.text}" for x in lines)
+
+    parts = [
+        f"The book's index:\n{index}",
+        f"The entries this passage touches:\n{entries}",
+        f"In the scene before the passage: {', '.join(scene) or '(not known)'}",
+    ]
+    if before:
+        parts.append(
+            f"The exchange before the passage (already kept, for context only):\n{said(before)}"
+        )
+    parts.append(f"The new passage:\n{said(passage)}")
+    return "\n\n".join(parts)
