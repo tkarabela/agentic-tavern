@@ -48,7 +48,7 @@ from .enums import (
 from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
-VERSION = "0.5.5"
+VERSION = "0.5.6"
 
 
 class PlaceLink(BaseModel):
