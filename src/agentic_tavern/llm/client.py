@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 
 from .context import (
+    CHARS_PER_TOKEN,
     RECOMMENDED_CONTEXT,
     USER_AGENT,
     ContextInfo,
@@ -44,7 +45,14 @@ if typing.TYPE_CHECKING:
 
     from .status import ModelInfo, RoleStatus
 
-MAX_TOKENS = 16000
+MAX_TOKENS = 16000  # a structured answer's cap on a large context, thinking included
+# On a small context the cap is this share of it, so the prompt keeps the rest: on 32k a planner call reserves 8k, not
+# 16k. The longest local Gemma 4 31B planner answer in the archives, thinking included, was 6.9k (TASK-049).
+CONTEXT_SHARE = 4
+# A prose answer whose visible text is under half its tokens, with at least this many tokens unaccounted for, spent
+# them out of sight (thinking): its cut or empty answer says so (TASK-049.3).
+HIDDEN_TOKENS = 200
+HIDDEN_NOTE = "the model may be thinking (check the writer's thinking switch)"
 TIMEOUT_S = 240
 STATUS_TIMEOUT_S = 5.0  # the online check (GET /models)
 LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
@@ -244,10 +252,48 @@ def _record_usage(call: LLMCall, usage: CompletionUsage | None) -> None:
     call.reasoning_tokens = reasoning
 
 
+# where servers put the reasoning they return apart from the answer: llama.cpp, DeepSeek and LiteLLM use
+# ``reasoning_content``, OpenRouter ``reasoning`` (the SDK keeps unknown fields as attributes)
+_REASONING_FIELDS = ("reasoning_content", "reasoning")
+
+
+def _reasoning_text(part: object) -> str:
+    """The reasoning in a message or a stream delta, or ""."""
+    for name in _REASONING_FIELDS:
+        value = getattr(part, name, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _note_reasoning(call: LLMCall, text: str) -> None:
+    """Keep ``text`` on ``call``; count its tokens when the server reported no count (TASK-049.4)."""
+    call.reasoning = text
+    if text and call.reasoning_tokens is None:
+        call.reasoning_tokens = -(-len(text) // CHARS_PER_TOKEN)
+        call.reasoning_estimated = True
+
+
 _LABEL = re.compile(
     r"^\s*(?:\*\*)?(?:narrator|narration|gm|game master)(?:\*\*)?\s*:\s*", re.IGNORECASE
 )
 _SENTENCE_END = re.compile(r"""[.!?…*"”')\]](?=\s|$)""")
+
+
+def structured_max_tokens(context: int | None) -> int:
+    """A structured answer's cap: ``MAX_TOKENS``, or ``CONTEXT_SHARE``'s share of a context too small for it."""
+    return min(MAX_TOKENS, context // CONTEXT_SHARE) if context and context > 0 else MAX_TOKENS
+
+
+def hidden_thinking(completion_tokens: int | None, text: str) -> str:
+    """A note when most of a prose answer's tokens did not reach its text (the model thought out of sight), else
+    "". The text is counted as the engine estimates tokens (characters / 4)."""
+    if not completion_tokens:
+        return ""
+    shown = len(text) // CHARS_PER_TOKEN
+    if shown * 2 > completion_tokens or completion_tokens - shown < HIDDEN_TOKENS:
+        return ""
+    return f"{completion_tokens} tokens generated, {f'about {shown}' if shown else 'none'} as text: {HIDDEN_NOTE}"
 
 
 def clean_prose(text: str, *, truncated: bool = False) -> str:
@@ -366,6 +412,10 @@ class LLMClient:
             "recommended_context": RECOMMENDED_CONTEXT,
         }
 
+    def structured_max_tokens(self) -> int:
+        """The default cap of this client's structured answers, from its context (before per-role overrides)."""
+        return structured_max_tokens(self.context.tokens if self.context else None)
+
     @property
     def label(self) -> str:
         return f"{self.config.role}: {self.config.model}"
@@ -453,6 +503,7 @@ class LLMClient:
             trace.append(call)
             started = time.perf_counter()
             text, finish = "", None
+            thought: list[str] = []  # the reasoning streamed apart from the text
             try:
                 stream = await self._create(
                     call,
@@ -471,6 +522,8 @@ class LLMClient:
                         _record_usage(call, chunk.usage)
                     if not chunk.choices:
                         continue
+                    if piece := _reasoning_text(chunk.choices[0].delta):
+                        thought.append(piece)
                     delta = chunk.choices[0].delta.content or ""
                     if delta:
                         if call.first_token_s is None:
@@ -482,6 +535,7 @@ class LLMClient:
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
                 call.latency_s = self._elapsed(call, started)
                 call.raw_response = text
+                _note_reasoning(call, "".join(thought))
                 call.error = _error_text(exc)
                 last_error = call.error
                 if isinstance(exc, _CONFIG_ERRORS):
@@ -489,15 +543,19 @@ class LLMClient:
                 continue
             call.latency_s = self._elapsed(call, started)
             call.raw_response = text
+            _note_reasoning(call, "".join(thought))
             self._check_cut(call, messages, params["max_tokens"])
             cleaned = clean_prose(text, truncated=finish == "length") if clean else text.strip()
+            hidden = hidden_thinking(call.completion_tokens, text)
             if not cleaned:
-                call.error = "empty response"
+                call.error = f"empty response ({hidden})" if hidden else "empty response"
                 last_error = call.error
                 continue
             if finish == "length":
-                call.error = "truncated at max_tokens" + (
-                    " (trimmed to last full sentence)" if clean else ""
+                call.error = (
+                    "truncated at max_tokens"
+                    + (" (trimmed to last full sentence)" if clean else "")
+                    + (f"; {hidden}" if hidden else "")
                 )
             call.ok = True
             if on_delta:
@@ -542,7 +600,7 @@ class LLMClient:
             *base,
             {"role": "user", "content": JSON_NUDGE},
         ]
-        params = self.params(stage, temperature, MAX_TOKENS, session=session)
+        params = self.params(stage, temperature, self.structured_max_tokens(), session=session)
         schema = self.config.response_format == "json_schema"
         response_format = (
             {
@@ -590,6 +648,7 @@ class LLMClient:
             content = choice.message.content or ""
             call.raw_response = content
             _record_usage(call, response.usage)
+            _note_reasoning(call, _reasoning_text(choice.message))
             self._check_cut(call, messages, params["max_tokens"])
             if choice.finish_reason == "length":
                 call.error = f"output truncated at max_tokens={params['max_tokens']}"

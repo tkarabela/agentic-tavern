@@ -18,8 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agentic_tavern.llm.client import JSON_NUDGE, schema_hint
-from agentic_tavern.llm.client import MAX_TOKENS as STRUCTURED_MAX_TOKENS
+from agentic_tavern.llm.client import JSON_NUDGE, schema_hint, structured_max_tokens
 from agentic_tavern.llm.context import CHARS_PER_TOKEN
 
 if TYPE_CHECKING:
@@ -131,10 +130,11 @@ def role_budget(
 def planner_budget(ctx: TurnContext, stage: str, system: str, output: type[BaseModel]) -> int:
     """The token budget of a structured planner call's user message: ``role_budget`` less the system prompt, the
     schema and the closing nudge the client adds (``LLMClient.structured``)."""
+    context = getattr(ctx.planner, "context", None)  # test doubles have none
     return role_budget(
         ctx.planner,
         stage,
         ctx.game.planner_prompt_tokens,
-        max_tokens=STRUCTURED_MAX_TOKENS,
+        max_tokens=structured_max_tokens(context.tokens if context else None),
         fixed=f"{system}{schema_hint(output)}{JSON_NUDGE}",
     )

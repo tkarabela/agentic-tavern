@@ -175,3 +175,11 @@ def test_writer_prompt_drops_the_oldest_story_lines_over_budget(game: GameState)
     system = tight[0]["content"]
     assert "Chapter 1 (T1)" not in system and "Chapter 3 (T3)" in system
     assert "earlier lines of the story are left out" in system
+
+
+def test_a_planner_prompt_on_32k_keeps_what_the_smaller_answer_cap_gives_back():
+    """TASK-049.2: on 32k the planner reserves 8192 for its answer, not 16000."""
+    client = LLMClient(LLMConfig(base_url="http://x/v1", api_key="k", model="m", context=32_768))
+    cap = client.structured_max_tokens()
+    assert cap == 8192
+    assert B.role_budget(client, "director", 0, max_tokens=cap) == 32_768 - 8192 - B.RETRY_RESERVE

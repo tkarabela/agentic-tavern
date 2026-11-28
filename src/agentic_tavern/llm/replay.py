@@ -208,8 +208,9 @@ def _usage(rec: LLMCall) -> CompletionUsage | None:
         prompt_tokens_details=None
         if rec.cached_tokens is None
         else PromptTokensDetails(cached_tokens=rec.cached_tokens),
+        # a count the client estimated is estimated again from the replayed text, not served as the server's
         completion_tokens_details=None
-        if rec.reasoning_tokens is None
+        if rec.reasoning_tokens is None or rec.reasoning_estimated
         else CompletionTokensDetails(reasoning_tokens=rec.reasoning_tokens),
     )
 
@@ -293,7 +294,11 @@ class ReplayClient(LLMClient):
                 Choice(
                     index=0,
                     finish_reason=_finish(rec),  # pyrefly: ignore[bad-argument-type] - one of the literals
-                    message=ChatCompletionMessage(role="assistant", content=rec.raw_response),
+                    message=ChatCompletionMessage(
+                        role="assistant",
+                        content=rec.raw_response,
+                        **({"reasoning_content": rec.reasoning} if rec.reasoning else {}),
+                    ),
                 )
             ],
             usage=_usage(rec),
@@ -303,7 +308,8 @@ class ReplayClient(LLMClient):
 async def _stream(
     rec: LLMCall, model: str, error: Exception | None
 ) -> AsyncIterator[ChatCompletionChunk]:
-    """The recorded prose as a stream: the text in one piece, then the finish reason and the usage."""
+    """The recorded prose as a stream: the reasoning and the text, each in one piece, then the finish reason and the
+    usage."""
 
     def chunk(
         choices: list[ChunkChoice], usage: CompletionUsage | None = None
@@ -317,6 +323,8 @@ async def _stream(
             usage=usage,
         )
 
+    if rec.reasoning:
+        yield chunk([ChunkChoice(index=0, delta=ChoiceDelta(reasoning_content=rec.reasoning))])  # pyrefly: ignore[unexpected-keyword] - kept as an extra field, as the SDK keeps a server's
     if rec.raw_response:
         yield chunk([ChunkChoice(index=0, delta=ChoiceDelta(content=rec.raw_response))])
     if error is not None:  # failed mid-stream: the client keeps what arrived

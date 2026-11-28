@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING
 
 from agentic_tavern import nlp
-from agentic_tavern.llm.client import LLMError
+from agentic_tavern.llm.client import HIDDEN_NOTE, LLMError
 from agentic_tavern.models import PLAYER_ID
 
 from . import gauges as G
@@ -36,6 +36,7 @@ CUT_ADVICE = (
     "The model did not see the start of its prompt (its instructions come first); "
     "raise the server's context size (README: Models)."
 )
+WRITER_HIDDEN = "Writer tokens did not reach the text"  # TASK-049.3: the model thought out of sight
 
 
 async def plan_narration(
@@ -179,7 +180,7 @@ async def _draft(
                 last_touch = now
                 touch(game, entry)
 
-        max_tokens = W.MAX_TOKENS.get(sheet.length, 600)
+        max_tokens = W.MAX_TOKENS
         messages = W.writer_messages(
             game,
             player_text,
@@ -233,6 +234,9 @@ async def _draft(
         cut = next((c.context_warning for c in st.calls if c.context_warning), "")
         if cut and not any(w.startswith(WRITER_CUT) for w in warnings):
             warnings.append(f"{WRITER_CUT}: {cut}. {CUT_ADVICE}")
+        hidden = next((c.error for c in st.calls if HIDDEN_NOTE in c.error), "")
+        if hidden and not any(w.startswith(WRITER_HIDDEN) for w in warnings):
+            warnings.append(f"{WRITER_HIDDEN}: {hidden}"[:500])
         st.summary = (
             f"{len(text.split())} words{speed}"
             + (" · planner fallback" if fallback else "")
