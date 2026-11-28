@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // TASK-048.7: a chat game's book: the entries the keeper writes after each reply, which the player can correct
 // (an edit locks the entry against the keeper), pin (always sent), lock or delete (never sent, never written again).
+// Those in the scene come first and open, then the rest by when they were last seen, closed.
 import { computed, reactive, ref } from "vue";
 
 import type { Book, BookEntry } from "@/api/types";
@@ -15,7 +16,17 @@ const draft = reactive({ about: "", where: "", lately: "" });
 
 const core = computed(() => new Set(props.book.core?.ids ?? []));
 const present = computed(() => new Set(props.book.present));
-const shown = computed(() => props.book.entries.filter((e) => !e.deleted || showDeleted.value));
+const lastSeen = (e: BookEntry): number => e.seen.at(-1) ?? e.first_turn;
+const shown = computed(() =>
+  props.book.entries
+    .filter((e) => !e.deleted || showDeleted.value)
+    .sort(
+      (a, b) =>
+        Number(present.value.has(b.id)) - Number(present.value.has(a.id)) ||
+        Number(b.pinned) - Number(a.pinned) ||
+        lastSeen(b) - lastSeen(a),
+    ),
+);
 const deleted = computed(() => props.book.entries.filter((e) => e.deleted).length);
 
 function seen(e: BookEntry): string {
@@ -42,7 +53,17 @@ function save(e: BookEntry): void {
   <p v-if="!book.entries.length" class="muted">
     The book is empty. After each reply the keeper adds the people, places and things the story names.
   </p>
-  <details v-for="e in shown" :key="e.id" class="box" :class="{ deleted: e.deleted }" open>
+  <p v-if="book.entries.length" class="muted">
+    {{ book.entries.length - deleted }} entries · {{ present.size }} in the scene · {{ core.size }} in the
+    core
+  </p>
+  <details
+    v-for="e in shown"
+    :key="e.id"
+    class="box"
+    :class="{ deleted: e.deleted }"
+    :open="present.has(e.id) || editing === e.id"
+  >
     <summary>
       <b>{{ `${e.name} ` }}</b>
       <span class="chip inferred">{{ e.kind }}</span
@@ -108,6 +129,9 @@ function save(e: BookEntry): void {
 </template>
 
 <style scoped>
+.kv {
+  grid-template-columns: 72px 1fr;
+}
 .deleted {
   opacity: 0.55;
 }
