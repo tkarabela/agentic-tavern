@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
 import { call, client, errorMessage } from "@/api/client";
-import type { BaseView, EntryView, GameView, GameWorld, ModelsInfo } from "@/api/types";
+import type { BaseView, EntryView, GameView, GameWorld, ModelsInfo, Readout } from "@/api/types";
 import { mergeEntries } from "@/lib/game";
 
 import { useModelsStore } from "./models";
@@ -23,6 +23,8 @@ export const useGameStore = defineStore("game", () => {
   const epoch = ref(-1);
   const entries = ref<EntryView[]>([]);
   const world = ref<GameWorld | null>(null);
+  /** TASK-051: what the engine reads from the world (sent with it; empty in a chat game). */
+  const readout = ref<Readout | null>(null);
   const base = ref<BaseView | null>(null);
   const modelsInfo = ref<ModelsInfo | null>(null);
   const busy = ref(false);
@@ -59,7 +61,7 @@ export const useGameStore = defineStore("game", () => {
     seq.value = 0;
     epoch.value = -1;
     entries.value = [];
-    world.value = base.value = modelsInfo.value = null;
+    world.value = base.value = modelsInfo.value = readout.value = null;
     busy.value = openingMissing.value = playerPortrait.value = false;
     currentStep.value = "";
     notices.value = [];
@@ -86,7 +88,11 @@ export const useGameStore = defineStore("game", () => {
       playerPortrait.value = view.player_portrait ?? false;
       notices.value = [];
     }
-    if (view.world) world.value = view.world; // left out of events while it has not changed
+    if (view.world) {
+      // left out of events while it has not changed, and the readout with it
+      world.value = view.world;
+      readout.value = view.readout ?? null;
+    }
     seq.value = view.seq;
     epoch.value = view.epoch;
     modelsInfo.value = view.models;
@@ -222,6 +228,7 @@ export const useGameStore = defineStore("game", () => {
     id,
     entries,
     world,
+    readout,
     base,
     modelsInfo,
     busy,

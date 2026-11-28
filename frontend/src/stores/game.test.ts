@@ -58,6 +58,7 @@ function view(over: Partial<GameView> = {}): GameView {
     world: null,
     base: null,
     player_portrait: null,
+    readout: null,
     ...over,
   };
 }

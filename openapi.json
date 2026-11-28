@@ -399,6 +399,35 @@
         "title": "Appointment",
         "type": "object"
       },
+      "AppointmentReadout": {
+        "properties": {
+          "done_turn": {
+            "default": -1,
+            "title": "Done Turn",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "what",
+          "when",
+          "done_turn"
+        ],
+        "title": "AppointmentReadout",
+        "type": "object"
+      },
       "ArcPlannerStep": {
         "properties": {
           "arc": {
@@ -1155,6 +1184,32 @@
         "title": "BookStep",
         "type": "object"
       },
+      "Briefing": {
+        "description": "One section of the planners' prompts, as the director and the adjudicator are given it now.",
+        "properties": {
+          "key": {
+            "enum": [
+              "clock",
+              "place",
+              "layout",
+              "gauges",
+              "calendar"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "Briefing",
+        "type": "object"
+      },
       "CalendarDay": {
         "properties": {
           "events": {
@@ -1199,6 +1254,78 @@
           "part"
         ],
         "title": "CalendarEvent",
+        "type": "object"
+      },
+      "CalendarEventReadout": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "part": {
+            "default": "",
+            "title": "Part",
+            "type": "string"
+          },
+          "played_turn": {
+            "default": -1,
+            "title": "Played Turn",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "played",
+              "due",
+              "later"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "day",
+          "part",
+          "text",
+          "state",
+          "played_turn"
+        ],
+        "title": "CalendarEventReadout",
+        "type": "object"
+      },
+      "CalendarReadout": {
+        "properties": {
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventReadout"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "today": {
+            "title": "Today",
+            "type": "integer"
+          },
+          "today_label": {
+            "title": "Today Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "today_label",
+          "events"
+        ],
+        "title": "CalendarReadout",
         "type": "object"
       },
       "CandidateRecord": {
@@ -2284,6 +2411,50 @@
           "book_tokens"
         ],
         "title": "ChatStep",
+        "type": "object"
+      },
+      "ClockReadout": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          },
+          "day_name": {
+            "default": "",
+            "title": "Day Name",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "minute": {
+            "title": "Minute",
+            "type": "integer"
+          },
+          "night_ending": {
+            "title": "Night Ending",
+            "type": "boolean"
+          },
+          "scene_minutes": {
+            "title": "Scene Minutes",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "minute",
+          "day",
+          "day_name",
+          "time",
+          "label",
+          "scene_minutes",
+          "night_ending"
+        ],
+        "title": "ClockReadout",
         "type": "object"
       },
       "ClockStep": {
@@ -3616,6 +3787,16 @@
             ],
             "title": "Player Portrait"
           },
+          "readout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Readout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "seq": {
             "title": "Seq",
             "type": "integer"
@@ -3642,6 +3823,7 @@
           "entries",
           "models",
           "world",
+          "readout",
           "base",
           "player_portrait"
         ],
@@ -4499,6 +4681,71 @@
           "change"
         ],
         "title": "GaugeEdited",
+        "type": "object"
+      },
+      "GaugeReadout": {
+        "properties": {
+          "at_floor": {
+            "default": false,
+            "title": "At Floor",
+            "type": "boolean"
+          },
+          "away": {
+            "default": "",
+            "title": "Away",
+            "type": "string"
+          },
+          "floor_open": {
+            "default": false,
+            "title": "Floor Open",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "in_force": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GaugeThreshold"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "place_id": {
+            "default": "",
+            "title": "Place Id",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "shown",
+          "in_force",
+          "at_floor",
+          "floor_open",
+          "place_id",
+          "away"
+        ],
+        "title": "GaugeReadout",
         "type": "object"
       },
       "GaugeRuleCheck": {
@@ -6674,6 +6921,63 @@
           "data"
         ],
         "title": "RawStep",
+        "type": "object"
+      },
+      "Readout": {
+        "properties": {
+          "appointments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AppointmentReadout"
+            },
+            "title": "Appointments",
+            "type": "array"
+          },
+          "briefing": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Briefing"
+            },
+            "title": "Briefing",
+            "type": "array"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarReadout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReadout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gauges": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GaugeReadout"
+            },
+            "title": "Gauges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "clock",
+          "appointments",
+          "gauges",
+          "calendar",
+          "briefing"
+        ],
+        "title": "Readout",
         "type": "object"
       },
       "Rejection": {

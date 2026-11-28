@@ -808,6 +808,20 @@ export interface components {
       /** What */
       what: string;
     };
+    /** AppointmentReadout */
+    AppointmentReadout: {
+      /**
+       * Done Turn
+       * @default -1
+       */
+      done_turn: number;
+      /** Id */
+      id: string;
+      /** What */
+      what: string;
+      /** When */
+      when: string;
+    };
     /** ArcPlannerStep */
     ArcPlannerStep: {
       arc: components["schemas"]["DirectorArc"];
@@ -1238,6 +1252,19 @@ export interface components {
        */
       name: string;
     };
+    /**
+     * Briefing
+     * @description One section of the planners' prompts, as the director and the adjudicator are given it now.
+     */
+    Briefing: {
+      /**
+       * Key
+       * @enum {string}
+       */
+      key: "clock" | "place" | "layout" | "gauges" | "calendar";
+      /** Text */
+      text: string;
+    };
     /** CalendarDay */
     CalendarDay: {
       /**
@@ -1266,6 +1293,42 @@ export interface components {
        * @default
        */
       text: string;
+    };
+    /** CalendarEventReadout */
+    CalendarEventReadout: {
+      /** Day */
+      day: number;
+      /** Id */
+      id: string;
+      /**
+       * Part
+       * @default
+       */
+      part: string;
+      /**
+       * Played Turn
+       * @default -1
+       */
+      played_turn: number;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "played" | "due" | "later";
+      /** Text */
+      text: string;
+    };
+    /** CalendarReadout */
+    CalendarReadout: {
+      /**
+       * Events
+       * @default []
+       */
+      events: components["schemas"]["CalendarEventReadout"][];
+      /** Today */
+      today: number;
+      /** Today Label */
+      today_label: string;
     };
     /**
      * CandidateRecord
@@ -1945,6 +2008,26 @@ export interface components {
        * @default 0
        */
       tokens: number;
+    };
+    /** ClockReadout */
+    ClockReadout: {
+      /** Day */
+      day: number;
+      /**
+       * Day Name
+       * @default
+       */
+      day_name: string;
+      /** Label */
+      label: string;
+      /** Minute */
+      minute: number;
+      /** Night Ending */
+      night_ending: boolean;
+      /** Scene Minutes */
+      scene_minutes: number;
+      /** Time */
+      time: string;
     };
     /**
      * ClockStep
@@ -2729,6 +2812,7 @@ export interface components {
       opening_missing: boolean;
       /** Player Portrait */
       player_portrait: boolean | null;
+      readout: components["schemas"]["Readout"] | null;
       /** Seq */
       seq: number;
       world: components["schemas"]["GameWorld"] | null;
@@ -3257,6 +3341,36 @@ export interface components {
     GaugeEdited: {
       /** Change */
       change: string;
+    };
+    /** GaugeReadout */
+    GaugeReadout: {
+      /**
+       * At Floor
+       * @default false
+       */
+      at_floor: boolean;
+      /**
+       * Away
+       * @default
+       */
+      away: string;
+      /**
+       * Floor Open
+       * @default false
+       */
+      floor_open: boolean;
+      /** Id */
+      id: string;
+      in_force: components["schemas"]["GaugeThreshold"] | null;
+      /**
+       * Place Id
+       * @default
+       */
+      place_id: string;
+      /** Shown */
+      shown: string;
+      /** Value */
+      value: number | null;
     };
     /**
      * GaugeRuleCheck
@@ -4582,6 +4696,26 @@ export interface components {
        * @enum {string}
        */
       kind: "raw";
+    };
+    /** Readout */
+    Readout: {
+      /**
+       * Appointments
+       * @default []
+       */
+      appointments: components["schemas"]["AppointmentReadout"][];
+      /**
+       * Briefing
+       * @default []
+       */
+      briefing: components["schemas"]["Briefing"][];
+      calendar: components["schemas"]["CalendarReadout"] | null;
+      clock: components["schemas"]["ClockReadout"] | null;
+      /**
+       * Gauges
+       * @default []
+       */
+      gauges: components["schemas"]["GaugeReadout"][];
     };
     /** Rejection */
     Rejection: {

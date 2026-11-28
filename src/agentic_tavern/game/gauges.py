@@ -110,7 +110,7 @@ def amount(d: GaugeDef, step: GaugeStep) -> int:
     return max(1, round((d.maximum - d.minimum) * STEP_SHARE[step]))
 
 
-def _shown(d: GaugeDef, v: int | None) -> str:
+def shown(d: GaugeDef, v: int | None) -> str:
     return f"{'?' if v is None else v}{d.unit}"
 
 
@@ -261,19 +261,19 @@ def _alert(game: GameState, d: GaugeDef, before: int | None, after: int | None) 
         return ""
     if now is None:
         assert was is not None  # noqa: S101 - they differ, so one of them is set
-        note = f"{d.label} is back to {_shown(d, after)}: '{was.direction}' no longer holds"
+        note = f"{d.label} is back to {shown(d, after)}: '{was.direction}' no longer holds"
     elif at_floor(d, after) and (where := away(game, d)):  # TASK-045: not where the people are
         note = (
-            f"{d.label} is at its floor ({_shown(d, after)}){_of(d)}: {now.direction}. The people are in {where}, "
+            f"{d.label} is at its floor ({shown(d, after)}){_of(d)}: {now.direction}. The people are in {where}, "
             f"whose air it does not measure: it is played when they face it there"
         )
     elif at_floor(d, after):
         note = (
-            f"{d.label} is at its floor ({_shown(d, after)}): {now.direction}. What it means must be played now; "
+            f"{d.label} is at its floor ({shown(d, after)}): {now.direction}. What it means must be played now; "
             "the story cannot go on as before"
         )
     else:
-        note = f"{d.label} is at {_shown(d, after)}: {now.direction}"
+        note = f"{d.label} is at {shown(d, after)}: {now.direction}"
     game.gauge_alerts.append(note)
     return note
 
@@ -343,7 +343,7 @@ def edit(game: GameState, gid: str, new: int | None, note: str = "") -> str:
         game, d.id, source=GaugeSource.PLAYER, set_to=new, cause=note or "set by the player"
     )
     assert change is not None  # noqa: S101 - the gauge exists
-    return f"{d.label} set to {_shown(d, change.set_to)}" + (" (clamped)" if change.clamped else "")
+    return f"{d.label} set to {shown(d, change.set_to)}" + (" (clamped)" if change.clamped else "")
 
 
 # --- starting a game ------------------------------------------------------------------------------------------
@@ -812,7 +812,7 @@ def apply(
         if change is None:
             continue
         out.append(
-            f"{d.label} {c.direction} {c.step}: {change.delta:+d} → {_shown(d, value(game, d.id))} "
+            f"{d.label} {c.direction} {c.step}: {change.delta:+d} → {shown(d, value(game, d.id))} "
             f"(T{game.turn}.{i + 1})" + (" (clamped)" if change.clamped else "")
         )
         out += [f"crossed: {a}" for a in game.gauge_alerts[alerts:]]
@@ -896,7 +896,7 @@ def director_ran(game: GameState) -> None:
 
 def _gauge_line(game: GameState, d: GaugeDef) -> str:
     v = value(game, d.id)
-    head = f"- [{d.id}] {d.label}: {_shown(d, v)} ({d.minimum} to {d.maximum}{d.unit})"
+    head = f"- [{d.id}] {d.label}: {shown(d, v)} ({d.minimum} to {d.maximum}{d.unit})"
     head += f" — {d.measures}" if d.measures else ""
     if d.driver:
         steps = ", ".join(f"{s} {amount(d, s)}" for s in GaugeStep)
@@ -915,7 +915,7 @@ def _gauge_line(game: GameState, d: GaugeDef) -> str:
                 + (
                     "its floor played"  # TASK-045
                     if c.source == GaugeSource.PLAYED
-                    else f"set to {_shown(d, c.set_to)}"
+                    else f"set to {shown(d, c.set_to)}"
                     if c.set_to is not None
                     else f"{c.delta:+d}"
                 )
@@ -930,7 +930,7 @@ def _gauge_line(game: GameState, d: GaugeDef) -> str:
             )
         )
     if (t := in_force(d, v)) is not None:
-        lines.append(f"  In force (at {_shown(d, t.at)}): {t.direction}")
+        lines.append(f"  In force (at {shown(d, t.at)}): {t.direction}")
     if d.direction is not None:
         ahead = [
             t
@@ -940,7 +940,7 @@ def _gauge_line(game: GameState, d: GaugeDef) -> str:
         ]
         if ahead:
             lines.append(
-                "  Ahead: " + "; ".join(f"at {_shown(d, t.at)}: {t.direction}" for t in ahead)
+                "  Ahead: " + "; ".join(f"at {shown(d, t.at)}: {t.direction}" for t in ahead)
             )
     return "\n".join(lines)
 
@@ -979,7 +979,7 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
     waiting, required = open_floors(game), required_floors(game)  # TASK-045
     if director and required:
         lines += [
-            f"REQUIRED BEAT — {d.label} is at its floor ({_shown(d, value(game, d.id))}) and what it means has not been "
+            f"REQUIRED BEAT — {d.label} is at its floor ({shown(d, value(game, d.id))}) and what it means has not been "
             f"played yet: {t.direction}. The beat you choose stages it now, {_where(d)}. The reading is true: no beat "
             "doubts it, explains it away or lets the scene go on as before. In floor_beat, copy the words of the "
             "chosen beat's description that stage it."
@@ -993,7 +993,7 @@ def planner_section(game: GameState, *, adjudicator: bool = False, director: boo
         lines += [
             _away_line(game, d, t) + " Leave it out of floor_played until then."
             if (d, t) not in required
-            else f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. When "
+            else f"AT ITS FLOOR, NOT PLAYED YET — {d.label} ({shown(d, value(game, d.id))}){_of(d)}: {t.direction}. When "
             "this beat "
             "plays what that means (in what is done, said or suffered), record it as an accepted event and name it in "
             "floor_played, copied word for word; the floor is required until it is played."
@@ -1009,7 +1009,7 @@ def critic_section(game: GameState) -> str:
     if not found:
         return ""
     lines = [
-        f"- {d.label} {_shown(d, value(game, d.id))}{_of(d)}, at its floor: {t.direction}"
+        f"- {d.label} {shown(d, value(game, d.id))}{_of(d)}, at its floor: {t.direction}"
         + (
             f" The people are in {where}, whose air it does not measure: prose that puts the reading on the air "
             "there is an invented fact"
@@ -1048,7 +1048,7 @@ def _away_line(game: GameState, d: GaugeDef, t: GaugeThreshold) -> str:
     home = measured_place(game, d)
     there = home.name if home is not None else "where it measures"
     return (
-        f"AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — {d.label} ({_shown(d, value(game, d.id))}){_of(d)}: {t.direction}. "
+        f"AT ITS FLOOR, WHERE THE PEOPLE ARE NOT — {d.label} ({shown(d, value(game, d.id))}){_of(d)}: {t.direction}. "
         f"The people are in {away(game, d)}, whose air it does not measure: the reading is true of {there}, not of "
         f"their air here. It is played when they go into {there} and face it there, never from here, and never by "
         "putting it on the air here."
@@ -1063,7 +1063,7 @@ def actor_section(game: GameState, cid: str) -> str:
     readable = [d for d in defs(game) if not d.perceived_by or cid in d.perceived_by]
     if readable:
         lines.append(
-            "Readings: " + "; ".join(f"{d.label} {_shown(d, value(game, d.id))}" for d in readable)
+            "Readings: " + "; ".join(f"{d.label} {shown(d, value(game, d.id))}" for d in readable)
         )
     lines += [
         f"Now{_of(d)}, a true reading of {home.name}, not of the air where you are ({where}): {t.direction}"
@@ -1093,7 +1093,7 @@ def writer_note(game: GameState) -> list[str]:
         else f"In force now — show it in the prose: {t.direction}"
         for d, t in conditions(game)
     ]
-    readings = ", ".join(f"{d.label} {_shown(d, value(game, d.id))}" for d in defs(game))
+    readings = ", ".join(f"{d.label} {shown(d, value(game, d.id))}" for d in defs(game))
     lines.append(
         f"Readings now: {readings}. The engine adds the status line after your text: never write it; a reading the "
         "prose names is one of these."
@@ -1177,7 +1177,7 @@ def line(game: GameState) -> str:
     for label, _ in shape:
         k = _label_key(label)
         if (d := by_label.get(k)) is not None:
-            parts.append(f"{label}: {_shown(d, value(game, d.id))}")
+            parts.append(f"{label}: {shown(d, value(game, d.id))}")
         elif k in _PLACE_FIELDS:
             parts.append(f"{label}: {_location(game) or '?'}")
         elif k in _TIME_FIELDS:

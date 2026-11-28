@@ -12,6 +12,7 @@ from pydantic import ConfigDict, Field
 
 from agentic_tavern.cards import NormalizedCard
 from agentic_tavern.game.enums import ChapterChoice, EntryKind, GameMode, StepStatus
+from agentic_tavern.game.readout import Readout
 from agentic_tavern.game.state import Entry, GameWorld, StepInfo
 from agentic_tavern.game.steps import StepData, step_data
 from agentic_tavern.llm.status import ModelsInfo, RolesStatus
@@ -330,6 +331,9 @@ class GameView(BaseModel):
     entries: list[EntryView]
     models: ModelsInfo
     world: GameWorld | None  # in a stream: only when it changed since the previous event
+    # TASK-051: what the engine reads from that world (the clock now, gauges, calendar, the planners' sections);
+    # sent with ``world``, None when it is left out
+    readout: Readout | None = None
     base: BaseView | None = None  # only when full
     # only when full: the game has a player portrait, served at GET /api/games/{id}/portrait
     player_portrait: bool | None = None
