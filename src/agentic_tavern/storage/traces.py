@@ -104,6 +104,35 @@ def calls(game_dir: Path, entry: Entry) -> list[LLMCall]:
     return _CALLS.validate_python(_lines(_file(game_dir, entry.turn)).get(st.trace, []))
 
 
+# the bulk of a call, not needed to count it
+_BULK = ("messages", "raw_response", "reasoning")
+
+
+def game_calls(game_dir: Path, game: GameState) -> list[LLMCall]:
+    """Every call of the game's steps as it stands (undone turns and other swipes left out), in order, without their
+    prompts, answers and reasoning: for totals (TASK-050). Each trace file is read once."""
+    files: dict[int, dict[str, list]] = {}
+    out: list[LLMCall] = []
+    for e in game.transcript:
+        st = e.step
+        if st is None:
+            continue
+        if st.calls or not st.trace:
+            out.extend(
+                c.model_copy(update={"messages": [], "raw_response": "", "reasoning": ""})
+                for c in st.calls
+            )
+            continue
+        if e.turn not in files:
+            files[e.turn] = _lines(_file(game_dir, e.turn))
+        rows = [
+            {k: v for k, v in row.items() if k not in _BULK}
+            for row in files[e.turn].get(st.trace, [])
+        ]
+        out.extend(_CALLS.validate_python(rows))
+    return out
+
+
 def copy(source_dir: Path, target_dir: Path, up_to_turn: int) -> None:
     """Copy the trace files of turns 0..``up_to_turn`` to another game (a fork)."""
     src = source_dir / DIR

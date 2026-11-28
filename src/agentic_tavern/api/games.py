@@ -20,6 +20,7 @@ from agentic_tavern.errors import NotFoundError
 from agentic_tavern.game.state import GameState, GameWorld
 from agentic_tavern.game.story import opening_missing
 from agentic_tavern.llm.trace import LLMCall
+from agentic_tavern.llm.usage import GameUsage, tally
 from agentic_tavern.settings import SettingsError
 from agentic_tavern.storage.portraits import MEDIA_TYPES, media_type
 
@@ -187,6 +188,13 @@ async def step_calls(game_id: str, entry_id: int, games: GamesDep) -> list[LLMCa
     if entry is None or entry.step is None:
         raise NotFoundError("no such step")
     return games.store.calls(game_id, entry)
+
+
+@router.get("/{game_id}/usage")
+async def game_usage(game_id: str, games: GamesDep) -> GameUsage:
+    """TASK-050: the game's token usage, every attempt of its steps as it stands, totalled per stage and per model."""
+    game = games.get(game_id)
+    return tally(games.store.game_calls(game))
 
 
 @router.post("/{game_id}/retry-start", status_code=202)

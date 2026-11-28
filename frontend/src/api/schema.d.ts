@@ -385,6 +385,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/usage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Game Usage
+     * @description TASK-050: the game's token usage, every attempt of its steps as it stands, totalled per stage and per model.
+     */
+    get: operations["game_usage"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/ingest": {
     parameters: {
       query?: never;
@@ -2670,6 +2690,19 @@ export interface components {
       turn: number;
       /** Updated */
       updated: number;
+    };
+    /** GameUsage */
+    GameUsage: {
+      /** Models */
+      models: components["schemas"]["UsageRow"][];
+      /**
+       * Replayed
+       * @default 0
+       */
+      replayed: number;
+      /** Stages */
+      stages: components["schemas"]["UsageRow"][];
+      total: components["schemas"]["UsageRow"];
     };
     /**
      * GameView
@@ -5260,6 +5293,64 @@ export interface components {
       /** Turn */
       turn: number;
     };
+    /**
+     * UsageRow
+     * @description The totals of a set of calls: one stage, one model, or the whole game.
+     */
+    UsageRow: {
+      /**
+       * Cached Tokens
+       * @default 0
+       */
+      cached_tokens: number;
+      /**
+       * Calls
+       * @default 0
+       */
+      calls: number;
+      /**
+       * Completion Tokens
+       * @default 0
+       */
+      completion_tokens: number;
+      /**
+       * Failed
+       * @default 0
+       */
+      failed: number;
+      /** Key */
+      key: string;
+      /**
+       * Latency S
+       * @default 0
+       */
+      latency_s: number;
+      /**
+       * Models
+       * @default []
+       */
+      models: string[];
+      /**
+       * Prompt Tokens
+       * @default 0
+       */
+      prompt_tokens: number;
+      /**
+       * Reasoning Estimated
+       * @default 0
+       */
+      reasoning_estimated: number;
+      /**
+       * Reasoning Tokens
+       * @default 0
+       */
+      reasoning_tokens: number;
+      /**
+       * Unreported
+       * @default 0
+       */
+      unreported: number;
+    };
     /** ValidateStep */
     ValidateStep: {
       /**
@@ -6678,6 +6769,73 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UndoResult"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  game_usage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GameUsage"];
         };
       };
       /** @description Bad Request */

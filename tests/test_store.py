@@ -574,3 +574,78 @@ def test_a_gauge_is_edited_through_the_api_and_undo_and_forks_cut_its_log(
     assert o2(gid) == 20  # made before turn 2's snapshot
     client.post(f"/api/games/{gid}/undo")
     assert o2(gid) == 80
+
+
+def test_a_game_s_token_usage_is_totalled_per_stage_and_per_model(client, services, base_state):
+    """TASK-050: every attempt counts, failed ones too; replayed calls apart; the same from memory and from disk."""
+    game = story.new_game(base_state, "")
+    local, cloud = (
+        {"model": "gem", "host": "127.0.0.1:8080"},
+        {"model": "flash", "host": "cloud.test"},
+    )
+    turn = [
+        LLMCall(
+            stage="interpreter",
+            **local,
+            prompt_tokens=100,
+            completion_tokens=10,
+            latency_s=1.0,
+            ok=False,
+        ),
+        LLMCall(
+            stage="interpreter",
+            **local,
+            attempt=2,
+            prompt_tokens=120,
+            completion_tokens=12,
+            ok=True,
+        ),
+        LLMCall(
+            stage="director",
+            **cloud,
+            prompt_tokens=1000,
+            cached_tokens=800,
+            completion_tokens=300,
+            reasoning_tokens=200,
+            reasoning_estimated=True,
+            latency_s=4.5,
+            ok=True,
+            messages=[{"role": "user", "content": "big"}],
+        ),
+        LLMCall(stage="writer", **local, ok=True),  # no usage reported
+    ]
+    transcript.add(game, EntryKind.STEP, step=StepInfo(name="turn", calls=turn))
+    replayed = [LLMCall(stage="director", **cloud, prompt_tokens=999, replayed=True, ok=True)]
+    transcript.add(game, EntryKind.STEP, step=StepInfo(name="fork", calls=replayed))
+    services.storage.games.save(game)
+
+    def usage() -> dict:
+        return client.get(f"/api/games/{game.game_id}/usage").json()
+
+    first = usage()
+    services.games._games.pop(game.game_id)  # read again from the trace files
+    got = usage()
+    assert got == first
+    total = got["total"]
+    assert (total["calls"], total["failed"], total["unreported"]) == (4, 1, 1)
+    assert (total["prompt_tokens"], total["cached_tokens"], total["completion_tokens"]) == (
+        1220,
+        800,
+        322,
+    )
+    assert (total["reasoning_tokens"], total["reasoning_estimated"], total["latency_s"]) == (
+        200,
+        1,
+        5.5,
+    )
+    assert got["replayed"] == 1
+    assert [(r["key"], r["calls"], r["prompt_tokens"], r["models"]) for r in got["stages"]] == [
+        ("interpreter", 2, 220, ["gem @ 127.0.0.1:8080"]),
+        ("director", 1, 1000, ["flash @ cloud.test"]),
+        ("writer", 1, 0, ["gem @ 127.0.0.1:8080"]),
+    ]
+    assert [(r["key"], r["calls"], r["models"]) for r in got["models"]] == [
+        ("gem @ 127.0.0.1:8080", 3, ["interpreter", "writer"]),
+        ("flash @ cloud.test", 1, ["director"]),
+    ]
+    assert client.get("/api/games/20200101-000000-dead/usage").status_code == 404

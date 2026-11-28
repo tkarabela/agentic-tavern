@@ -105,6 +105,10 @@ class GameStore:
         """The LLM calls of a step entry of the game."""
         return traces.calls(self._dir(game_id), entry)
 
+    def game_calls(self, game: GameState) -> list[LLMCall]:
+        """Every call of the game's steps, without prompts and answers (``traces.game_calls``)."""
+        return traces.game_calls(self._dir(game.game_id), game)
+
     # --- the player's portrait -------------------------------------------------------------------------------
 
     def portrait(self, game_id: str) -> Path | None:
