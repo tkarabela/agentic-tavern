@@ -5113,6 +5113,16 @@
             "title": "Raw Response",
             "type": "string"
           },
+          "reasoning": {
+            "default": "",
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "reasoning_estimated": {
+            "default": false,
+            "title": "Reasoning Estimated",
+            "type": "boolean"
+          },
           "reasoning_tokens": {
             "anyOf": [
               {
@@ -5166,6 +5176,8 @@
           "cached_tokens",
           "params",
           "reasoning_tokens",
+          "reasoning",
+          "reasoning_estimated",
           "cached",
           "context_warning"
         ],

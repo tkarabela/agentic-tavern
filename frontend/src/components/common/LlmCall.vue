@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// One LLM call, as a Trace row: prompt messages, raw response, latency and token counts.
+// One LLM call, as a Trace row: prompt messages, reasoning, raw response, latency and token counts (in, out, and the
+// reasoning within out; "~" when the count was estimated from the reasoning's text: the server reported none).
 import { computed } from "vue";
 
 import type { LLMCall } from "@/api/types";
@@ -20,9 +21,12 @@ const hasParams = computed(() => Object.keys(props.call.params).length > 0);
       <b>{{ call.stage }}</b> · {{ call.label }} · attempt {{ call.attempt }} ·
       {{ call.ok ? "ok" : "FAILED" }}
       <template v-if="call.context_warning"> · ⚠ prompt cut</template>
-      · {{ call.latency_s }}s · {{ call.prompt_tokens ?? "?" }}/{{ call.completion_tokens ?? "?" }} tok
-      <template v-if="call.cached_tokens"> ({{ call.cached_tokens }} cached)</template>
-      <template v-if="call.reasoning_tokens"> · {{ call.reasoning_tokens }} reasoning</template>
+      · {{ call.latency_s }}s · {{ call.prompt_tokens ?? "?" }} in
+      <template v-if="call.cached_tokens">({{ call.cached_tokens }} cached)</template>
+      / {{ call.completion_tokens ?? "?" }} out tok
+      <template v-if="call.reasoning_tokens">
+        ({{ call.reasoning_estimated ? "~" : "" }}{{ call.reasoning_tokens }} reasoning)
+      </template>
       <template v-if="call.cached"> · cached</template>
       {{ " " }}
       <span v-if="call.model" class="chip" :class="`role-${call.role}`">
@@ -37,6 +41,10 @@ const hasParams = computed(() => Object.keys(props.call.params).length > 0);
     <details v-for="(m, j) in messages" :key="j">
       <summary>{{ m.role }} message ({{ m.content.length.toLocaleString() }} chars)</summary>
       <pre>{{ m.content }}</pre>
+    </details>
+    <details v-if="call.reasoning">
+      <summary>reasoning ({{ call.reasoning.length.toLocaleString() }} chars)</summary>
+      <pre>{{ call.reasoning }}</pre>
     </details>
     <details open>
       <summary>raw response</summary>

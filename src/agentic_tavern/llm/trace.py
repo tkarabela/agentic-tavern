@@ -30,7 +30,13 @@ class LLMCall(BaseModel):
     completion_tokens: int | None = None
     cached_tokens: int | None = None  # prompt tokens served from the provider's prefix cache
     params: dict = {}  # temperature / max_tokens / extra_body actually sent (after per-role overrides)
+    # part of completion_tokens: as the server reported it, else counted from ``reasoning`` (see below)
     reasoning_tokens: int | None = None
+    # the model's reasoning as the server returned it apart from the answer (``reasoning_content``, or ``reasoning``
+    # on OpenRouter); empty when it sent none, or hid it (TASK-049.4)
+    reasoning: str = ""
+    # reasoning_tokens counted from ``reasoning`` (characters / 4) because the server reported no count
+    reasoning_estimated: bool = False
     cached: bool = False
     context_warning: str = (
         ""  # the server probably cut the prompt to fit its context (see ``context``)

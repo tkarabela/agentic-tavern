@@ -252,6 +252,28 @@ def _record_usage(call: LLMCall, usage: CompletionUsage | None) -> None:
     call.reasoning_tokens = reasoning
 
 
+# where servers put the reasoning they return apart from the answer: llama.cpp, DeepSeek and LiteLLM use
+# ``reasoning_content``, OpenRouter ``reasoning`` (the SDK keeps unknown fields as attributes)
+_REASONING_FIELDS = ("reasoning_content", "reasoning")
+
+
+def _reasoning_text(part: object) -> str:
+    """The reasoning in a message or a stream delta, or ""."""
+    for name in _REASONING_FIELDS:
+        value = getattr(part, name, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _note_reasoning(call: LLMCall, text: str) -> None:
+    """Keep ``text`` on ``call``; count its tokens when the server reported no count (TASK-049.4)."""
+    call.reasoning = text
+    if text and call.reasoning_tokens is None:
+        call.reasoning_tokens = -(-len(text) // CHARS_PER_TOKEN)
+        call.reasoning_estimated = True
+
+
 _LABEL = re.compile(
     r"^\s*(?:\*\*)?(?:narrator|narration|gm|game master)(?:\*\*)?\s*:\s*", re.IGNORECASE
 )
@@ -481,6 +503,7 @@ class LLMClient:
             trace.append(call)
             started = time.perf_counter()
             text, finish = "", None
+            thought: list[str] = []  # the reasoning streamed apart from the text
             try:
                 stream = await self._create(
                     call,
@@ -499,6 +522,8 @@ class LLMClient:
                         _record_usage(call, chunk.usage)
                     if not chunk.choices:
                         continue
+                    if piece := _reasoning_text(chunk.choices[0].delta):
+                        thought.append(piece)
                     delta = chunk.choices[0].delta.content or ""
                     if delta:
                         if call.first_token_s is None:
@@ -510,6 +535,7 @@ class LLMClient:
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
                 call.latency_s = self._elapsed(call, started)
                 call.raw_response = text
+                _note_reasoning(call, "".join(thought))
                 call.error = _error_text(exc)
                 last_error = call.error
                 if isinstance(exc, _CONFIG_ERRORS):
@@ -517,6 +543,7 @@ class LLMClient:
                 continue
             call.latency_s = self._elapsed(call, started)
             call.raw_response = text
+            _note_reasoning(call, "".join(thought))
             self._check_cut(call, messages, params["max_tokens"])
             cleaned = clean_prose(text, truncated=finish == "length") if clean else text.strip()
             hidden = hidden_thinking(call.completion_tokens, text)
@@ -621,6 +648,7 @@ class LLMClient:
             content = choice.message.content or ""
             call.raw_response = content
             _record_usage(call, response.usage)
+            _note_reasoning(call, _reasoning_text(choice.message))
             self._check_cut(call, messages, params["max_tokens"])
             if choice.finish_reason == "length":
                 call.error = f"output truncated at max_tokens={params['max_tokens']}"

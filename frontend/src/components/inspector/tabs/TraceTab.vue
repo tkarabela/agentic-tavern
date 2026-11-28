@@ -11,9 +11,10 @@ const totals = computed(() =>
     (a, t) => ({
       prompt: a.prompt + (t.prompt_tokens ?? 0),
       completion: a.completion + (t.completion_tokens ?? 0),
+      reasoning: a.reasoning + (t.reasoning_tokens ?? 0),
       latency: a.latency + t.latency_s,
     }),
-    { prompt: 0, completion: 0, latency: 0 },
+    { prompt: 0, completion: 0, reasoning: 0, latency: 0 },
   ),
 );
 </script>
@@ -23,8 +24,10 @@ const totals = computed(() =>
   <template v-else>
     <p class="muted">
       {{ state.trace.length }} calls · {{ totals.prompt.toLocaleString() }} prompt +
-      {{ totals.completion.toLocaleString() }} completion tokens · {{ totals.latency.toFixed(1) }} s summed
-      latency (cached calls included)
+      {{ totals.completion.toLocaleString() }} completion tokens<template v-if="totals.reasoning">
+        (of which {{ totals.reasoning.toLocaleString() }} reasoning)</template
+      >
+      · {{ totals.latency.toFixed(1) }} s summed latency (cached calls included)
     </p>
     <LlmCall v-for="(t, i) in state.trace" :key="i" :call="t" />
   </template>

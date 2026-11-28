@@ -3622,6 +3622,16 @@ export interface components {
        * @default
        */
       raw_response: string;
+      /**
+       * Reasoning
+       * @default
+       */
+      reasoning: string;
+      /**
+       * Reasoning Estimated
+       * @default false
+       */
+      reasoning_estimated: boolean;
       /** Reasoning Tokens */
       reasoning_tokens: number | null;
       /**

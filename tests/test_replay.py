@@ -12,7 +12,7 @@ from openai.types.chat.chat_completion import Choice
 from openai.types.chat.chat_completion_chunk import Choice as ChunkChoice
 from openai.types.chat.chat_completion_chunk import ChoiceDelta
 from openai.types.chat.chat_completion_message import ChatCompletionMessage
-from openai.types.completion_usage import PromptTokensDetails
+from openai.types.completion_usage import CompletionTokensDetails, PromptTokensDetails
 
 from agentic_tavern import replay as R
 from agentic_tavern.game import story
@@ -56,14 +56,22 @@ class Scripted(LLMClient):
         answer = queue.pop(0) if queue else ContinuityCheck().model_dump_json()
         if isinstance(answer, Exception):
             raise answer
+        # each answer comes with reasoning apart from it; the writer's endpoint reports its count, the planner's
+        # does not (as llama.cpp), so the client estimates it (TASK-049.4)
+        thought = f"Thinking about the {call.stage} answer."
         usage = CompletionUsage(
             prompt_tokens=100,
-            completion_tokens=len(answer) // 4,
-            total_tokens=100 + len(answer) // 4,
+            completion_tokens=len(answer) // 4 + 9,
+            total_tokens=100 + len(answer) // 4 + 9,
             prompt_tokens_details=PromptTokensDetails(cached_tokens=64),
+            completion_tokens_details=CompletionTokensDetails(reasoning_tokens=9)
+            if call.role == "writer"
+            else None,
         )
         if not request.get("stream"):
-            message = ChatCompletionMessage(role="assistant", content=answer)
+            message = ChatCompletionMessage(
+                role="assistant", content=answer, reasoning_content=thought
+            )  # pyrefly: ignore[unexpected-keyword] - an extra field, as a server sends it
             return ChatCompletion(
                 id="x",
                 object="chat.completion",
@@ -75,6 +83,18 @@ class Scripted(LLMClient):
             )
 
         async def stream():
+            for piece in (
+                thought[:9],
+                thought[9:],
+            ):  # reasoning streams before the text, apart from it
+                yield ChatCompletionChunk(
+                    id="x",
+                    object="chat.completion.chunk",
+                    created=0,
+                    model=request["model"] + SERVED,
+                    system_fingerprint="fp_test",
+                    choices=[ChunkChoice(index=0, delta=ChoiceDelta(reasoning_content=piece))],  # pyrefly: ignore[unexpected-keyword] - an extra field
+                )
             for i in range(0, len(answer), 7):
                 delta = ChoiceDelta(content=answer[i : i + 7])
                 yield ChatCompletionChunk(
@@ -218,6 +238,38 @@ def test_calls_record_what_answered_and_a_replay_keeps_it(game, tmp_path):
         (c.served_model, c.fingerprint, c.host) for c in live
     ]
     assert all(c.replayed for c in again) and not any(c.replayed for c in live)
+
+
+def test_calls_keep_their_reasoning_and_a_replay_keeps_it(game, tmp_path):
+    """TASK-049.4: the reasoning a server returns apart from the answer is kept with its token count, reported or
+    estimated, and a replay gives back the same."""
+    settings = play(game, tmp_path)
+    recorded, calls = saved(game, tmp_path)
+    live = [c for _, c in R.recorded_calls(recorded, calls) if c.ok]
+    writer = next(c for c in live if c.role == "writer")
+    planner = next(c for c in live if c.stage == "director")
+    assert writer.reasoning == "Thinking about the writer answer."
+    assert (writer.reasoning_tokens, writer.reasoning_estimated) == (
+        9,
+        False,
+    )  # as the server reported it
+    assert planner.reasoning == "Thinking about the director answer."
+    assert (planner.reasoning_tokens, planner.reasoning_estimated) == (
+        9,
+        True,
+    )  # 35 characters / 4, rounded up
+    result = asyncio.run(R.replay(recorded, calls, settings))
+    again = [
+        c
+        for _, c in R.recorded_calls(
+            result.game, lambda entry: entry.step.calls if entry.step else []
+        )
+        if c.ok
+    ]
+    keep = [(c.stage, c.reasoning, c.reasoning_tokens, c.reasoning_estimated) for c in live]
+    assert [
+        (c.stage, c.reasoning, c.reasoning_tokens, c.reasoning_estimated) for c in again
+    ] == keep
 
 
 def test_a_changed_request_is_a_divergence(game, tmp_path):
