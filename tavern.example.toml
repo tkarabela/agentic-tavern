@@ -3,11 +3,28 @@
 # Only [planner] is required; without [writer] the planner also writes the prose.
 # Environment variables only say where things are: TAVERN_CONFIG (this file) and the TAVERN_*_DIR folders.
 
-# The rational model: ingestion and every JSON / decision role in the game loop.
-[planner]
+# The models, each defined once under a name of your choosing: [planner], [writer] and each of their stages pick one
+# with use = "<name>". A model has base_url, model and its key (api_key_env, or api_key), and may set any other
+# setting of [planner] / [writer] below as its default (backend-specific ones such as extra belong here). Settings
+# where the model is used go over the model's own, and a stage's over those.
+[models.cloud]
 base_url = "https://your-litellm-or-openai-compatible-endpoint"   # "/v1" is appended if missing
 api_key_env = "LLM_API_KEY"   # read the key from this env var (or use api_key = "..." directly)
 model = "your-model-name"
+
+# Any OpenAI-compatible local server works: KoboldCpp (:5001), llama.cpp server (:8080),
+# LM Studio (:1234), Ollama (:11434), TabbyAPI, vLLM, ...
+[models.local-writer]
+base_url = "http://localhost:5001/v1"
+model = "local-roleplay-finetune"
+# Backend-specific samplers, sent as extra_body. Names differ per server:
+# KoboldCpp: min_p, rep_pen, rep_pen_range, dry_multiplier; llama.cpp: min_p, repeat_penalty; ...
+extra = { min_p = 0.05, rep_pen = 1.05 }
+
+# The rational model: ingestion and every JSON / decision role in the game loop. Instead of use, [planner] and
+# [writer] may also name an endpoint themselves, with base_url, model and api_key_env as a [models.<name>] does.
+[planner]
+use = "cloud"
 # response_format = "json_schema"   # constrain each answer to its JSON schema (default "json_object"). For a local
                                     # planner on llama.cpp or vLLM: answers always parse and are complete, at no
                                     # latency cost and no quality gain; keep the default for cloud models.
@@ -15,7 +32,12 @@ model = "your-model-name"
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
 # arc_planner, outcome, promote, asks, and the ingestion stages analyze, characters, player, director.
-# Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]).
+# Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]), and use = "<name>" to run the stage on
+# another model. A stage on another model takes that model's settings, then its own table's; the [planner] settings
+# are for the planner's model and do not reach it. A profile that is local except for the director:
+#   [planner.roles.director]
+#   use = "cloud"
+#   extra = { reasoning = { effort = "low" } }
 # max_tokens: a structured answer's cap, thinking included. By default 16000, or a quarter of a smaller context
 # (8192 on 32k), so the prompt keeps the rest; raise it per stage for a model that thinks longer on a small context.
 # Reasoning models spend most of their time thinking, so this is the main latency lever. The tuned cloud profile:
@@ -41,18 +63,15 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
 
 # The artistic model: writes the story prose as plain text (streamed).
-# Any OpenAI-compatible local server works: KoboldCpp (:5001), llama.cpp server (:8080),
-# LM Studio (:1234), Ollama (:11434), TabbyAPI, vLLM, ...
 [writer]
-base_url = "http://localhost:5001/v1"
-model = "local-roleplay-finetune"
+use = "local-writer"
 temperature = 0.9          # overrides the engine default for prose
 # timeout = 900            # seconds without data before a request fails (default 240). A local server that handles
                            # one request at a time queues parallel games; a queued request gets no data until it starts.
 # max_tokens = 1500        # overrides the cap of a beat (default 4096, the same for every length)
 # context = 16384          # the server's context size in tokens. Normally asked from the server (vLLM, KoboldCpp,
                            # llama.cpp, LiteLLM /model/info); set it when the server does not report it. Also works
-                           # in [planner]. Without base_url and model here the writer is the planner, and timeout,
+                           # in [planner] and [models.<name>]. Without use (or base_url and model) here the writer is the planner, and timeout,
                            # context and [writer.roles] still apply to it.
 # stop = ["\nUser:"]       # extra stop strings (the player's name is always a stop)
 
@@ -63,12 +82,6 @@ temperature = 0.9          # overrides the engine default for prose
 # does not then):
 # [writer.roles.writer]
 # max_tokens = 8192
-
-# Backend-specific samplers, sent as extra_body. Names differ per server:
-# KoboldCpp: min_p, rep_pen, rep_pen_range, dry_multiplier; llama.cpp: min_p, repeat_penalty; ...
-[writer.extra]
-min_p = 0.05
-rep_pen = 1.05
 
 # Engine settings (optional; the values below are the defaults).
 #

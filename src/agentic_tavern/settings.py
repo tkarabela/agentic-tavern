@@ -2,6 +2,8 @@
 
 Sections:
 
+- ``[models.<alias>]`` a model defined once by name (endpoint, model name, key, and any default setting), which
+  ``[planner]``, ``[writer]`` and each of their stages pick with ``use = "<alias>"`` (TASK-008).
 - ``[planner]`` the rational model: ingestion and every JSON / decision role in the game loop (required).
 - ``[writer]``  the artistic model that writes the story prose as plain text (optional: else the planner writes).
 - ``[game]``    engine knobs; ``[nlp]`` the optional local-model checks; ``[server]`` where ``agentic-tavern`` listens.
@@ -121,6 +123,10 @@ class LLMConfig:
     # Per-stage overrides, e.g. {"interpreter": {"extra": {"reasoning": {"effort": "low"}}, "temperature": 0.2}}.
     # Keys are LLM stage names (interpreter, director, actor, adjudicator, continuity, ...); "extra" is deep-merged.
     roles: dict = field(default_factory=dict)
+    alias: str = ""  # the [models.<alias>] it came from; "" for an endpoint written in [planner] / [writer] itself
+    # Stages that run on another model (``use`` in their role table, TASK-008): stage -> that model's config, whose
+    # ``roles`` hold the overrides of every stage routed to it. Stages that share an alias share one config.
+    routes: dict = field(default_factory=dict)
 
 
 _LLM_KEYS = {
@@ -138,6 +144,14 @@ _LLM_KEYS = {
     "roles",
 }
 RESPONSE_FORMATS = ("json_object", "json_schema")
+ENDPOINT_KEYS = (
+    "base_url",
+    "api_key",
+    "api_key_env",
+    "model",
+)  # what names a model: an alias holds them
+_ALIAS_KEYS = _LLM_KEYS - {"roles"}
+_SECTION_KEYS = _LLM_KEYS | {"use"}
 
 
 def _normalize_url(url: str) -> str:
@@ -178,13 +192,57 @@ def _response_format(section: dict, name: str) -> str:
     return value
 
 
-def _llm(section: dict, role: str) -> LLMConfig | None:
-    """The endpoint a ``[planner]`` / ``[writer]`` section names; None without ``base_url`` and ``model``."""
-    unknown = sorted(set(section) - _LLM_KEYS)
-    if unknown:
+def _merge(base: dict, override: dict) -> dict:
+    """``override`` over ``base``; nested tables (``extra``) are merged key by key."""
+    out = dict(base)
+    for k, v in override.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _aliases(table: dict) -> dict[str, dict]:
+    """``[models.<alias>]``: each a model's endpoint and name (both required), its key, and default settings."""
+    models = table.get("models") or {}
+    if not isinstance(models, dict):
+        raise SettingsError(f"{CONFIG_NAME} [models]: expected tables [models.<alias>]")
+    for name, alias in models.items():
+        where = f"{CONFIG_NAME} [models.{name}]"
+        if not isinstance(alias, dict):
+            raise SettingsError(f"{where}: expected a table with base_url and model")
+        unknown = sorted(set(alias) - _ALIAS_KEYS)
+        if unknown:
+            hint = " (a stage's settings go in [planner.roles.<stage>] / [writer.roles.<stage>])"
+            raise SettingsError(
+                f"{where}: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(_ALIAS_KEYS))}"
+                + (hint if "roles" in unknown else "")
+            )
+        if not (alias.get("base_url") and alias.get("model")):
+            raise SettingsError(f"{where}: needs base_url and model")
+    return models
+
+
+def _use(section: dict, where: str, aliases: dict[str, dict]) -> tuple[dict, str]:
+    """``section`` over the alias its ``use`` names, and that alias ("" and ``section`` itself without ``use``)."""
+    if "use" not in section:
+        return section, ""
+    name = section["use"]
+    if name not in aliases:
+        known = ", ".join(sorted(aliases)) or "none defined"
         raise SettingsError(
-            f"{CONFIG_NAME} [{role}]: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(_LLM_KEYS))}"
+            f"{CONFIG_NAME} [{where}]: use = {name!r} names no [models.{name}] (known: {known})"
         )
+    clash = [k for k in ENDPOINT_KEYS if k in section]
+    if clash:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{where}]: {', '.join(clash)} beside use = {name!r}: a model's endpoint, name and key "
+            f"belong in [models.{name}]"
+        )
+    rest = {k: v for k, v in section.items() if k not in ("use", "roles")}
+    return _merge(aliases[name], rest), name
+
+
+def _config(section: dict, role: str, where: str, alias: str) -> LLMConfig | None:
+    """The endpoint ``section`` (expanded by ``_use``) names; None without ``base_url`` and ``model``."""
     base_url, model = section.get("base_url"), section.get("model")
     if not (base_url and model):
         return None
@@ -195,33 +253,86 @@ def _llm(section: dict, role: str) -> LLMConfig | None:
         api_key=api_key or "none",  # local servers usually accept anything
         model=model,
         role=role,
-        source=CONFIG_NAME,
+        source=f"{CONFIG_NAME} [models.{alias}]" if alias else CONFIG_NAME,
         temperature=section.get("temperature"),
         max_tokens=section.get("max_tokens"),
         stop=tuple(section.get("stop") or ()),
         extra=dict(section.get("extra") or {}),
-        timeout=_timeout(section, role),
-        context=_context(section, role),
-        response_format=_response_format(section, role),
-        roles=dict(section.get("roles") or {}),
+        timeout=_timeout(section, where),
+        context=_context(section, where),
+        response_format=_response_format(section, where),
+        alias=alias,
     )
 
 
-def _writer(section: dict, planner: LLMConfig | None) -> LLMConfig | None:
-    """The ``[writer]`` endpoint, else the planner (keeping its timeout and context unless ``[writer]`` sets them;
-    ``[writer.roles]`` apply either way)."""
-    own = _llm(section, "writer")
+def _roles(section: dict, role: str, own: str, aliases: dict[str, dict]) -> tuple[dict, dict]:
+    """``[<role>.roles]``: the overrides of the stages on the section's own model, and the routes of the stages
+    whose ``use`` names another model (stage -> that model's config). A routed stage takes its alias's settings,
+    then its own table's; the section's own settings are for the section's model and do not reach it."""
+    roles: dict = {}
+    routed: dict[str, dict] = {}  # alias -> stage -> its overrides
+    for stage, table in (section.get("roles") or {}).items():
+        where = f"{role}.roles.{stage}"
+        inline = [k for k in ENDPOINT_KEYS if k in table]
+        if inline:
+            raise SettingsError(
+                f"{CONFIG_NAME} [{where}]: {', '.join(inline)}: a stage picks another model with "
+                'use = "<alias>", and the model is defined in [models.<alias>]'
+            )
+        overrides = {k: v for k, v in table.items() if k != "use"}
+        if "use" not in table or table["use"] == own:
+            roles[stage] = overrides
+            continue
+        _use(table, where, aliases)  # the alias exists
+        routed.setdefault(table["use"], {})[stage] = overrides
+    routes: dict = {}
+    for name, stages in routed.items():
+        cfg = _config(aliases[name], role, f"models.{name}", name)
+        if cfg is None:  # not reached: _aliases requires base_url and model
+            continue
+        cfg = replace(cfg, roles=stages)
+        for stage in stages:
+            routes[stage] = cfg
+    return roles, routes
+
+
+def _llm(section: dict, role: str, aliases: dict[str, dict] | None = None) -> LLMConfig | None:
+    """The model a ``[planner]`` / ``[writer]`` section names, by ``use`` or inline; None without one."""
+    aliases = aliases or {}
+    unknown = sorted(set(section) - _SECTION_KEYS)
+    if unknown:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{role}]: unknown setting(s) {', '.join(unknown)}; "
+            f"known: {', '.join(sorted(_SECTION_KEYS))}"
+        )
+    expanded, alias = _use(section, role, aliases)
+    cfg = _config(expanded, role, role, alias)
+    if cfg is None:
+        return None
+    roles, routes = _roles(section, role, alias, aliases)
+    return replace(cfg, roles=roles, routes=routes)
+
+
+def _writer(
+    section: dict, planner: LLMConfig | None, aliases: dict[str, dict] | None = None
+) -> LLMConfig | None:
+    """The ``[writer]`` model, else the planner (keeping its timeout and context unless ``[writer]`` sets them;
+    ``[writer.roles]`` apply either way, and route their stages as the planner's do)."""
+    aliases = aliases or {}
+    own = _llm(section, "writer", aliases)
     timeout, context = (
         _timeout(section, "writer"),
         _context(section, "writer"),
     )  # checked either way
     if own is not None or planner is None:
         return own
+    roles, routes = _roles(section, "writer", planner.alias, aliases)
     return replace(
         planner,
         role="writer",
         source=f"planner fallback ({planner.source})",
-        roles=dict(section.get("roles") or {}),
+        roles=roles,
+        routes={stage: replace(cfg, role="writer") for stage, cfg in routes.items()},
         timeout=timeout or planner.timeout,
         context=context or planner.context,
     )
@@ -403,7 +514,7 @@ def _section[T](table: dict, name: str, cls: type[T]) -> T:
 
 # --- all of it --------------------------------------------------------------------------------------------------
 
-_SECTIONS = ("planner", "writer", "game", "chat", "nlp", "server")
+_SECTIONS = ("models", "planner", "writer", "game", "chat", "nlp", "server")
 
 
 @dataclass(frozen=True)
@@ -420,7 +531,8 @@ class Settings:
         """The planner and writer endpoints; SettingsError if no planner is configured."""
         if self.planner is None or self.writer is None:
             raise SettingsError(
-                f"no planner model: add [planner] with base_url and model to {self.paths.config} "
+                f"no planner model: add [planner] with use = an alias from [models.<alias>], or with base_url "
+                f"and model, to {self.paths.config} "
                 "(see tavern.example.toml)"
             )
         return self.planner, self.writer
@@ -445,11 +557,12 @@ def load_settings(paths: Paths | None = None) -> Settings:
         raise SettingsError(
             f"{CONFIG_NAME}: unknown section(s) {', '.join(unknown)}; known: {', '.join(_SECTIONS)}"
         )
-    planner = _llm(table.get("planner") or {}, "planner")
+    aliases = _aliases(table)
+    planner = _llm(table.get("planner") or {}, "planner", aliases)
     return Settings(
         paths=paths,
         planner=planner,
-        writer=_writer(table.get("writer") or {}, planner),
+        writer=_writer(table.get("writer") or {}, planner, aliases),
         game=_section(table, "game", GameSettings),
         chat=_section(table, "chat", ChatSettings),
         nlp=_section(table, "nlp", NlpSettings),

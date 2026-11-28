@@ -337,9 +337,32 @@ class LLMClient:
         )
         self._probed = config.context is not None
         self._probe_lock = asyncio.Lock()
+        # the stages that run on another model ([<role>.roles.<stage>] use = "<alias>", TASK-008): one client per
+        # alias, built by ``_route_client`` (a replay answers them from its cassette too)
+        by_alias: dict[str, LLMClient] = {}
+        self.routes: dict[str, LLMClient] = {}
+        for stage, cfg in config.routes.items():
+            if cfg.alias not in by_alias:
+                by_alias[cfg.alias] = self._route_client(cfg)
+            self.routes[stage] = by_alias[cfg.alias]
+
+    def _route_client(self, config: LLMConfig) -> LLMClient:
+        """The client of a model some stages are routed to."""
+        return LLMClient(config)
+
+    def routed(self) -> list[LLMClient]:
+        """The clients of the models this role's stages are routed to, each once."""
+        return list({id(c): c for c in self.routes.values()}.values())
+
+    def for_stage(self, stage: str) -> LLMClient:
+        """The client that serves ``stage``: its route, else this one."""
+        return self.routes.get(stage, self)
 
     async def detect_context(self) -> ContextInfo | None:
-        """The server's context size, asked once per process (tavern.toml ``context`` skips the question)."""
+        """The server's context size, asked once per process (tavern.toml ``context`` skips the question); the
+        routed models' too."""
+        if self.routes:
+            await asyncio.gather(*(c.detect_context() for c in self.routed()))
         async with self._probe_lock:
             if not self._probed:
                 cfg = self.config
@@ -371,10 +394,25 @@ class LLMClient:
         )
 
     async def check_status(self) -> RoleStatus:
-        """Is the endpoint online and does it accept our key? One cheap GET /models, no retries.
+        """Is the endpoint online and does it accept our key? One cheap GET /models, no retries. With routed
+        stages, their models are checked too, and the first that is not ok is the role's status, naming them.
 
         status: ok | auth_error | unreachable | error.
         """
+        if not self.routes:
+            return await self.check_endpoint()
+        routed = self.routed()
+        own, *others = await asyncio.gather(
+            self.check_endpoint(), *(c.check_endpoint() for c in routed)
+        )
+        for sub, status in zip(routed, others, strict=True):
+            if status["status"] != OnlineStatus.OK:
+                stages = ", ".join(s for s, c in self.routes.items() if c is sub)
+                where = f"[models.{sub.config.alias}] ({stages})"
+                return {"status": status["status"], "message": f"{where}: {status['message']}"}
+        return own
+
+    async def check_endpoint(self) -> RoleStatus:
         client = self._client.with_options(timeout=STATUS_TIMEOUT_S, max_retries=0)
         try:
             page = await client.models.list()
@@ -477,6 +515,21 @@ class LLMClient:
         ``sampling``: more samplers (``top_p``, the penalties) sent beside the temperature, under what the config's
         ``extra`` sets. ``clean`` False: the text is only stripped (no speaker label taken off, no cut sentence
         trimmed), as a chat client keeps a reply."""
+        if (routed := self.routes.get(stage)) is not None:
+            return await routed.prose(
+                stage=stage,
+                label=label,
+                messages=messages,
+                trace=trace,
+                on_delta=on_delta,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stop=stop,
+                retries=retries,
+                session=session,
+                sampling=sampling,
+                clean=clean,
+            )
         cfg = self.config
         stops = list(dict.fromkeys([*cfg.stop, *stop]))[:4]  # OpenAI-style APIs accept at most 4
         params = self.params(
@@ -585,6 +638,20 @@ class LLMClient:
         when the fix breaks a rule the answer before it kept), and the answer with the fewest breaks is returned if
         no fix comes back clean (the earliest on a tie).
         """
+        if (routed := self.routes.get(stage)) is not None:
+            return await routed.structured(
+                stage=stage,
+                label=label,
+                system=system,
+                user=user,
+                output=output,
+                trace=trace,
+                temperature=temperature,
+                retries=retries,
+                require=require,
+                check=check,
+                session=session,
+            )
         system = (
             f"{system}\n\nRespond with a single JSON object only, matching this structure "
             f"(comments describe the fields; do not include comments in your output):\n{schema_hint(output)}"

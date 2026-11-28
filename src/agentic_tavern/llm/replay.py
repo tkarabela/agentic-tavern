@@ -240,8 +240,10 @@ class ReplayClient(LLMClient):
     def __init__(
         self, config: LLMConfig, cassette: Cassette, info: ModelInfo | None = None
     ) -> None:
+        self.cassette = (
+            cassette  # before ``super().__init__``, which builds the routed stages' clients with it
+        )
         super().__init__(config)
-        self.cassette = cassette
         self.info = info
         self.host = ""  # no endpoint is called: a call's host is the recorded one
         self._served: dict[
@@ -250,6 +252,10 @@ class ReplayClient(LLMClient):
         if info and info.get("context"):
             self.context = ContextInfo(info["context"] or 0, info.get("context_source") or "replay")
         self._probed = True
+
+    def _route_client(self, config: LLMConfig) -> LLMClient:
+        """A routed stage answers from the same cassette (TASK-008)."""
+        return ReplayClient(config, self.cassette)
 
     async def detect_context(self) -> ContextInfo | None:
         return self.context
