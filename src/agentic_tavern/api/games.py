@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 
 from agentic_tavern.chat.book import Book, BookEntry
 from agentic_tavern.errors import NotFoundError
+from agentic_tavern.game import readout
 from agentic_tavern.game.state import GameState, GameWorld
 from agentic_tavern.game.story import opening_missing
 from agentic_tavern.llm.trace import LLMCall
@@ -90,6 +91,7 @@ def _view(
     game: GameState, models: Models, store: GameStore, since: int, epoch: int, *, world: bool
 ) -> GameView:
     full = since == 0 or epoch != game.epoch
+    world = world or full
     return GameView(
         game_id=game.game_id,
         epoch=game.epoch,
@@ -100,7 +102,8 @@ def _view(
         opening_missing=opening_missing(game),
         entries=[EntryView.of(e) for e in game.transcript if full or e.seq > since],
         models=models.describe(),
-        world=game if world or full else None,  # serialized as GameWorld: no transcript, no base
+        world=game if world else None,  # serialized as GameWorld: no transcript, no base
+        readout=readout.of(game) if world else None,
         base=BaseView.model_validate(game.base, from_attributes=True) if full else None,
         player_portrait=store.portrait(game.game_id) is not None if full else None,
     )

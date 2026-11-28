@@ -5,7 +5,7 @@ import type { GameWorld } from "@/api/types";
 import ChipList from "@/components/common/ChipList.vue";
 import KvRow from "@/components/common/KvRow.vue";
 import PlainList from "@/components/common/PlainList.vue";
-import { recentBeats } from "@/lib/game";
+import { entityName, recentBeats } from "@/lib/game";
 
 import StatusChip from "../StatusChip.vue";
 
@@ -17,6 +17,30 @@ const pacing = computed(() => {
     `consequential · ${String(w.turn - w.last_arc_turn)} since the arc moved`
   );
 });
+// TASK-051: a milestone's calendar day (TASK-034), sent but left out of the schema (0: none)
+const dayOf = (m: object): number => ("day" in m && typeof m.day === "number" ? m.day : 0);
+// TASK-051: the bookkeeping the director's runs and the finale are decided by
+const director = computed(() => {
+  const w = props.world;
+  const last = w.last_director_turn >= 0 ? `last ran T${String(w.last_director_turn)}` : "not run yet";
+  return `${last}${w.force_director ? " · runs next turn" : ""} · last milestone T${String(w.last_milestone_turn)}`;
+});
+const at = (t: number, what: string): string => (t ? `${what} T${String(t)}` : "");
+const climax = computed(() => {
+  const w = props.world;
+  return [
+    at(w.climax_put_turn, "put"),
+    at(w.climax_restaged_turn, "restaged"),
+    at(w.climax_resolved_turn, "resolved"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+});
+const reads = computed(() =>
+  Object.entries(props.world.finale_reads).map(
+    ([t, r]) => `T${t}: ${r.answer}${r.matches ? ` (${r.matches})` : ""}${r.words ? ` — “${r.words}”` : ""}`,
+  ),
+);
 </script>
 
 <template>
@@ -35,12 +59,39 @@ const pacing = computed(() => {
       <KvRow label="Recent beats">
         <ChipList :items="recentBeats(world.beat_history, world.pressure_history)" />
       </KvRow>
+      <KvRow label="Chapter began" :text="`T${String(world.chapter_start_turn)}`" />
+      <KvRow label="Director" :text="director" />
+      <KvRow v-if="world.used_surprise_ids.length" label="Surprises used"
+        ><ChipList :items="world.used_surprise_ids"
+      /></KvRow>
+    </dl>
+  </div>
+  <div v-if="world.arc_state !== 'active' || world.finale_turn || world.finale_staged" class="box">
+    <h3>Finale</h3>
+    <dl class="kv">
+      <KvRow label="Began" :text="world.finale_turn ? `T${String(world.finale_turn)}` : ''" />
+      <KvRow label="Staged" :text="world.finale_staged ? 'yes' : 'no'" />
+      <KvRow label="Climax" :text="climax" />
+      <KvRow
+        v-if="world.climax_location"
+        label="Climax at"
+        :text="entityName(world, world.climax_location)"
+      />
+      <KvRow v-if="world.climax_answers.length" label="Answers put"
+        ><PlainList :items="world.climax_answers"
+      /></KvRow>
+      <KvRow v-if="reads.length" label="Player's answers"><PlainList :items="reads" /></KvRow>
     </dl>
   </div>
   <h3>Milestones</h3>
   <div v-for="m in world.arc.milestones" :key="m.id" class="milestone box">
     <StatusChip :status="world.milestone_status[m.id] ?? 'pending'" />{{ " " }}
     <b>{{ m.id }} · {{ m.title }}</b>
+    <span v-if="m.weight === 'minor'" class="chip inferred">minor</span>
+    <span v-if="dayOf(m)" class="chip" title="its calendar day">day {{ dayOf(m) }}</span>
+    <span v-if="world.milestone_active_since[m.id] != null" class="chip inferred"
+      >active since T{{ world.milestone_active_since[m.id] }}</span
+    >
     <div class="muted nl">{{ m.completion_condition }}</div>
   </div>
   <h3>Possible endings</h3>

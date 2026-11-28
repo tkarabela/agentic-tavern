@@ -1,5 +1,5 @@
 // Pure helpers for the game view.
-import type { CarriedItem, EntryView, GameView, SceneUpdate } from "@/api/types";
+import type { CarriedItem, Entity, EntryView, GameView, GameWorld, SceneUpdate } from "@/api/types";
 
 /** A carried item as a label: "a phone (in hand) (hidden)". */
 export const itemLabel = (i: CarriedItem): string =>
@@ -50,3 +50,60 @@ export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string
 
 export const sum = (values: Record<string, number>): number =>
   Object.values(values).reduce((a, b) => a + b, 0);
+
+// --- TASK-051: the registry and the clock, for the panels ---
+
+/** An entity's name by id, following a merge; the id itself when it is not in the registry. */
+export function entityName(w: GameWorld, id: string): string {
+  const cur = w.entity_merges[id] ?? id;
+  return w.entities.find((e) => e.id === cur)?.name ?? id;
+}
+
+/** The places as a tree by `parent_id`, each with its depth, parents before their parts; a cycle or a missing
+ * parent puts a place at the top. */
+export function placeTree(entities: readonly Entity[]): { place: Entity; depth: number }[] {
+  const places = entities.filter((e) => e.kind === "place");
+  const ids = new Set(places.map((p) => p.id));
+  const out: { place: Entity; depth: number }[] = [];
+  const seen = new Set<string>();
+  const visit = (p: Entity, depth: number): void => {
+    if (seen.has(p.id)) return;
+    seen.add(p.id);
+    out.push({ place: p, depth });
+    for (const q of places) if (q.parent_id === p.id) visit(q, depth + 1);
+  };
+  for (const p of places) if (!p.parent_id || !ids.has(p.parent_id) || p.parent_id === p.id) visit(p, 0);
+  for (const p of places) visit(p, 0); // what a cycle left out
+  return out;
+}
+
+/** The places ``pid`` is in, outermost first. */
+export function placeChain(entities: readonly Entity[], pid: string): Entity[] {
+  const out: Entity[] = [];
+  let p = entities.find((e) => e.id === pid);
+  while (p?.parent_id && !out.some((q) => q.id === p?.parent_id)) {
+    const up = entities.find((e) => e.id === p?.parent_id);
+    if (!up) break;
+    out.unshift(up);
+    p = up;
+  }
+  return out;
+}
+
+/** A clock minute as the time of day: "14:05" (the day is left out). */
+export function clockDigits(minute: number): string {
+  const m = ((minute % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** A span of minutes: "45 min", "2 h 5 min", "1 d 3 h". */
+export function span(minutes: number): string {
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  if (d) return `${String(d)} d${h ? ` ${String(h)} h` : ""}`;
+  if (h) return `${String(h)} h${m ? ` ${String(m)} min` : ""}`;
+  return `${String(m)} min`;
+}
+
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];

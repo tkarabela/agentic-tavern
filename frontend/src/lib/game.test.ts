@@ -1,8 +1,16 @@
 import { expect, test } from "vitest";
 
-import type { EntryView, GameView } from "@/api/types";
+import type { Entity, EntryView, GameView } from "@/api/types";
 
-import { mergeEntries, recentBeats, sceneUpdateLines } from "./game";
+import {
+  clockDigits,
+  mergeEntries,
+  placeChain,
+  placeTree,
+  recentBeats,
+  sceneUpdateLines,
+  span,
+} from "./game";
 
 const entry = (id: number, text = ""): EntryView => ({
   id,
@@ -85,4 +93,28 @@ const emptyUpdate = (): Parameters<typeof sceneUpdateLines>[0] => ({
   ways: [],
   player_gains: [],
   player_loses: [],
+});
+
+test("places as a tree by parent, the chain of a place, clock minutes and spans (TASK-051)", () => {
+  const e = (id: string, parent_id = "") =>
+    ({ id, kind: "place", name: id.toUpperCase(), parent_id }) as Entity;
+  const ents = [e("p3", "p1"), e("p1"), e("p2", "p9"), e("p4", "p3"), { ...e("i1"), kind: "item" } as Entity];
+  expect(placeTree(ents).map((n) => `${n.place.id}:${String(n.depth)}`)).toEqual([
+    "p1:0",
+    "p3:1",
+    "p4:2",
+    "p2:0",
+  ]);
+  expect(placeChain(ents, "p4").map((p) => p.id)).toEqual(["p1", "p3"]);
+  expect([clockDigits(0), clockDigits(14 * 60 + 5), clockDigits(1440 + 61)]).toEqual([
+    "00:00",
+    "14:05",
+    "01:01",
+  ]);
+  expect([span(45), span(125), span(120), span(1440 + 180)]).toEqual([
+    "45 min",
+    "2 h 5 min",
+    "2 h",
+    "1 d 3 h",
+  ]);
 });

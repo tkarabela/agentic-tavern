@@ -148,7 +148,7 @@ def night_ending(c: SceneClock) -> bool:
     return NIGHT_ENDS <= now(c) % DAY < DAWN
 
 
-def _day_name(game: GameState, c: SceneClock, d: int) -> str:
+def day_name(game: GameState, c: SceneClock, d: int) -> str:
     """The day's name in a label: the calendar's day, else the weekday the opening named, else the day's place
     after the first ('the next day', 'the third day'); the first day has none."""
     if (calendar := cal.active(game)) is not None:
@@ -198,7 +198,7 @@ def render(game: GameState, c: SceneClock, minute: int | None = None) -> str:
         # the opening's words stand while the part of the day does, but a countdown in them counts down ('Late
         # morning, roughly thirty-eight minutes before the fan-sign' to '…roughly twenty-one minutes before…')
         return left
-    name = _day_name(game, c, d)
+    name = day_name(game, c, d)
     if not name:
         text = time
     elif name.startswith(
@@ -496,7 +496,7 @@ def open_chapter(game: GameState, time_skip: str, time: str) -> list[str]:
 def _appoint(game: GameState, c: SceneClock, what: str, at: int) -> str:
     a = Appointment(id=f"a{len(c.appointments) + 1}", what=what.strip(), at=at, set_turn=game.turn)
     c.appointments.append(a)
-    return f"time set: [{a.id}] {a.what}, {_when(game, c, a.at)}"
+    return f"time set: [{a.id}] {a.what}, {when(game, c, a.at)}"
 
 
 def _set(game: GameState, c: SceneClock, ts: TimeSet) -> str:
@@ -508,7 +508,7 @@ def _set(game: GameState, c: SceneClock, ts: TimeSet) -> str:
         if same.at == at:
             return ""
         same.at = at
-        return f"time moved: [{same.id}] {same.what}, {_when(game, c, at)}"
+        return f"time moved: [{same.id}] {same.what}, {when(game, c, at)}"
     return _appoint(game, c, what, at)
 
 
@@ -537,7 +537,7 @@ def open_appointments(c: SceneClock) -> list[Appointment]:
     return [a for a in c.appointments if a.done_turn < 0]
 
 
-def _when(game: GameState, c: SceneClock, at: int) -> str:
+def when(game: GameState, c: SceneClock, at: int) -> str:
     """'at 2:00 PM, in 35 minutes'; 'at 2:00 PM, 20 minutes ago'; 'Friday, 6:20 a.m., in 2 days'."""
     t = now(c)
     if c.precision == Precision.HOUR:
@@ -545,7 +545,7 @@ def _when(game: GameState, c: SceneClock, at: int) -> str:
     else:  # the planners see the minute where the label shows only the part of the day
         time = T.digits(at, c.style if c.precision == Precision.MINUTE else "24")
     if (d := day(c, at)) != day(c, t):
-        time = f"{_day_name(game, c, d) or f'day {d + 1}'}, {time}"
+        time = f"{day_name(game, c, d) or f'day {d + 1}'}, {time}"
     if at == t:
         return f"at {time}: now"
     return f"at {time}, " + (
@@ -575,7 +575,7 @@ def planner_lines(game: GameState, viewer: str | None = None) -> str:
     times = open_appointments(c)
     if times:
         line += "\nTIMES SET (on the clock; ids for times_done):\n" + "\n".join(
-            f"- [{a.id}] {a.what}: {_when(game, c, a.at)}" for a in times
+            f"- [{a.id}] {a.what}: {when(game, c, a.at)}" for a in times
         )
     else:
         line += "\nTIMES SET: none"

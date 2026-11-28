@@ -4,6 +4,9 @@ import { reactive } from "vue";
 import type { CharacterRecord, GameWorld } from "@/api/types";
 import KvRow from "@/components/common/KvRow.vue";
 import PlainList from "@/components/common/PlainList.vue";
+import { entityName } from "@/lib/game";
+
+import StatusChip from "../StatusChip.vue";
 
 const props = defineProps<{ world: GameWorld; characters: CharacterRecord[]; busy: boolean }>();
 const emit = defineEmits<{ "make-actor": [characterId: string, brief: string] }>();
@@ -50,6 +53,30 @@ function makeActor(cid: string): void {
         "
       />
       <KvRow label="Knows" :text="`${String(world.knowledge[c.id]?.length ?? 0)} events`" />
+      <KvRow
+        v-if="world.last_seen[c.id]"
+        label="Last seen in"
+        :text="`${entityName(world, world.last_seen[c.id] ?? '')} [${world.last_seen[c.id] ?? ''}]`"
+      />
+      <KvRow v-if="world.asks[c.id]?.length" label="Asks">
+        <div v-for="(a, i) in world.asks[c.id]" :key="i">
+          <StatusChip :status="a.status" /> {{ a.what }}
+          <span class="muted"
+            >· T{{ a.first_turn }}{{ a.times_since ? `, put ${String(a.times_since)} more times` : ""
+            }}{{ a.outcome ? ` → ${a.outcome}` : "" }}</span
+          >
+        </div>
+      </KvRow>
+      <KvRow
+        v-if="introduced(c.id) && world.npc_state[c.id]?.seen_turns.length"
+        label="Seen"
+        :text="`${String(world.npc_state[c.id]?.seen_turns.length)} turns: ${world.npc_state[c.id]?.seen_turns.map((t) => `T${String(t)}`).join(', ') ?? ''}`"
+      />
+      <KvRow
+        v-if="(world.npc_state[c.id]?.promotion_failed_turn ?? -1) >= 0"
+        label="Promotion"
+        :text="`failed at T${String(world.npc_state[c.id]?.promotion_failed_turn)}`"
+      />
     </dl>
     <details v-if="!voiced(c)">
       <summary class="muted">goals &amp; secrets</summary>

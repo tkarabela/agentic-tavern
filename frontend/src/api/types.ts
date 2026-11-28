@@ -29,6 +29,11 @@ export type EventRecord = Schemas["EventRecord"];
 export type GameUsage = Schemas["GameUsage"];
 export type GameView = Schemas["GameView"];
 export type GameWorld = Schemas["GameWorld"];
+// TASK-051: the registry, the gauges and what the engine reads from the world
+export type Entity = Schemas["Entity"];
+export type GaugeDef = Schemas["GaugeDef"];
+export type Readout = Schemas["Readout"];
+export type GaugeReadout = Schemas["GaugeReadout"];
 export type UsageRow = Schemas["UsageRow"];
 export type ModelInfo = Schemas["ModelInfo"];
 export type ModelsInfo = Schemas["ModelsInfo"];
