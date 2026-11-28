@@ -30,6 +30,7 @@ from agentic_tavern.game.llm_schemas import (
 from agentic_tavern.game.state import LastAction
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.llm.client import LLMClient
+from agentic_tavern.llm.context import ContextInfo
 from agentic_tavern.llm.models import Models
 from agentic_tavern.llm.replay import Cassette, _raised
 from agentic_tavern.llm.trace import LLMCall
@@ -124,10 +125,36 @@ def _json(*models) -> list[str]:
     return [m.model_dump_json() for m in models]
 
 
-def play(game, tmp_path) -> Settings:
+class Routing(Scripted):
+    """A scripted planner whose routed stages (TASK-008) are scripted too, from the same answers."""
+
+    def __init__(self, config: LLMConfig, answers: dict[str, list]) -> None:
+        self.answers = answers  # before the routed clients are built
+        super().__init__(config, answers)
+
+    def _route_client(self, config: LLMConfig) -> LLMClient:
+        client = Scripted(config, self.answers)
+        client.context = ContextInfo(
+            32_768, "server"
+        )  # as a local server reports it: the cap is a quarter
+        return client
+
+
+CLOUD = LLMConfig(base_url="http://cloud/v1", api_key="sk", model="c-model", alias="cloud")
+ROUTED = dataclasses.replace(
+    PLANNER,
+    alias="local",
+    routes=dict.fromkeys(
+        ("director", "adjudicator"),
+        dataclasses.replace(CLOUD, roles={"director": {}, "adjudicator": {}}),
+    ),
+)
+
+
+def play(game, tmp_path, planner_config: LLMConfig = PLANNER) -> Settings:
     """The opening and one turn against scripted endpoints: a malformed answer, a failed request, a second actor."""
-    planner = Scripted(
-        PLANNER,
+    planner = Routing(
+        planner_config,
         {
             "opening": _json(NarrationPlan(beat_sheet=sheet(outcome=""))),
             "interpreter": [
@@ -177,7 +204,7 @@ def play(game, tmp_path) -> Settings:
             ]
         },
     )
-    settings = Settings(paths=Paths.under(tmp_path), planner=PLANNER, writer=WRITER)
+    settings = Settings(paths=Paths.under(tmp_path), planner=planner_config, writer=WRITER)
     ctx = TurnContext(Models(planner, writer), settings)
     asyncio.run(story.start_game(game, ctx))
     game.last_action = LastAction(text="Give it back.")  # as ``GameSessions.take_turn`` records it
@@ -444,3 +471,34 @@ def test_a_changed_model_name_is_a_note_not_a_divergence(game, tmp_path):
     assert "planner" in note and "p-model-b" in note and "turn 1" in note
     # the calls keep the recorded names, so the state is the same
     assert R.differences(R.normalized(recorded, renamed), R.normalized(result.game)) == []
+
+
+def test_a_game_with_routed_stages_records_each_call_s_endpoint_and_replays_identically(
+    game, tmp_path
+):
+    """TASK-008: a local planner with a cloud director and adjudicator."""
+    settings = play(game, tmp_path, ROUTED)
+    recorded, calls = saved(game, tmp_path)
+    answered = {(c.stage, c.model, c.host) for _, c in R.recorded_calls(recorded, calls) if c.ok}
+    assert {s for s, _, _ in answered} >= {
+        "interpreter",
+        "director",
+        "actor",
+        "adjudicator",
+        "writer",
+    }
+    for stage, model, host in answered:
+        expected = {
+            "director": ("c-model", "cloud"),
+            "adjudicator": ("c-model", "cloud"),
+            "writer": ("w-model", "writer"),
+        }
+        assert (model, host) == expected.get(stage, ("p-model", "planner")), stage
+    caps = {c.stage: c.params["max_tokens"] for _, c in R.recorded_calls(recorded, calls)}
+    assert (
+        caps["director"] == 8192 and caps["interpreter"] == 16000
+    )  # the routed model's own context
+    result = asyncio.run(R.replay(recorded, calls, settings))
+    assert result.done == 2 and result.divergences == []
+    assert result.cassette.served == len(result.cassette)
+    assert R.differences(R.normalized(recorded, calls), R.normalized(result.game)) == []

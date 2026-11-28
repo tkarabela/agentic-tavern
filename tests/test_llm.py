@@ -557,3 +557,92 @@ def test_a_structured_answer_leaves_a_small_context_three_quarters_for_the_promp
             )
         )
     assert sent[0]["max_tokens"] == 12000  # a per-role cap still wins
+
+
+def _recording(sent: list[tuple[str, dict]], name: str) -> SimpleNamespace:
+    """A stand-in for AsyncOpenAI that records each request under ``name`` and fails it."""
+
+    async def create(**kw: object) -> None:
+        sent.append((name, kw))
+        raise RuntimeError("recorded")
+
+    async def models_list() -> SimpleNamespace:
+        if name == "cloud":
+            raise RuntimeError("no route to host")
+        return SimpleNamespace(data=[])
+
+    return SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
+        models=SimpleNamespace(list=models_list),
+        with_options=lambda **_: _recording(sent, name),
+    )
+
+
+def _routed_planner() -> LLMClient:
+    cloud = LLMConfig(
+        base_url="https://cloud.test/v1",
+        api_key="sk",
+        model="big",
+        alias="cloud",
+        roles={"director": {"temperature": 0.7}, "adjudicator": {}},
+    )
+    return LLMClient(
+        LLMConfig(
+            base_url="http://localhost:8080/v1",
+            api_key="none",
+            model="local-model",
+            alias="local",
+            routes={"director": cloud, "adjudicator": cloud},
+        )
+    )
+
+
+def test_a_routed_stage_is_served_by_its_model_and_its_trace_names_the_endpoint():
+    llm = _routed_planner()
+    cloud = llm.routes["director"]
+    assert llm.routes["adjudicator"] is cloud and llm.routed() == [cloud]  # one client per alias
+    assert llm.for_stage("interpreter") is llm and cloud.host == "cloud.test"
+    sent: list[tuple[str, dict]] = []
+    llm._client = _recording(sent, "local")  # type: ignore[assignment]
+    cloud._client = _recording(sent, "cloud")  # type: ignore[assignment]
+    trace: list[LLMCall] = []
+    for stage in ("interpreter", "director", "adjudicator"):
+        with pytest.raises(LLMError):
+            asyncio.run(
+                llm.structured(
+                    stage=stage,
+                    label="l",
+                    system="",
+                    user="",
+                    output=Answer,
+                    trace=trace,
+                    retries=0,
+                )
+            )
+    with pytest.raises(LLMError):
+        asyncio.run(llm.prose(stage="director", label="l", messages=[], trace=trace, retries=0))
+    assert [(name, kw["model"]) for name, kw in sent] == [
+        ("local", "local-model"),
+        ("cloud", "big"),
+        ("cloud", "big"),
+        ("cloud", "big"),
+    ]
+    assert sent[1][1]["temperature"] == 0.7  # the stage's override, on its own model
+    assert [(c.stage, c.model, c.host) for c in trace] == [
+        ("interpreter", "local-model", "localhost:8080"),
+        ("director", "big", "cloud.test"),
+        ("adjudicator", "big", "cloud.test"),
+        ("director", "big", "cloud.test"),
+    ]
+
+
+def test_a_routed_model_that_is_down_is_the_role_s_status():
+    llm = _routed_planner()
+    sent: list[tuple[str, dict]] = []
+    llm._client = _recording(sent, "local")  # type: ignore[assignment]
+    llm.routes["director"]._client = _recording(sent, "cloud")  # type: ignore[assignment]
+    status = asyncio.run(llm.check_status())
+    assert status["status"] == "error"
+    assert status["message"].startswith(
+        "[models.cloud] (director, adjudicator): RuntimeError: no route"
+    )

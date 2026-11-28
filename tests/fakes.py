@@ -49,6 +49,9 @@ class FakeLLM:
     def describe(self) -> ModelInfo:
         return model_info(self.config.model)
 
+    async def detect_context(self) -> None:
+        """No server to ask."""
+
     async def structured(self, *, stage, label, system, user, output, trace, **_):
         self.calls.append(label)
         trace.append(

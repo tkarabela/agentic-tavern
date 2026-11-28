@@ -2380,6 +2380,24 @@ export interface components {
       title: string;
     };
     /**
+     * EndpointInfo
+     * @description One model as shown in the GUI (``LLMClient.describe``).
+     */
+    EndpointInfo: {
+      /** Context */
+      context: number | null;
+      /** Context Low */
+      context_low: boolean;
+      /** Context Source */
+      context_source: string;
+      /** Model */
+      model: string;
+      /** Recommended Context */
+      recommended_context: number;
+      /** Source */
+      source: string;
+    };
+    /**
      * Entity
      * @description TASK-035: one place, thing or faction of the story, with every name it goes by. Characters are entities by
      *     their ids (``ids.cast``) and are not repeated here.
@@ -3866,7 +3884,8 @@ export interface components {
     MilestoneWeight: "main" | "minor";
     /**
      * ModelInfo
-     * @description One role's model as shown in the GUI (``LLMClient.describe``).
+     * @description One role's model, and the models its routed stages run on, by stage (TASK-008; only when there are some).
+     *     A game's seed step records it, so a replay gives each routed stage the context it was played with.
      */
     ModelInfo: {
       /** Context */
@@ -3879,6 +3898,10 @@ export interface components {
       model: string;
       /** Recommended Context */
       recommended_context: number;
+      /** Routes */
+      routes?: {
+        [key: string]: components["schemas"]["EndpointInfo"];
+      };
       /** Source */
       source: string;
     };

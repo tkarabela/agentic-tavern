@@ -167,6 +167,9 @@ async def start_game(game: GameState, ctx: TurnContext, card: NormalizedCard | N
             msg = f"opening {game.greeting} is not prepared and the card is not available"
             raise ValueError(msg)
         await _prepare_opening(game, ctx, card)
+    # the seed step records each model's context, which sets the answer caps: ask the servers first (once per
+    # process), so a replay caps a routed or local model's calls as they were played (TASK-008)
+    await ctx.models.detect_context()
     async with step(game, StepKind.SEED) as st:
         st.summary = f"{len(game.ledger)} seed events; " + ", ".join(
             f"{P.name_of(game, cid)} knows {len(ev)}" for cid, ev in game.knowledge.items()

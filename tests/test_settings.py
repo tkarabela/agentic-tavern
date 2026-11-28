@@ -79,7 +79,21 @@ def test_a_writer_without_an_endpoint_tunes_the_planner_fallback(tmp_path):
 @pytest.mark.parametrize(
     ("text", "match"),
     [
-        ("[models]\n", "unknown section"),
+        ("[model]\n", "unknown section"),
+        ('[planner]\nuse = "cloud"\n', r"names no \[models\.cloud\] \(known: none defined\)"),
+        ('[models.cloud]\nmodel = "m"\n', r"\[models\.cloud\]: needs base_url and model"),
+        (
+            '[models.cloud]\nbase_url = "http://x"\nmodel = "m"\n[planner]\nuse = "cloud"\nmodel = "n"\n',
+            r"model beside use = 'cloud'",
+        ),
+        (
+            '[planner]\nbase_url = "http://x"\nmodel = "m"\n[planner.roles.director]\nbase_url = "http://y"\n',
+            r"planner\.roles\.director.*use = \"<alias>\"",
+        ),
+        (
+            '[planner]\nbase_url = "http://x"\nmodel = "m"\n[planner.roles.director]\nuse = "cloud"\n',
+            r"planner\.roles\.director\]: use = 'cloud' names no",
+        ),
         ('[planner]\nbase_url = "http://x"\nmodel = "m"\nmodle = "m"\n', "modle"),
         ("[writer]\ncontext = 0\n", "context"),
         ('[planner]\nbase_url = "http://x"\nmodel = "m"\ntimeout = -1\n', "timeout"),
@@ -208,3 +222,77 @@ def test_the_shipped_defaults_are_in_the_package_or_the_checkout(tmp_path):
     assert S._defaults(package, checkout) == checkout / "default"
     (package / "default").mkdir(parents=True)
     assert S._defaults(package, checkout) == package / "default"
+
+
+ALIASES = (
+    '[models.local]\nbase_url = "http://localhost:8080"\nmodel = "gemma"\ncontext = 32768\n'
+    "extra = { chat_template_kwargs = { enable_thinking = false } }\n"
+    '[models.cloud]\nbase_url = "https://cloud.test/api"\nmodel = "deepseek"\napi_key_env = "CLOUD_KEY"\n'
+    "temperature = 0.3\n"
+)
+
+
+def test_models_are_defined_once_and_used_by_alias(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUD_KEY", "sk-cloud")
+    planner, writer = _load(
+        tmp_path,
+        ALIASES + '[planner]\nuse = "local"\ntemperature = 0.4\nextra = { min_p = 0.1 }\n'
+        '[writer]\nuse = "cloud"\ntemperature = 0.9\n',
+    ).models()
+    assert (planner.model, planner.base_url, planner.alias) == (
+        "gemma",
+        "http://localhost:8080/v1",
+        "local",
+    )
+    assert (
+        planner.context == 32768 and planner.temperature == 0.4
+    )  # the section's settings over the alias's
+    assert planner.extra == {"chat_template_kwargs": {"enable_thinking": False}, "min_p": 0.1}
+    assert planner.source == "tavern.toml [models.local]" and not planner.routes
+    assert (writer.model, writer.api_key, writer.temperature) == ("deepseek", "sk-cloud", 0.9)
+
+
+def test_a_stage_runs_on_the_model_its_use_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUD_KEY", "sk-cloud")
+    planner, _ = _load(
+        tmp_path,
+        ALIASES + '[planner]\nuse = "local"\ntemperature = 0.4\n'
+        "[planner.roles.interpreter]\ntemperature = 0.1\n"
+        '[planner.roles.continuity]\nuse = "local"\nmax_tokens = 2000\n'
+        '[planner.roles.director]\nuse = "cloud"\nextra = { reasoning = { effort = "low" } }\n'
+        '[planner.roles.adjudicator]\nuse = "cloud"\n',
+    ).models()
+    # stages on the planner's own model keep their overrides there (``use`` naming it changes nothing)
+    assert planner.roles == {
+        "interpreter": {"temperature": 0.1},
+        "continuity": {"max_tokens": 2000},
+    }
+    assert set(planner.routes) == {"director", "adjudicator"}
+    cloud = planner.routes["director"]
+    assert planner.routes["adjudicator"] is cloud  # one config per alias
+    assert (cloud.model, cloud.base_url, cloud.api_key) == (
+        "deepseek",
+        "https://cloud.test/api/v1",
+        "sk-cloud",
+    )
+    assert cloud.role == "planner" and cloud.alias == "cloud"
+    # the alias's settings, then the stage's own; the [planner] temperature is the local model's and stays there
+    assert cloud.temperature == 0.3 and cloud.context is None and cloud.extra == {}
+    assert cloud.roles == {
+        "director": {"extra": {"reasoning": {"effort": "low"}}},
+        "adjudicator": {},
+    }
+
+
+def test_the_inline_form_still_works_and_its_stages_may_use_an_alias(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUD_KEY", "sk-cloud")
+    planner, writer = _load(
+        tmp_path,
+        ALIASES + '[planner]\nbase_url = "http://localhost:5001"\nmodel = "inline"\n'
+        '[planner.roles.director]\nuse = "cloud"\n[writer.roles.writer]\nuse = "local"\n',
+    ).models()
+    assert planner.model == "inline" and planner.alias == "" and planner.source == "tavern.toml"
+    assert planner.routes["director"].model == "deepseek"
+    # the writer is the planner, and its own stage is routed to the local alias
+    assert writer.model == "inline" and set(writer.routes) == {"writer"} and not writer.roles
+    assert writer.routes["writer"].model == "gemma" and writer.routes["writer"].role == "writer"
