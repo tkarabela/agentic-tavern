@@ -16,6 +16,8 @@ model = "your-model-name"
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
 # arc_planner, outcome, promote, asks, and the ingestion stages analyze, characters, player, director.
 # Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]).
+# max_tokens: a structured answer's cap, thinking included. By default 16000, or a quarter of a smaller context
+# (8192 on 32k), so the prompt keeps the rest; raise it per stage for a model that thinks longer on a small context.
 # Reasoning models spend most of their time thinking, so this is the main latency lever. The tuned cloud profile:
 # no thinking for the interpreter, low effort for the actor, adjudicator, continuity and asks stages, and the provider's
 # default for the rest (director, arc_planner, opening, chapter_opening, epilogue, answer) and for the writer.
@@ -47,18 +49,20 @@ model = "local-roleplay-finetune"
 temperature = 0.9          # overrides the engine default for prose
 # timeout = 900            # seconds without data before a request fails (default 240). A local server that handles
                            # one request at a time queues parallel games; a queued request gets no data until it starts.
-# max_tokens = 800         # overrides the per-beat length budget (300/600/900)
+# max_tokens = 1500        # overrides the cap of a beat (default 4096, the same for every length)
 # context = 16384          # the server's context size in tokens. Normally asked from the server (vLLM, KoboldCpp,
                            # llama.cpp, LiteLLM /model/info); set it when the server does not report it. Also works
                            # in [planner]. Without base_url and model here the writer is the planner, and timeout,
                            # context and [writer.roles] still apply to it.
 # stop = ["\nUser:"]       # extra stop strings (the player's name is always a stop)
 
-# A writer that thinks (a cloud reasoning model, or the planner writing the prose): its reasoning counts against the
-# per-beat budget and can cut the end of a beat (EXP-037: 3 of 36 beats cut at 600 tokens). Raise the cap per stage,
-# which also applies when the planner writes the prose (a plain max_tokens above does not then):
+# The beat's length is asked for in paragraphs; the cap only stops a runaway. A writer that thinks (a cloud reasoning
+# model, a local model whose thinking switch did not take, or the planner writing the prose) spends its reasoning out
+# of the same cap: a cut or empty beat whose tokens did not reach the text says so in its error. Turn the thinking
+# off, or raise the cap per stage, which also applies when the planner writes the prose (a plain max_tokens above
+# does not then):
 # [writer.roles.writer]
-# max_tokens = 4096        # a cap only: the beat's length is asked for in paragraphs, so beats do not get longer
+# max_tokens = 8192
 
 # Backend-specific samplers, sent as extra_body. Names differ per server:
 # KoboldCpp: min_p, rep_pen, rep_pen_range, dry_multiplier; llama.cpp: min_p, repeat_penalty; ...
@@ -105,11 +109,11 @@ rep_pen = 1.05
 # backstory or secrets told to them), then recalled events, then the scene so far; for the director and adjudicator,
 # the private-event list, then the story before this scene, then the scene so far; for the writer, the story before
 # this scene. The instructions, the arc, profiles and this turn's input are never cut. 0 (the default) derives the
-# budget from the model's context: context - max_tokens (16000 for planner calls, the beat's length for the writer)
-# - 2000 for a retry, so it only binds when a long game would overflow; set a number for a lean profile (e.g. 8000
-# and 12000; at 40 turns the director's fixed part alone is 10-12k); -1 turns the budget off. Independently of these,
-# the sections that grow with the game (earlier chapters and scenes, finished threads, people introduced in play,
-# long-silent promoted people) keep only their newest part.
+# budget from the model's context: context - max_tokens (planner calls: 16000, or a quarter of a smaller context;
+# the writer: 4096) - 2000 for a retry, so it only binds when a long game would overflow; set a number for a lean
+# profile (e.g. 8000 and 12000; at 40 turns the director's fixed part alone is 10-12k); -1 turns the budget off.
+# Independently of these, the sections that grow with the game (earlier chapters and scenes, finished threads,
+# people introduced in play, long-silent promoted people) keep only their newest part.
 [game]
 actor_recent_events = 80
 actor_event_chunk = 20

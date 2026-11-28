@@ -32,7 +32,11 @@ WRITER_HISTORY_CHUNK = (
 )
 STORY_SO_FAR_TURNS = 8  # turn summaries shown just before the window
 FIRST_MES_SAMPLE_CHARS = 1500
-MAX_TOKENS = {ProseLength.SHORT: 300, ProseLength.MEDIUM: 600, ProseLength.LONG: 900}
+# The cap of a beat, the same for every length: the model never sees it, and the length it is asked for is
+# LENGTH_HINT. The cap only stops a runaway, so it is set above the longest beats in the archives, thinking included
+# (2,992 tokens: DeepSeek Flash with its default reasoning); a cut would lose the beat's end, where its hook is
+# (TASK-049.1). It was 300/600/900 by length.
+MAX_TOKENS = 4096
 LENGTH_HINT = {
     ProseLength.SHORT: "one paragraph",
     ProseLength.MEDIUM: "two or three paragraphs",

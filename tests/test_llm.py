@@ -452,3 +452,108 @@ def test_every_llm_call_in_the_engine_passes_a_session():
         and not {k.arg for k in node.keywords} & {"session", None}
     ]
     assert missing == []
+
+
+# --- the answer caps and hidden thinking (TASK-049) ---
+
+
+def client_streaming(*answers: tuple[str, str, int], **config: Any) -> tuple[LLMClient, list[dict]]:
+    """An LLMClient whose prose requests stream ``answers`` in order, as (content, finish_reason, completion
+    tokens); the list holds each request's kwargs."""
+    llm = LLMClient(LLMConfig(base_url="http://llm.test/v1", api_key="k", model="m", **config))
+    queue = list(answers)
+    sent: list[dict] = []
+
+    async def create(**kw: object) -> object:
+        sent.append(kw)
+        content, finish, tokens = queue.pop(0)
+
+        async def stream() -> Any:
+            usage = SimpleNamespace(prompt_tokens=100, completion_tokens=tokens)
+            yield SimpleNamespace(
+                usage=None,
+                choices=[
+                    SimpleNamespace(delta=SimpleNamespace(content=content), finish_reason=None)
+                ],
+            )
+            yield SimpleNamespace(
+                usage=None,
+                choices=[SimpleNamespace(delta=SimpleNamespace(content=""), finish_reason=finish)],
+            )
+            yield SimpleNamespace(usage=usage, choices=[])
+
+        return stream()
+
+    llm._client = SimpleNamespace(  # type: ignore[assignment]  # a stub in place of AsyncOpenAI
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return llm, sent
+
+
+def test_an_empty_beat_whose_tokens_went_out_of_sight_says_so():
+    llm, _ = client_streaming(("", "length", 600), ("", "length", 600))
+    trace: list[LLMCall] = []
+    with pytest.raises(LLMError) as err:
+        asyncio.run(llm.prose(stage="writer", label="writer (turn)", messages=[], trace=trace))
+    assert "600 tokens generated, none as text: the model may be thinking" in str(err.value)
+    assert all("600 tokens generated" in c.error for c in trace) and len(trace) == 2
+
+
+def test_a_cut_beat_names_hidden_thinking_and_a_plain_cut_does_not():
+    prose = "She turned. " * 25  # 300 characters: about 75 tokens
+    llm, _ = client_streaming((prose, "length", 600), (prose * 8, "length", 600))
+    trace: list[LLMCall] = []
+    asyncio.run(llm.prose(stage="writer", label="l", messages=[], trace=trace, retries=0))
+    assert trace[0].ok and "; 600 tokens generated, about 75 as text" in trace[0].error
+    trace = []
+    asyncio.run(llm.prose(stage="writer", label="l", messages=[], trace=trace, retries=0))
+    assert trace[0].error == "truncated at max_tokens (trimmed to last full sentence)"
+
+
+def test_a_complete_beat_is_never_flagged():
+    from agentic_tavern.llm.client import hidden_thinking
+
+    beat = "x" * 1200  # about 300 tokens
+    assert hidden_thinking(300, beat) == "" and hidden_thinking(None, "") == ""
+    assert hidden_thinking(480, beat) == ""  # a language with more tokens per character
+    assert hidden_thinking(350, "") == (
+        "350 tokens generated, none as text: the model may be thinking (check the writer's thinking switch)"
+    )
+    assert hidden_thinking(150, "") == ""  # too few tokens to tell
+
+
+def test_a_structured_answer_leaves_a_small_context_three_quarters_for_the_prompt():
+    from agentic_tavern.llm.client import MAX_TOKENS, structured_max_tokens
+
+    assert structured_max_tokens(None) == MAX_TOKENS == 16000
+    assert structured_max_tokens(1_000_000) == structured_max_tokens(64_000) == 16000
+    assert structured_max_tokens(32_768) == 8192 and structured_max_tokens(16_384) == 4096
+    for context, cap in ((32_768, 8192), (1_000_000, 16000), (None, 16000)):
+        llm, sent = client_recording(context=context)
+        with pytest.raises(LLMError):
+            asyncio.run(
+                llm.structured(
+                    stage="adjudicator",
+                    label="l",
+                    system="",
+                    user="",
+                    output=Answer,
+                    trace=[],
+                    retries=0,
+                )
+            )
+        assert sent[0]["max_tokens"] == cap
+    llm, sent = client_recording(context=32_768, roles={"adjudicator": {"max_tokens": 12000}})
+    with pytest.raises(LLMError):
+        asyncio.run(
+            llm.structured(
+                stage="adjudicator",
+                label="l",
+                system="",
+                user="",
+                output=Answer,
+                trace=[],
+                retries=0,
+            )
+        )
+    assert sent[0]["max_tokens"] == 12000  # a per-role cap still wins

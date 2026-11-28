@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 
 from .context import (
+    CHARS_PER_TOKEN,
     RECOMMENDED_CONTEXT,
     USER_AGENT,
     ContextInfo,
@@ -44,7 +45,14 @@ if typing.TYPE_CHECKING:
 
     from .status import ModelInfo, RoleStatus
 
-MAX_TOKENS = 16000
+MAX_TOKENS = 16000  # a structured answer's cap on a large context, thinking included
+# On a small context the cap is this share of it, so the prompt keeps the rest: on 32k a planner call reserves 8k, not
+# 16k. The longest local Gemma 4 31B planner answer in the archives, thinking included, was 6.9k (TASK-049).
+CONTEXT_SHARE = 4
+# A prose answer whose visible text is under half its tokens, with at least this many tokens unaccounted for, spent
+# them out of sight (thinking): its cut or empty answer says so (TASK-049.3).
+HIDDEN_TOKENS = 200
+HIDDEN_NOTE = "the model may be thinking (check the writer's thinking switch)"
 TIMEOUT_S = 240
 STATUS_TIMEOUT_S = 5.0  # the online check (GET /models)
 LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
@@ -250,6 +258,22 @@ _LABEL = re.compile(
 _SENTENCE_END = re.compile(r"""[.!?…*"”')\]](?=\s|$)""")
 
 
+def structured_max_tokens(context: int | None) -> int:
+    """A structured answer's cap: ``MAX_TOKENS``, or ``CONTEXT_SHARE``'s share of a context too small for it."""
+    return min(MAX_TOKENS, context // CONTEXT_SHARE) if context and context > 0 else MAX_TOKENS
+
+
+def hidden_thinking(completion_tokens: int | None, text: str) -> str:
+    """A note when most of a prose answer's tokens did not reach its text (the model thought out of sight), else
+    "". The text is counted as the engine estimates tokens (characters / 4)."""
+    if not completion_tokens:
+        return ""
+    shown = len(text) // CHARS_PER_TOKEN
+    if shown * 2 > completion_tokens or completion_tokens - shown < HIDDEN_TOKENS:
+        return ""
+    return f"{completion_tokens} tokens generated, {f'about {shown}' if shown else 'none'} as text: {HIDDEN_NOTE}"
+
+
 def clean_prose(text: str, *, truncated: bool = False) -> str:
     """Tidy writer output: drop a leading speaker label, trim a sentence cut off by max_tokens."""
     text = _LABEL.sub("", text.strip()).strip()
@@ -365,6 +389,10 @@ class LLMClient:
             "context_low": bool(ctx and ctx.tokens < RECOMMENDED_CONTEXT),
             "recommended_context": RECOMMENDED_CONTEXT,
         }
+
+    def structured_max_tokens(self) -> int:
+        """The default cap of this client's structured answers, from its context (before per-role overrides)."""
+        return structured_max_tokens(self.context.tokens if self.context else None)
 
     @property
     def label(self) -> str:
@@ -491,13 +519,16 @@ class LLMClient:
             call.raw_response = text
             self._check_cut(call, messages, params["max_tokens"])
             cleaned = clean_prose(text, truncated=finish == "length") if clean else text.strip()
+            hidden = hidden_thinking(call.completion_tokens, text)
             if not cleaned:
-                call.error = "empty response"
+                call.error = f"empty response ({hidden})" if hidden else "empty response"
                 last_error = call.error
                 continue
             if finish == "length":
-                call.error = "truncated at max_tokens" + (
-                    " (trimmed to last full sentence)" if clean else ""
+                call.error = (
+                    "truncated at max_tokens"
+                    + (" (trimmed to last full sentence)" if clean else "")
+                    + (f"; {hidden}" if hidden else "")
                 )
             call.ok = True
             if on_delta:
@@ -542,7 +573,7 @@ class LLMClient:
             *base,
             {"role": "user", "content": JSON_NUDGE},
         ]
-        params = self.params(stage, temperature, MAX_TOKENS, session=session)
+        params = self.params(stage, temperature, self.structured_max_tokens(), session=session)
         schema = self.config.response_format == "json_schema"
         response_format = (
             {
