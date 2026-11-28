@@ -7,7 +7,11 @@ markers, the card's own main prompt and post-history line in place of the preset
 and the chat, the in-chat injections at their depths, and consecutive system messages squashed when the preset says so.
 SillyTavern sends no prefill to such an endpoint, so none is built.
 
-What SillyTavern does that is not here: World Info (a card's lorebook is not scanned; the markers stay empty), group
+World Info: a card's lorebook is not scanned. The World Info (before) marker carries the chat mode's own book
+(``world_before``: TASK-048.4's core block), formatted by the preset's ``wi_format`` as ``formatWorldInfo`` formats
+it; the book's newcomers are an in-chat injection at depth 3 (TASK-048.5).
+
+What SillyTavern does that is not here: group
 chats, continue and impersonate, tool calls, images, and its token budget, which fits the history newest first. In
 its place ``fit`` caps the prompt and drops the oldest exchanges in blocks (TASK-047.6), so the request's history
 begins at the same message from one cut to the next and a provider's prefix cache keeps matching.
@@ -77,6 +81,7 @@ class ChatLine:
 
     role: str
     text: str
+    turn: int = 0  # the turn it was written in (not sent; the book's core is chosen by it)
 
 
 @dataclass
@@ -260,8 +265,10 @@ def build(
     injections: Sequence[Injection] = (),
     rng: random.Random | None = None,
     seed: str = "",
+    world_before: str = "",
 ) -> Built:
-    """The request for the next reply to ``chat``, leaving out its ``cut`` oldest messages."""
+    """The request for the next reply to ``chat``, leaving out its ``cut`` oldest messages; ``world_before``: the
+    text of the World Info (before) marker, unformatted."""
     m = macros_for(card, persona, user, rng, seed)
     f = m.fields
     system_parts: dict[int, list[_Msg]] = {}
@@ -284,6 +291,8 @@ def build(
             history_at = here
             continue
         content = _content(p.identifier, p.content if on else "", p.forbid_overrides, preset, m, f)
+        if p.identifier == WORLD_BEFORE and on:
+            content = format_world_info(world_before, preset)
         if p.injection_position == ABSOLUTE:
             in_chat.append((content, p.role or "system", p.injection_depth, p.injection_order))
             continue
@@ -330,6 +339,15 @@ def build(
     return Built(messages, cut, estimate(messages), placed)
 
 
+def format_world_info(text: str, preset: Preset) -> str:
+    """``formatWorldInfo``: nothing for nothing; the text in the preset's ``wi_format`` (``{0}``), or as it is."""
+    if not text:
+        return ""
+    if not preset.wi_format.strip():
+        return text
+    return preset.wi_format.replace("{0}", text)
+
+
 def _named(line: ChatLine, preset: Preset, user: str, char: str) -> str:
     if preset.names_behavior == NAMES_CONTENT:
         return f"{user if line.role == 'user' else char}: {line.text}"
@@ -347,7 +365,7 @@ def _content(
     """A prompt's text: a marker's from the card or the persona, the card's own main prompt or post-history line
     in place of the preset's (``{{original}}`` is the preset's), any other the preset's, with its macros."""
     if identifier in (WORLD_BEFORE, WORLD_AFTER):
-        return ""  # World Info is not in this mode yet
+        return ""  # filled by ``build`` (World Info before: the book's core) or empty
     if identifier == DESCRIPTION:
         return m.sub(f["description"])
     if identifier == PERSONALITY:

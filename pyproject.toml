@@ -86,7 +86,7 @@ runtime-evaluated-decorators = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "ANN", "INP001", "SLF001", "PT018", "FBT", "ARG", "PLC0415"]
-"src/agentic_tavern/**/{models,steps,state,llm_schemas}.py" = ["RUF012"]  # pydantic fields, not class attrs
+"src/agentic_tavern/**/{models,steps,state,llm_schemas,book}.py" = ["RUF012"]  # pydantic fields, not class attrs
 "devel/**" = ["T201", "INP001", "PLR2004", "S310"]
 
 [tool.pyrefly]

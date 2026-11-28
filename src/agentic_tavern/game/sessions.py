@@ -13,7 +13,7 @@ from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundEr
 from agentic_tavern.models import SessionState
 
 from . import gauges as G
-from .chat import edit_message, editable, new_chat_game, run_chat_turn, start_chat
+from .chat import edit_book, edit_message, editable, new_chat_game, run_chat_turn, start_chat
 from .context import TurnContext
 from .enums import ActionKind, ArcState, ChapterChoice, EntryKind, GameMode, StepStatus
 from .ids import is_adhoc
@@ -25,9 +25,10 @@ from .turn import run_turn
 from .world import chapter_end_offered
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine
+    from collections.abc import Coroutine, Mapping
 
     from agentic_tavern.cards import CardLibrary
+    from agentic_tavern.chat.book import Book, BookEntry
     from agentic_tavern.llm.models import ModelsProvider
     from agentic_tavern.settings import SettingsSource
     from agentic_tavern.storage import Storage
@@ -281,6 +282,28 @@ class GameSessions:
                 self.store.rewrite(game, entry.turn, lambda s: edit_message(s, entry_id, text))
             self.store.save(game)
         return entry_id
+
+    def book(self, game_id: str) -> Book:
+        """TASK-048.7: a chat game's book (ConflictError for a staged game)."""
+        game = self.get(game_id)
+        if game.chat is None:
+            raise ConflictError("a staged game has no book")
+        return game.chat.book
+
+    def edit_book(self, game_id: str, entry_id: int, changes: Mapping[str, object]) -> BookEntry:
+        """TASK-048.7: the player changes an entry of the book (a text change locks it against the keeper). Not a
+        turn: undoing the turn before it undoes it too, undoing a later turn keeps it."""
+        game = self._idle(game_id)
+        if game.chat is None:
+            raise ConflictError("a staged game has no book")
+        if game.chat.book.get(entry_id) is None:
+            raise NotFoundError(f"no entry {entry_id} in the book")
+        try:
+            entry = edit_book(game, entry_id, changes)
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        self.store.save(game)
+        return entry
 
     def retry_start(self, game_id: str) -> None:
         """Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over."""

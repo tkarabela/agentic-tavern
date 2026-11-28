@@ -38,6 +38,8 @@ export const useGameStore = defineStore("game", () => {
   const streaming = computed(() => entries.value.some((e) => e.streaming));
   /** A chat game (TASK-047): the raw chat and one writer call a turn; no world state to show. */
   const isChat = computed(() => world.value?.mode === "chat");
+  /** TASK-048: a chat game's book (null in a staged game). */
+  const book = computed(() => world.value?.chat?.book ?? null);
   /** The cast: the card's characters, then the people introduced in play (0.4.1). */
   const characters = computed(() => [...(base.value?.characters ?? []), ...(world.value?.extras ?? [])]);
   /** The card's character when it is the only primary one: their avatar is the card's image. */
@@ -173,6 +175,18 @@ export const useGameStore = defineStore("game", () => {
         ),
       false,
     );
+  /** TASK-048.7: change an entry of a chat game's book (an edit of its text locks it against the keeper). */
+  const editBook = (entryId: number, changes: Record<string, unknown>) =>
+    act(
+      () =>
+        call(
+          client.PATCH("/api/games/{game_id}/book/{entry_id}", {
+            params: { path: { game_id: id.value ?? "", entry_id: entryId } },
+            body: changes,
+          }),
+        ),
+      false,
+    );
   /** Give a person introduced in play an actor of their own; `brief` (the player's description) is canon. */
   const makeActor = (characterId: string, brief: string) =>
     act(
@@ -218,6 +232,7 @@ export const useGameStore = defineStore("game", () => {
     notices,
     streaming,
     isChat,
+    book,
     characters,
     cardCharacter,
     nameOf,
@@ -231,6 +246,7 @@ export const useGameStore = defineStore("game", () => {
     swipe,
     makeActor,
     edit,
+    editBook,
     fork,
   };
 });

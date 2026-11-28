@@ -49,6 +49,8 @@ class StepKind(StrEnum):
     ASKS = "asks"  # TASK-022: the list of what each NPC has asked for, and what came of it
     CHAT = "chat"  # TASK-047: a chat game's writer call
     EDIT = "edit"  # TASK-047.8: a message of a chat game edited by the player
+    KEEPER = "keeper"  # TASK-048.2: the chat's book kept after a reply
+    BOOK = "book"  # TASK-048.7: an entry of the chat's book changed by the player
     EMPTY = "empty"  # nothing recorded (yet)
     RAW = "raw"  # a record that fits no model
 

@@ -237,6 +237,33 @@ class ChatStep(BaseModel):
     cap: int = 0  # the cap it was held to (0: none)
     cut: int = 0  # the chat's oldest messages left out
     injections: list[str] = []  # what went into the chat at a depth, and where
+    core: list[str] = []  # TASK-048.4: the book's entries in the core block (World Info before)
+    core_tokens: int = 0
+    core_cut: bool = False  # the core was chosen afresh at this request's cut
+    book: list[str] = []  # TASK-048.5: the book's entries at depth
+    book_tokens: int = 0
+
+
+class KeeperStep(BaseModel):
+    """TASK-048.2: the keeper's call after a reply, and what it changed in the book."""
+
+    kind: Literal[StepKind.KEEPER] = StepKind.KEEPER
+    model: str = ""
+    turns: list[int] = []  # the exchanges it read
+    present: list[str] = []
+    added: list[str] = []
+    changed: list[str] = []
+    refused: list[str] = []  # what the merge would not take, and why
+    entries: int = 0  # in the book after it
+
+
+class BookStep(BaseModel):
+    """TASK-048.7: the player changed an entry of the book (its text, which locks it, or a flag)."""
+
+    kind: Literal[StepKind.BOOK] = StepKind.BOOK
+    entry_id: int = -1
+    name: str = ""
+    changes: dict[str, Any] = {}  # field: the new value
 
 
 class EditStep(BaseModel):
@@ -279,6 +306,8 @@ StepData = Annotated[
     | AsksStep
     | ChatStep
     | EditStep
+    | KeeperStep
+    | BookStep
     | EmptyStep
     | RawStep,
     Field(discriminator="kind"),

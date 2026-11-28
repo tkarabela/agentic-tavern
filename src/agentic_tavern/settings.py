@@ -290,6 +290,20 @@ class ChatSettings:
     cut_tokens: int = 8000
     # the reply's max_tokens; 0: the preset's (SillyTavern's openai_max_tokens)
     max_tokens: int = 0
+    # TASK-048: the book. Off: the request is the plain one. On: after each reply the keeper (a [planner] call, stage
+    # "keeper") keeps entries on the people, places and things of the chat; the chapter's core (the entries most
+    # present in the history kept, chosen at each cut and frozen until the next) goes in the World Info (before)
+    # marker, and the other entries in the scene or named go in at book_depth
+    book: bool = False
+    book_core_tokens: int = 1500  # the core block's budget (estimated tokens)
+    book_tokens: int = 1200  # the depth block's budget
+    book_depth: int = 3
+    keeper_timeout_s: float = 60.0  # past it the turn ends with the book as it was
+    keeper_turns: int = 3  # the most exchanges one keeper call reads (after a failed one)
+    keeper_every: int = (
+        1  # the keeper runs after every n-th reply, and reads the exchanges since the last
+    )
+    keeper_context: int = 1  # the exchanges before the passage the keeper is shown as already kept
 
     def __post_init__(self) -> None:
         if self.prompt_tokens and self.cut_tokens >= self.prompt_tokens:

@@ -841,6 +841,320 @@
         "title": "BeatStatus",
         "type": "string"
       },
+      "Book": {
+        "description": "A chat game's book.",
+        "properties": {
+          "core": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Core"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BookEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "kept_to": {
+            "default": -1,
+            "title": "Kept To",
+            "type": "integer"
+          },
+          "next_id": {
+            "default": 1,
+            "title": "Next Id",
+            "type": "integer"
+          },
+          "present": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Present",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries",
+          "present",
+          "kept_to",
+          "core",
+          "next_id"
+        ],
+        "title": "Book",
+        "type": "object"
+      },
+      "BookEdit": {
+        "description": "TASK-048.7: the player's change to an entry of a chat game's book; only the fields given change. A change\nto the name or the text locks the entry against the keeper unless ``locked`` is given too.",
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "lately": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lately"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
+          }
+        },
+        "title": "BookEdit",
+        "type": "object"
+      },
+      "BookEntry": {
+        "description": "One entry of the book.",
+        "properties": {
+          "about": {
+            "default": "",
+            "title": "About",
+            "type": "string"
+          },
+          "aliases": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "card": {
+            "default": false,
+            "title": "Card",
+            "type": "boolean"
+          },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "first_turn": {
+            "default": 0,
+            "title": "First Turn",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "default": "person",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lately": {
+            "default": "",
+            "title": "Lately",
+            "type": "string"
+          },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "rev": {
+            "default": 0,
+            "title": "Rev",
+            "type": "integer"
+          },
+          "seen": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Seen",
+            "type": "array"
+          },
+          "status": {
+            "default": "in play",
+            "title": "Status",
+            "type": "string"
+          },
+          "where": {
+            "default": "",
+            "title": "Where",
+            "type": "string"
+          },
+          "written": {
+            "default": 0,
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "kind",
+          "about",
+          "where",
+          "lately",
+          "status",
+          "card",
+          "first_turn",
+          "seen",
+          "written",
+          "rev",
+          "pinned",
+          "locked",
+          "deleted"
+        ],
+        "title": "BookEntry",
+        "type": "object"
+      },
+      "BookStep": {
+        "description": "TASK-048.7: the player changed an entry of the book (its text, which locks it, or a flag).",
+        "properties": {
+          "changes": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Changes",
+            "type": "object"
+          },
+          "entry_id": {
+            "default": -1,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "book",
+            "default": "book",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entry_id",
+          "name",
+          "changes"
+        ],
+        "title": "BookStep",
+        "type": "object"
+      },
       "CalendarDay": {
         "properties": {
           "events": {
@@ -1843,6 +2157,9 @@
       "ChatState": {
         "description": "TASK-047.2: what a chat game plays from: the card's own text and the persona's, kept from its start. The chat is\nthe transcript's player and prose entries.",
         "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
           "card": {
             "$ref": "#/components/schemas/NormalizedCard"
           },
@@ -1860,7 +2177,8 @@
         "required": [
           "card",
           "persona",
-          "cut"
+          "cut",
+          "book"
         ],
         "title": "ChatState",
         "type": "object"
@@ -1868,9 +2186,40 @@
       "ChatStep": {
         "description": "TASK-047: a chat game's writer call: the preset it was built from and what the request left out.",
         "properties": {
+          "book": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Book",
+            "type": "array"
+          },
+          "book_tokens": {
+            "default": 0,
+            "title": "Book Tokens",
+            "type": "integer"
+          },
           "cap": {
             "default": 0,
             "title": "Cap",
+            "type": "integer"
+          },
+          "core": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Core",
+            "type": "array"
+          },
+          "core_cut": {
+            "default": false,
+            "title": "Core Cut",
+            "type": "boolean"
+          },
+          "core_tokens": {
+            "default": 0,
+            "title": "Core Tokens",
             "type": "integer"
           },
           "cut": {
@@ -1927,7 +2276,12 @@
           "tokens",
           "cap",
           "cut",
-          "injections"
+          "injections",
+          "core",
+          "core_tokens",
+          "core_cut",
+          "book",
+          "book_tokens"
         ],
         "title": "ChatStep",
         "type": "object"
@@ -2248,6 +2602,45 @@
           "nlp"
         ],
         "title": "ContinuityStep",
+        "type": "object"
+      },
+      "Core": {
+        "description": "The core block as frozen at the cut ``cut`` (the chat's oldest messages left out then): the entries in it, the\nrevision of each it was written from, and its text.",
+        "properties": {
+          "cut": {
+            "default": 0,
+            "title": "Cut",
+            "type": "integer"
+          },
+          "ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "revs": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Revs",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cut",
+          "ids",
+          "revs",
+          "text"
+        ],
+        "title": "Core",
         "type": "object"
       },
       "DirectorArc": {
@@ -4505,6 +4898,79 @@
           "states"
         ],
         "title": "JobStatus",
+        "type": "object"
+      },
+      "KeeperStep": {
+        "description": "TASK-048.2: the keeper's call after a reply, and what it changed in the book.",
+        "properties": {
+          "added": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "changed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "entries": {
+            "default": 0,
+            "title": "Entries",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "keeper",
+            "default": "keeper",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "present": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Present",
+            "type": "array"
+          },
+          "refused": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "turns": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "model",
+          "turns",
+          "present",
+          "added",
+          "changed",
+          "refused",
+          "entries"
+        ],
+        "title": "KeeperStep",
         "type": "object"
       },
       "Knowledge": {
@@ -7033,6 +7499,7 @@
                 "adjudicator": "#/components/schemas/AdjudicatorStep",
                 "arc_planner": "#/components/schemas/ArcPlannerStep",
                 "asks": "#/components/schemas/AsksStep",
+                "book": "#/components/schemas/BookStep",
                 "chapter_opening": "#/components/schemas/NarrationStep",
                 "chat": "#/components/schemas/ChatStep",
                 "commit": "#/components/schemas/CommitStep",
@@ -7042,6 +7509,7 @@
                 "empty": "#/components/schemas/EmptyStep",
                 "epilogue": "#/components/schemas/NarrationStep",
                 "interpreter": "#/components/schemas/InterpreterStep",
+                "keeper": "#/components/schemas/KeeperStep",
                 "opening": "#/components/schemas/NarrationStep",
                 "outcome": "#/components/schemas/OutcomeStep",
                 "promote": "#/components/schemas/PromoteStep",
@@ -7104,6 +7572,12 @@
               },
               {
                 "$ref": "#/components/schemas/EditStep"
+              },
+              {
+                "$ref": "#/components/schemas/KeeperStep"
+              },
+              {
+                "$ref": "#/components/schemas/BookStep"
               },
               {
                 "$ref": "#/components/schemas/EmptyStep"
@@ -7961,6 +8435,185 @@
           }
         },
         "summary": "Get Game"
+      }
+    },
+    "/api/games/{game_id}/book": {
+      "get": {
+        "description": "TASK-048.7: a chat game's book: its entries (deleted ones too, flagged), who the keeper last saw in the\nscene, and the core block of the last request.",
+        "operationId": "get_book",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Get Book"
+      }
+    },
+    "/api/games/{game_id}/book/{entry_id}": {
+      "patch": {
+        "description": "TASK-048.7: change an entry of the book: its text (which locks it against the keeper), or a flag.",
+        "operationId": "edit_book_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Edit Book Entry"
       }
     },
     "/api/games/{game_id}/chapter": {

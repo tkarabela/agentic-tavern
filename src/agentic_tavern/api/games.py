@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import TypeAdapter
 
+from agentic_tavern.chat.book import Book, BookEntry
 from agentic_tavern.errors import NotFoundError
 from agentic_tavern.game.state import GameState, GameWorld
 from agentic_tavern.game.story import opening_missing
@@ -26,6 +27,7 @@ from .deps import GamesDep, GameStoreDep, ModelsDep, ServicesDep
 from .schemas import (
     Accepted,
     BaseView,
+    BookEdit,
     ChapterRequest,
     EditRequest,
     EditResult,
@@ -220,6 +222,19 @@ async def edit_gauge(game_id: str, gauge_id: str, req: GaugeEdit, games: GamesDe
     """Set one of the card's gauges (the status line's numbers) to a value, or remove it (no value). It goes through
     the gauges' one write path, clamped to the range and logged; the next reply's status line shows it."""
     return GaugeEdited(change=games.edit_gauge(game_id, gauge_id, req.value, req.note))
+
+
+@router.get("/{game_id}/book")
+async def get_book(game_id: str, games: GamesDep) -> Book:
+    """TASK-048.7: a chat game's book: its entries (deleted ones too, flagged), who the keeper last saw in the
+    scene, and the core block of the last request."""
+    return games.book(game_id)
+
+
+@router.patch("/{game_id}/book/{entry_id}")
+async def edit_book_entry(game_id: str, entry_id: int, req: BookEdit, games: GamesDep) -> BookEntry:
+    """TASK-048.7: change an entry of the book: its text (which locks it against the keeper), or a flag."""
+    return games.edit_book(game_id, entry_id, req.model_dump(exclude_none=True))
 
 
 @router.post("/{game_id}/entries/{entry_id}/edit")

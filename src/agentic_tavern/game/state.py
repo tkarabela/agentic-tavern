@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import Field, PrivateAttr
 
 from agentic_tavern.cards import NormalizedCard
+from agentic_tavern.chat.book import Book
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import (
     BaseModel,
@@ -285,6 +286,7 @@ class ChatState(BaseModel):
     card: NormalizedCard
     persona: str = ""  # the persona's text, as ``{{persona}}`` reads it
     cut: int = 0  # TASK-047.6: the chat's oldest messages the last request left out to fit the cap
+    book: Book = Field(default_factory=Book)  # TASK-048: the book of people, places and things
 
 
 class GameWorld(BaseModel):

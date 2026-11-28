@@ -90,6 +90,47 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/book": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Book
+     * @description TASK-048.7: a chat game's book: its entries (deleted ones too, flagged), who the keeper last saw in the
+     *     scene, and the core block of the last request.
+     */
+    get: operations["get_book"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/book/{entry_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edit Book Entry
+     * @description TASK-048.7: change an entry of the book: its text (which locks it against the keeper), or a flag.
+     */
+    patch: operations["edit_book_entry"];
+    trace?: never;
+  };
   "/api/games/{game_id}/chapter": {
     parameters: {
       query?: never;
@@ -1015,6 +1056,168 @@ export interface components {
      * @enum {string}
      */
     BeatStatus: "in_progress" | "landed" | "blocked";
+    /**
+     * Book
+     * @description A chat game's book.
+     */
+    Book: {
+      core: components["schemas"]["Core"] | null;
+      /**
+       * Entries
+       * @default []
+       */
+      entries: components["schemas"]["BookEntry"][];
+      /**
+       * Kept To
+       * @default -1
+       */
+      kept_to: number;
+      /**
+       * Next Id
+       * @default 1
+       */
+      next_id: number;
+      /**
+       * Present
+       * @default []
+       */
+      present: number[];
+    };
+    /**
+     * BookEdit
+     * @description TASK-048.7: the player's change to an entry of a chat game's book; only the fields given change. A change
+     *     to the name or the text locks the entry against the keeper unless ``locked`` is given too.
+     */
+    BookEdit: {
+      /** About */
+      about?: string | null;
+      /** Aliases */
+      aliases?: string[] | null;
+      /** Deleted */
+      deleted?: boolean | null;
+      /** Kind */
+      kind?: string | null;
+      /** Lately */
+      lately?: string | null;
+      /** Locked */
+      locked?: boolean | null;
+      /** Name */
+      name?: string | null;
+      /** Pinned */
+      pinned?: boolean | null;
+      /** Status */
+      status?: string | null;
+      /** Where */
+      where?: string | null;
+    };
+    /**
+     * BookEntry
+     * @description One entry of the book.
+     */
+    BookEntry: {
+      /**
+       * About
+       * @default
+       */
+      about: string;
+      /**
+       * Aliases
+       * @default []
+       */
+      aliases: string[];
+      /**
+       * Card
+       * @default false
+       */
+      card: boolean;
+      /**
+       * Deleted
+       * @default false
+       */
+      deleted: boolean;
+      /**
+       * First Turn
+       * @default 0
+       */
+      first_turn: number;
+      /** Id */
+      id: number;
+      /**
+       * Kind
+       * @default person
+       */
+      kind: string;
+      /**
+       * Lately
+       * @default
+       */
+      lately: string;
+      /**
+       * Locked
+       * @default false
+       */
+      locked: boolean;
+      /** Name */
+      name: string;
+      /**
+       * Pinned
+       * @default false
+       */
+      pinned: boolean;
+      /**
+       * Rev
+       * @default 0
+       */
+      rev: number;
+      /**
+       * Seen
+       * @default []
+       */
+      seen: number[];
+      /**
+       * Status
+       * @default in play
+       */
+      status: string;
+      /**
+       * Where
+       * @default
+       */
+      where: string;
+      /**
+       * Written
+       * @default 0
+       */
+      written: number;
+    };
+    /**
+     * BookStep
+     * @description TASK-048.7: the player changed an entry of the book (its text, which locks it, or a flag).
+     */
+    BookStep: {
+      /**
+       * Changes
+       * @default {}
+       */
+      changes: {
+        [key: string]: unknown;
+      };
+      /**
+       * Entry Id
+       * @default -1
+       */
+      entry_id: number;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "book";
+      /**
+       * Name
+       * @default
+       */
+      name: string;
+    };
     /** CalendarDay */
     CalendarDay: {
       /**
@@ -1634,6 +1837,7 @@ export interface components {
      *     the transcript's player and prose entries.
      */
     ChatState: {
+      book: components["schemas"]["Book"];
       card: components["schemas"]["NormalizedCard"];
       /**
        * Cut
@@ -1652,10 +1856,35 @@ export interface components {
      */
     ChatStep: {
       /**
+       * Book
+       * @default []
+       */
+      book: string[];
+      /**
+       * Book Tokens
+       * @default 0
+       */
+      book_tokens: number;
+      /**
        * Cap
        * @default 0
        */
       cap: number;
+      /**
+       * Core
+       * @default []
+       */
+      core: string[];
+      /**
+       * Core Cut
+       * @default false
+       */
+      core_cut: boolean;
+      /**
+       * Core Tokens
+       * @default 0
+       */
+      core_tokens: number;
       /**
        * Cut
        * @default 0
@@ -1899,6 +2128,33 @@ export interface components {
       suspects: string[];
       /** @default ok */
       verdict: components["schemas"]["Verdict"];
+    };
+    /**
+     * Core
+     * @description The core block as frozen at the cut ``cut`` (the chat's oldest messages left out then): the entries in it, the
+     *     revision of each it was written from, and its text.
+     */
+    Core: {
+      /**
+       * Cut
+       * @default 0
+       */
+      cut: number;
+      /**
+       * Ids
+       * @default []
+       */
+      ids: number[];
+      /**
+       * Revs
+       * @default []
+       */
+      revs: number[];
+      /**
+       * Text
+       * @default
+       */
+      text: string;
     };
     /** DirectorArc */
     DirectorArc: {
@@ -3225,6 +3481,52 @@ export interface components {
       run_id: string;
       /** States */
       states: components["schemas"]["SessionState"][];
+    };
+    /**
+     * KeeperStep
+     * @description TASK-048.2: the keeper's call after a reply, and what it changed in the book.
+     */
+    KeeperStep: {
+      /**
+       * Added
+       * @default []
+       */
+      added: string[];
+      /**
+       * Changed
+       * @default []
+       */
+      changed: string[];
+      /**
+       * Entries
+       * @default 0
+       */
+      entries: number;
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "keeper";
+      /**
+       * Model
+       * @default
+       */
+      model: string;
+      /**
+       * Present
+       * @default []
+       */
+      present: string[];
+      /**
+       * Refused
+       * @default []
+       */
+      refused: string[];
+      /**
+       * Turns
+       * @default []
+       */
+      turns: number[];
     };
     /** Knowledge */
     Knowledge: {
@@ -4755,6 +5057,8 @@ export interface components {
         | components["schemas"]["AsksStep"]
         | components["schemas"]["ChatStep"]
         | components["schemas"]["EditStep"]
+        | components["schemas"]["KeeperStep"]
+        | components["schemas"]["BookStep"]
         | components["schemas"]["EmptyStep"]
         | components["schemas"]["RawStep"];
       /** Name */
@@ -5294,6 +5598,145 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["GameView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  get_book: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Book"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  edit_book_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+        entry_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BookEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookEntry"];
         };
       };
       /** @description Bad Request */
