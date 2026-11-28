@@ -23,8 +23,10 @@ from .world import same_item
 if TYPE_CHECKING:
     from .state import Entity, GameState
 
-# the most things a place keeps: past it, the thing named least recently is dropped (it is gone, 'not kept')
+# the most things a place keeps: past it, the thing least in play is dropped (it is gone, 'not kept'; TASK-053.3)
 PLACE_THINGS = 12
+# a thing named in the accepted events of this many last turns (this one included) is in play: the cap keeps it
+PLAY_TURNS = 3
 # where a thing is, other than a place
 CARRIED, GONE = "player", "gone"
 
@@ -132,13 +134,44 @@ def sync(game: GameState) -> None:
         game.scene.notable_objects = [t.name for t in things(game, game.scene.place_id)]
 
 
+def _noun(name: str) -> str:
+    """The word a thing is named by in the story's events: the last word of its head ('the dead mic pack' → 'pack')."""
+    h = head(name)
+    return h[-1] if h else ""
+
+
+def named_turn(game: GameState, t: Entity) -> int:
+    """The last turn whose accepted events name the thing ``t`` (its noun, by any of its names); -1 if none does."""
+    nouns = {n for n in (_noun(t.name), *(_noun(a) for a in t.aliases)) if n}
+    if not nouns:
+        return -1
+    pattern = re.compile(
+        r"\b(?:" + "|".join(re.escape(n) for n in nouns) + r")(?:e?s)?\b", re.IGNORECASE
+    )
+    return next((ev.turn for ev in reversed(game.ledger) if pattern.search(ev.description)), -1)
+
+
 def _cap(game: GameState, pid: str) -> list[str]:
+    """TASK-053.3: past ``PLACE_THINGS``, the thing dropped is the one least in play: not named in the events of the
+    last ``PLAY_TURNS`` turns, then the one named longest ago, then the one listed least recently, then the one
+    listed last (a new line before a kept one). Before, the thing listed least recently went: in a complete list every
+    thing is listed this turn, so it was the list's first line (EXP-088's Thistle T32: the map case, kept by its id)."""
     p = place(game, pid)
     dropped: list[str] = []
     while p is not None and len(p.thing_ids) > PLACE_THINGS:
-        oldest = min(things(game, pid), key=lambda t: t.last_turn)
-        lose(game, oldest.id, f"not kept (more than {PLACE_THINGS} things in one place)")
-        dropped.append(oldest.name)
+        kept = things(game, pid)
+        turns = {t.id: named_turn(game, t) for t in kept}
+        least = min(
+            enumerate(kept),
+            key=lambda it: (
+                turns[it[1].id] > game.turn - PLAY_TURNS,
+                turns[it[1].id],
+                it[1].last_turn,
+                -it[0],
+            ),
+        )[1]
+        lose(game, least.id, f"not kept (more than {PLACE_THINGS} things in one place)")
+        dropped.append(least.name)
     return dropped
 
 
@@ -247,6 +280,236 @@ def _free(game: GameState, text: str) -> Entity | None:
     return t if t is not None and not t.gone and where(game, t.id) == GONE else None
 
 
+# --- what goes along on a move (TASK-053.4) --------------------------------------------------------------------------
+
+# a verb of taking a thing along, and of putting it down again; only verbs whose object is the thing taken (EXP-086's
+# and EXP-088's replays: 'lift' is also a noun, 'lifted floorboards' an adjective, 'shoulder-first' a manner)
+_TAKES = re.compile(
+    r"(?:tak(?:e|es|ing)|took|carr(?:y|ies|ied|ying)|grabs?|grabbed|leads?|leading|led|pockets?|pocketed|tucks?|"
+    r"tucked|brings?|bringing|brought|mounts?|mounted|rides?|riding|rode)",
+    re.IGNORECASE,
+)
+_PUTS = re.compile(
+    r"(?:sets?|setting|puts?|putting|lays?|laying|laid|leaves?|leaving|left|drops?|dropped|ties?|tied|tethers?|"
+    r"tethered|hangs?|hung|stows?|stowed|places?|placed|hands?|handed|gives?|gave|returns?|returned)",
+    re.IGNORECASE,
+)
+_PICK = re.compile(
+    r"(?:picks?|picked|picking)", re.IGNORECASE
+)  # a verb of taking only with 'up' after it
+# the words that may come between a verb and its object ('takes back the bill', 'sets down the cup')
+_PARTICLES = frozenset(("up", "back", "out", "along", "away", "down", "off", "over"))
+# a word that ends a verb's object before the thing is named ('takes the lip of the hatch')
+_BREAKS = frozenset(
+    [
+        "of",
+        "to",
+        "at",
+        "through",
+        "by",
+        "in",
+        "on",
+        "into",
+        "onto",
+        "from",
+        "with",
+        "past",
+        "toward",
+        "towards",
+        "across",
+        "along",
+        "over",
+        "under",
+        "behind",
+        "beside",
+        "near",
+        "for",
+        "off",
+        "around",
+        "round",
+        "above",
+        "below",
+        "against",
+        "between",
+        "before",
+        "after",
+        "as",
+        "while",
+        "and",
+        "or",
+        "but",
+        "then",
+        "so",
+        "that",
+        "which",
+        "who",
+        "whose",
+        "where",
+        "when",
+        "up",
+        "back",
+        "out",
+        "down",
+        "away",
+        "again",
+        "still",
+        "inside",
+        "outside",
+    ]
+)
+# what may follow the thing's noun when it is the object's last word ('takes the speaker by its handle', 'takes back
+# the bill she had set'; not 'mounts the grey mare', whose last word is 'mare', nor 'the stack of letters')
+_ENDS = (_BREAKS - {"of"}) | frozenset(
+    [
+        "she",
+        "he",
+        "they",
+        "it",
+        "her",
+        "his",
+        "their",
+        "him",
+        "them",
+        "its",
+        "this",
+        "these",
+        "those",
+        "here",
+        "there",
+        "now",
+    ]
+)
+# what makes a clause not an act: a negation, or a modal or 'to' before the verb ('will bring the mare back')
+_NOT_DONE = frozenset(
+    [
+        "not",
+        "never",
+        "no",
+        "nobody",
+        "nothing",
+        "none",
+        "without",
+        "refuse",
+        "refuses",
+        "will",
+        "would",
+        "could",
+        "should",
+        "might",
+        "may",
+        "must",
+        "can",
+        "cannot",
+        "to",
+        "want",
+        "wants",
+        "mean",
+        "means",
+        "offer",
+        "offers",
+        "ask",
+        "asks",
+        "tell",
+        "tells",
+        "say",
+        "says",
+        "plan",
+        "plans",
+        "try",
+        "tries",
+        "about",
+        "if",
+    ]
+)
+_TOKEN = re.compile(r"[\w'’-]+|[^\w\s]")  # noqa: RUF001 - the curly apostrophe
+_CLAUSE = re.compile(r"(?<=[.;!?])\s+|\s+[—–]\s+|,\s+(?:and|then|but)\s+|\s+(?:and then|then)\s+")  # noqa: RUF001
+# the words of a verb's object before the thing's noun, at most ('takes the small Bluetooth speaker')
+OBJECT_WORDS = 4
+# the events of this many last turns are read for what was taken (the move's turn included)
+ALONG_TURNS = 3
+
+
+def _acts_on(clause: str, verbs: re.Pattern[str], noun: re.Pattern[str]) -> bool:
+    """The clause does ``verbs`` to the thing ``noun`` names, as the verb's object: the noun is the last word of the
+    words after the verb (a particle, then at most ``OBJECT_WORDS`` words, none a preposition or a conjunction), and no
+    negation, modal or 'to' comes in the words before the verb."""
+    words = _TOKEN.findall(clause)
+    low = [w.lower().replace("’", "'") for w in words]  # noqa: RUF001 - the curly apostrophe
+    for i, w in enumerate(low):
+        if verbs.fullmatch(w):
+            j = i + 1
+        elif verbs is _TAKES and _PICK.fullmatch(w) and i + 1 < len(low) and low[i + 1] == "up":
+            j = i + 2
+        else:
+            continue
+        if _NOT_DONE & set(low[max(0, i - 4) : i]) or any(
+            x.endswith("n't") for x in low[max(0, i - 4) : i]
+        ):
+            continue
+        while j < len(low) and low[j] in _PARTICLES:
+            j += 1
+        for k in range(j, min(j + OBJECT_WORDS + 1, len(low))):
+            if noun.fullmatch(low[k]):
+                nxt = low[k + 1] if k + 1 < len(low) else ""
+                if not nxt or not nxt[0].isalnum() or nxt in _ENDS:
+                    return True
+                break
+            if not low[k][0].isalnum() or low[k] in _BREAKS:
+                break
+    return False
+
+
+def taken_along(game: GameState, left: str, with_scene: set[str]) -> dict[str, str]:
+    """TASK-053.4: the things of the place ``left`` that someone moving with the scene took along: an accepted event of
+    the last ``ALONG_TURNS`` turns, played in ``left``, whose actors are all in ``with_scene`` takes, carries, leads or
+    rides the thing, and
+    no later one of them puts it down (EXP-088's SOLSTICE T16: 'Dabin takes the speaker by its handle and gets out
+    first'; EXP-086's Thistle T30: 'Mira mounts the saddled grey mare'). Returns {thing id: the event's id}. The engine
+    keeps no one's holdings but the player's: a thing taken along goes to the place the scene moves to."""
+    out: dict[str, str] = {}
+    events = [
+        ev
+        for ev in game.ledger
+        if ev.turn > game.turn - ALONG_TURNS
+        and ev.place_id == left  # taken there: an event of an earlier stay is not taken again
+        and ev.actor_ids
+        and set(ev.actor_ids) <= with_scene
+    ]
+    for t in things(game, left):
+        nouns = {n for n in (_noun(t.name), *(_noun(a) for a in t.aliases)) if n}
+        if not nouns:
+            continue
+        noun = re.compile(
+            "(?:" + "|".join(re.escape(n) for n in nouns) + ")(?:e?s)?", re.IGNORECASE
+        )
+        taken = ""
+        for ev in events:
+            for clause in _CLAUSE.split(ev.description):
+                if _acts_on(clause, _TAKES, noun):
+                    taken = ev.id
+                elif taken and _acts_on(clause, _PUTS, noun):
+                    taken = ""
+        if taken:
+            out[t.id] = taken
+    return out
+
+
+def go_along(game: GameState, along: dict[str, str], left: str) -> list[str]:
+    """The things ``along`` (``taken_along``) that are still in the place ``left`` go to the scene's place. Returns
+    the change notes."""
+    notes = []
+    for tid, ev in along.items():
+        if where(game, tid) == left and here(game) is not None and game.scene.place_id != left:
+            put(game, tid, game.scene.place_id)
+            notes.append(
+                f"came along from {E.label(game, left)}: {E.name(game, tid)} [{tid}] ({ev})"
+            )
+    if notes:
+        _cap(game, game.scene.place_id)
+        sync(game)
+    return notes
+
+
 def set_things(
     game: GameState,
     lines: list[str],
@@ -254,6 +517,7 @@ def set_things(
     arriving: bool = False,
     put_down: frozenset[str] | set[str] = frozenset(),
     left: str = "",
+    along: frozenset[str] | set[str] = frozenset(),
 ) -> list[str]:
     """The adjudicator's complete list of what is in the scene's place now. A line with a thing's id keeps that thing
     (its new wording replaces the old); one with no id is the thing here it names exactly, else the one thing it names
@@ -262,7 +526,7 @@ def set_things(
     before its things were shown, so nothing stored is dropped and the list only adds. ``put_down``: the carried items
     the player parts with this turn (``player_loses``); one of them listed here is put down here. A carried item listed
     and not parted with stays carried. ``left``: the place the scene left this turn; a thing of it in the list stays
-    there. Returns the change notes."""
+    there, unless it is one of ``along``, the things taken along on the move (TASK-053.4). Returns the change notes."""
     p = here(game)
     if p is None:
         return []
@@ -301,7 +565,7 @@ def set_things(
         if tid in carried and tid not in put_down:
             notes.append(f"kept carried, not listed here: {t.name} [{tid}]")
             continue
-        if left and where(game, tid) == left:
+        if left and where(game, tid) == left and tid not in along:
             # the list of the place the scene moves to, carrying a thing of the place it left: the thing stays
             # where it is (EXP-075: the galley doorway listed from the junction)
             notes.append(f"left where it is: {t.name} [{tid}] in {E.label(game, left)}")
