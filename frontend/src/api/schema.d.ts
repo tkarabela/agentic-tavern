@@ -4959,7 +4959,7 @@ export interface components {
        */
       atmosphere: string;
       /**
-       * @description How much in-world time this beat takes, from what is played in it (the engine keeps the clock and the time shown): moments = a few lines, a look; minutes = a short exchange, a small task; a_while = a long talk, a search, a meal, a walk across town (about twenty minutes); an_hour; hours = only when the player waits, rests, sleeps or skips ahead, or makes a long journey; until = the player waits, rests or sleeps until a time (give it in until)
+       * @description How much in-world time this beat takes, from what is played in it (the engine keeps the clock and the time shown): moments = a few lines, a look; minutes = a short exchange, a small task; a_while = a long talk, a search, a meal, a walk across town (about twenty minutes); an_hour; hours = about three hours, only when the player waits, rests, sleeps or skips ahead, or makes a long journey; until = the player waits, rests or sleeps until a time (give it in until): a beat that goes on the next morning or a later day (the player sleeps the night, the story moves to the next day) is always until, never hours
        * @default moments
        */
       elapsed: components["schemas"]["Elapsed"];
@@ -5003,7 +5003,7 @@ export interface components {
       remove_present_ids: string[];
       /**
        * Until
-       * @description Only with elapsed until: the time the player waits for, as said in the story ('dawn', 'the next morning', '6 p.m.', 'when the bell rings at nine'); else empty
+       * @description Only with elapsed until: the time the player waits for, or the time the beat goes on at, as said in the story ('dawn', 'the next morning', '8 a.m. the next morning', '6 p.m.', 'when the bell rings at nine'); else empty
        * @default
        */
       until: string;

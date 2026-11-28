@@ -39,6 +39,14 @@ _NAMES_A_DAY = re.compile(
     r"|\bday\s+after\b|\bovernight\b|\btomorrow\b|\bthe\s+morning\s+after\b|\bafter\s+(?:a|the)\s+night\b",
     re.IGNORECASE,
 )
+# a beat that goes on the next day, in the adjudicator's own words (TASK-054: an event that happens 'in the morning',
+# an atmosphere of the 'morning after', given with a step of hours late in the evening)
+_NEXT_DAY_BEAT = re.compile(
+    r"\b(?:next|following)\s+(?:day|morning|dawn)\b|\btomorrow\b|\bovernight\b|\bin\s+the\s+morning\b"
+    r"|\bmorning\s+after\b|\b(?:wakes?|woke|waking)\b|\bdawn\s+(?:breaks|comes)\b"
+    r"|\bat\s+(?:dawn|sunrise|daybreak)\b",
+    re.IGNORECASE,
+)
 
 # the minutes of each labelled step (TASK-042.2); minutes is 4: the turns labelled so are 3 minutes by a blind
 # reading, and at 5 a run's clock came out a median 1.56 times the reading, at 4 1.33 (EXP-083)
@@ -61,6 +69,7 @@ BEAT = STEP_MINUTES[
 DAWN = 5 * HOUR  # a game's day runs from dawn to the end of the night after it
 EVENING = 19 * HOUR  # the start of a game whose opening names no time at all
 NIGHT_ENDS = 4 * HOUR  # past this the director is told the night is at its end
+MORNING_ENDS = 12 * HOUR  # hours landing from dawn to noon may be the next morning (TASK-054)
 LONGEST = 14 * DAY  # the longest skip the player's choice may take
 SHOWN_FOR = 3 * HOUR  # an appointment past due is shown this long, then it has passed
 _PLAIN_PARTS = frozenset({"morning", "afternoon", "evening", "night"})
@@ -600,6 +609,8 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
             "skip ahead, or set out on a journey: hours pass only by their choice. Give the time this beat's "
             f"business takes ({', '.join(e for e in STEP_MINUTES if e not in PLAYERS)})"
         )
+    if given and su.elapsed == Elapsed.HOURS and (skip or journey(action, moved)):
+        out += _short_night(game, res)
     if given and su.elapsed == Elapsed.UNTIL and (skip or journey(action, moved)):
         at = time_of(game, su.until) if su.until.strip() else None
         if at is None:
@@ -645,6 +656,36 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
         if raw.strip().strip("[]").lower() not in known
     ]
     return out
+
+
+def _beat_texts(res: Adjudication) -> list[str]:
+    """What the answer says happens in the beat: the place's air, the events, the moments and the summaries."""
+    return [
+        res.scene_update.atmosphere,
+        *(ev.description for ev in res.accepted_events),
+        *(m.does for m in res.beat_sheet.moments),
+        res.scene_summary,
+        res.turn_summary,
+    ]
+
+
+def _short_night(game: GameState, res: Adjudication) -> list[str]:
+    """TASK-054: a step of hours (three) whose beat goes on the next morning, when three hours from now is not the
+    morning: the night the player sleeps is lost (a sleep at 22:32 put the next morning's beat at 1:32)."""
+    t = now(of(game))
+    lands = t + STEP_MINUTES[Elapsed.HOURS]
+    if DAWN <= lands % DAY < MORNING_ENDS:
+        return []
+    found = next((m for text in _beat_texts(res) if (m := _NEXT_DAY_BEAT.search(text))), None)
+    if found is None:
+        return []
+    span = f"from {T.digits(t, '24')} to {T.digits(lands, '24')}"
+    problem = (
+        f"scene_update.elapsed is hours, three hours ({span}), but the beat goes on the next day "
+        f"('{found.group(0)}'): give elapsed until, with the time the beat goes on at in until ('the next "
+        "morning', '8 a.m. the next morning')"
+    )
+    return [problem]
 
 
 def fix(game: GameState, res: Adjudication) -> list[str]:

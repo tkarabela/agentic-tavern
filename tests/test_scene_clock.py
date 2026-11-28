@@ -12,6 +12,7 @@ from agentic_tavern.game import story
 from agentic_tavern.game import time_labels as T
 from agentic_tavern.game.enums import Materiality
 from agentic_tavern.game.llm_schemas import (
+    AcceptedEvent,
     Adjudication,
     ChapterPlan,
     PlayerAction,
@@ -264,6 +265,25 @@ def test_until_goes_to_the_next_coming_of_the_time(game):
     assert game.scene.time == "9:00 a.m., the next day"
     play(game, step("until", until="6 p.m."), sleeps())
     assert game.scene.time == "6:00 p.m., the next day"
+
+
+def test_a_night_slept_through_is_not_three_hours(game):
+    # TASK-054: a sleep at 22:32 labelled hours, with the beat on the next morning, put that morning at 1:32 ("the
+    # small hours")
+    at(game, "10:32 p.m.")
+    res = step("hours", atmosphere="The morning after the storm: grey light, wet streets")
+    assert any("goes on the next day" in p for p in adjudication_problems(game, {}, res, sleeps()))
+    res = Adjudication(
+        scene_update=SceneUpdate(elapsed="hours"),
+        accepted_events=[AcceptedEvent(description="In the morning the player reads the letter.")],
+    )
+    assert any("goes on the next day" in p for p in SC.problems(game, res, sleeps()))
+    # three hours of sleep that are the night's: no next day named, or hours that land in the morning
+    assert not SC.problems(game, step("hours", atmosphere="The room dark and still"), sleeps())
+    at(game, "4:30 a.m.")
+    assert not SC.problems(
+        game, step("hours", atmosphere="He wakes to grey morning light"), sleeps()
+    )
 
 
 def test_an_until_that_names_no_time_is_asked_again(game):
