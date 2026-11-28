@@ -366,12 +366,21 @@ def _merge_records(game: GameState, a: Entity, b: Entity) -> None:
 
 def listed_places(game: GameState, text: str = "", limit: int = LISTED_PLACES) -> list[Entity]:
     """The places a planner is shown with their ids (TASK-035.6): the scene's, those ``text`` names (this turn's
-    input), then the most recently visited or named, to ``limit``."""
+    input), then the most recently visited or named, to ``limit``.
+
+    TASK-053.2: a place is as recent as the last turn the scene was in it (``visited_turn``), not only the last turn it
+    was named, and a place the scene has been in comes before one it never was: the card's layout seeds its places at
+    turn 0, and on EXP-088's Orison they filled the list and left out the corridor the game opened in, so the return to
+    it at T25 was given the deck's id and found nothing."""
     places = of_kind(game, EntityKind.PLACE)
     here = [e for e in places if e.id == game.scene.place_id]
     k = f" {key(text)} "
     named = [e for e in places if any(f" {n} " in k for n in _keys(e))] if text.strip() else []
-    recent = sorted(places, key=lambda e: (e.last_turn, e.first_turn), reverse=True)
+    recent = sorted(
+        places,
+        key=lambda e: (max(e.last_turn, e.visited_turn), e.visited_turn >= 0, e.first_turn),
+        reverse=True,
+    )
     out: list[Entity] = []
     for e in [*here, *named, *recent]:
         if e not in out:

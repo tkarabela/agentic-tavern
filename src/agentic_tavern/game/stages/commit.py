@@ -319,17 +319,25 @@ def commit(
     parted = {
         found.id for ref in su.player_loses if (found := find_item(game.inventory, ref)) is not None
     }
+    # TASK-053.4: on a move, what someone going along took from the place left goes with the scene
+    along = (
+        PL.taken_along(game, came_from, {*game.scene.present_character_ids, PLAYER_ID})
+        if moved and came_from
+        else {}
+    )
+    before_objects = list(game.scene.notable_objects)
     if objects:
-        before_objects = list(game.scene.notable_objects)
         places += PL.set_things(
             game,
             objects,
             arriving=moved and not new_place,
             put_down=parted,
             left=came_from if moved else "",
+            along=set(along),
         )
-        if game.scene.notable_objects != before_objects:
-            scene_changes.append(f"objects → {'; '.join(game.scene.notable_objects)}")
+    places += PL.go_along(game, along, came_from)
+    if game.scene.notable_objects != before_objects:
+        scene_changes.append(f"objects → {'; '.join(game.scene.notable_objects)}")
     # what the player carries goes with them, but what they held a moment ago is put away when the time moves on
     # (before this turn's changes, which may have them take something out again); on a move or a new scene only what
     # they do not hold is (TASK-004.4, EXP-034.F3: readers counted the rule as putting the player's things away)

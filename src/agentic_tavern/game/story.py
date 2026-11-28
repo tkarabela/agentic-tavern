@@ -313,12 +313,18 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
     set_place(game, given or place_of(game, scene.location))
     # TASK-037: a chapter opening in a known place finds what was left there; its own list adds to it
     PL.enter(game, game.scene.place_id, came_from)
+    # TASK-053.4: what the chapter's people took along from the place the last one ended in goes with the scene
+    moved = bool(came_from) and came_from != game.scene.place_id
+    along = (
+        PL.taken_along(game, came_from, {*scene.present_character_ids, PLAYER_ID}) if moved else {}
+    )
     known = PL.arrive(game, game.scene.place_id) >= 0
     if known:
         PL.set_things(game, scene.notable_objects, arriving=True)
     else:
         PL.add_things(game, game.scene.place_id, scene.notable_objects)
         PL.sync(game)
+    PL.go_along(game, along, came_from)
     clock = SC.open_chapter(game, plan.time_skip, scene.time)  # TASK-042.2: the chapter's step
     settle_items(game)  # a new chapter starts with nothing in hand
     game.scene_start_turn = game.chapter_start_turn = game.turn
