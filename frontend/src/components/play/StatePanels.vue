@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The world beside the chat: scene, cast, who knows what, the arc, the ledger, the raw JSON.
+// The world beside the chat: scene, cast, who knows what, the arc, the ledger, the token usage, the raw JSON.
 import { ref, watch } from "vue";
 
 import { storageGet, storageSet } from "@/lib/storage";
@@ -10,6 +10,7 @@ import CastPanel from "./panels/CastPanel.vue";
 import KnowledgePanel from "./panels/KnowledgePanel.vue";
 import LedgerPanel from "./panels/LedgerPanel.vue";
 import ScenePanel from "./panels/ScenePanel.vue";
+import UsagePanel from "./panels/UsagePanel.vue";
 
 const PANELS = [
   ["scene", "Scene"],
@@ -17,6 +18,7 @@ const PANELS = [
   ["knowledge", "Knowledge"],
   ["arc", "Arc"],
   ["ledger", "Ledger"],
+  ["usage", "Usage"],
   ["json", "JSON"],
 ] as const;
 type Panel = (typeof PANELS)[number][0];
@@ -48,6 +50,7 @@ watch(panel, (p) => {
     <KnowledgePanel v-else-if="panel === 'knowledge'" :world="game.world" :characters="game.characters" />
     <ArcPanel v-else-if="panel === 'arc'" :world="game.world" />
     <LedgerPanel v-else-if="panel === 'ledger'" :world="game.world" />
+    <UsagePanel v-else-if="panel === 'usage'" />
     <pre v-else>{{ JSON.stringify(game.world, null, 2) }}</pre>
   </div>
 </template>

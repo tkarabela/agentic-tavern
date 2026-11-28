@@ -3524,6 +3524,40 @@
         "title": "GameSummary",
         "type": "object"
       },
+      "GameUsage": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "replayed": {
+            "default": 0,
+            "title": "Replayed",
+            "type": "integer"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/UsageRow"
+          }
+        },
+        "required": [
+          "total",
+          "stages",
+          "models",
+          "replayed"
+        ],
+        "title": "GameUsage",
+        "type": "object"
+      },
       "GameView": {
         "description": "A game as it changed since ``since``: the entries changed since then (all of them when ``full``).\n\n``GET /api/games/{id}`` returns one; ``GET /api/games/{id}/events`` streams one per change.",
         "properties": {
@@ -7939,6 +7973,83 @@
         "title": "UndoResult",
         "type": "object"
       },
+      "UsageRow": {
+        "description": "The totals of a set of calls: one stage, one model, or the whole game.",
+        "properties": {
+          "cached_tokens": {
+            "default": 0,
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "latency_s": {
+            "default": 0.0,
+            "title": "Latency S",
+            "type": "number"
+          },
+          "models": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "reasoning_estimated": {
+            "default": 0,
+            "title": "Reasoning Estimated",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "unreported": {
+            "default": 0,
+            "title": "Unreported",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "calls",
+          "failed",
+          "unreported",
+          "prompt_tokens",
+          "cached_tokens",
+          "completion_tokens",
+          "reasoning_tokens",
+          "reasoning_estimated",
+          "latency_s",
+          "models"
+        ],
+        "title": "UsageRow",
+        "type": "object"
+      },
       "ValidateStep": {
         "properties": {
           "kind": {
@@ -9865,6 +9976,86 @@
           }
         },
         "summary": "Undo"
+      }
+    },
+    "/api/games/{game_id}/usage": {
+      "get": {
+        "description": "TASK-050: the game's token usage, every attempt of its steps as it stands, totalled per stage and per model.",
+        "operationId": "game_usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Game Usage"
       }
     },
     "/api/ingest": {
