@@ -30,6 +30,7 @@ from agentic_tavern.game.llm_schemas import (
 from agentic_tavern.game.state import LastAction
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.llm.client import LLMClient
+from agentic_tavern.llm.context import ContextInfo
 from agentic_tavern.llm.models import Models
 from agentic_tavern.llm.replay import Cassette, _raised
 from agentic_tavern.llm.trace import LLMCall
@@ -132,7 +133,11 @@ class Routing(Scripted):
         super().__init__(config, answers)
 
     def _route_client(self, config: LLMConfig) -> LLMClient:
-        return Scripted(config, self.answers)
+        client = Scripted(config, self.answers)
+        client.context = ContextInfo(
+            32_768, "server"
+        )  # as a local server reports it: the cap is a quarter
+        return client
 
 
 CLOUD = LLMConfig(base_url="http://cloud/v1", api_key="sk", model="c-model", alias="cloud")
@@ -489,6 +494,10 @@ def test_a_game_with_routed_stages_records_each_call_s_endpoint_and_replays_iden
             "writer": ("w-model", "writer"),
         }
         assert (model, host) == expected.get(stage, ("p-model", "planner")), stage
+    caps = {c.stage: c.params["max_tokens"] for _, c in R.recorded_calls(recorded, calls)}
+    assert (
+        caps["director"] == 8192 and caps["interpreter"] == 16000
+    )  # the routed model's own context
     result = asyncio.run(R.replay(recorded, calls, settings))
     assert result.done == 2 and result.divergences == []
     assert result.cassette.served == len(result.cassette)

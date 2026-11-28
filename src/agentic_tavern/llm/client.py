@@ -441,7 +441,7 @@ class LLMClient:
 
     def describe(self) -> ModelInfo:
         ctx = self.context
-        return {
+        info: ModelInfo = {
             "model": self.config.model,
             "source": self.config.source,
             "context": ctx.tokens if ctx else None,
@@ -449,6 +449,10 @@ class LLMClient:
             "context_low": bool(ctx and ctx.tokens < RECOMMENDED_CONTEXT),
             "recommended_context": RECOMMENDED_CONTEXT,
         }
+        if self.routes:
+            described = {id(c): c.describe() for c in self.routed()}
+            info["routes"] = {stage: described[id(c)] for stage, c in self.routes.items()}
+        return info
 
     def structured_max_tokens(self) -> int:
         """The default cap of this client's structured answers, from its context (before per-role overrides)."""

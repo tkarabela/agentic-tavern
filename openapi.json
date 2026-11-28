@@ -2991,6 +2991,52 @@
         "title": "Ending",
         "type": "object"
       },
+      "EndpointInfo": {
+        "description": "One model as shown in the GUI (``LLMClient.describe``).",
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "context_low": {
+            "title": "Context Low",
+            "type": "boolean"
+          },
+          "context_source": {
+            "title": "Context Source",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "recommended_context": {
+            "title": "Recommended Context",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "source",
+          "context",
+          "context_source",
+          "context_low",
+          "recommended_context"
+        ],
+        "title": "EndpointInfo",
+        "type": "object"
+      },
       "Entity": {
         "description": "TASK-035: one place, thing or faction of the story, with every name it goes by. Characters are entities by\ntheir ids (``ids.cast``) and are not repeated here.",
         "properties": {
@@ -5520,7 +5566,7 @@
         "type": "string"
       },
       "ModelInfo": {
-        "description": "One role's model as shown in the GUI (``LLMClient.describe``).",
+        "description": "One role's model, and the models its routed stages run on, by stage (TASK-008; only when there are some).\nA game's seed step records it, so a replay gives each routed stage the context it was played with.",
         "properties": {
           "context": {
             "anyOf": [
@@ -5548,6 +5594,13 @@
           "recommended_context": {
             "title": "Recommended Context",
             "type": "integer"
+          },
+          "routes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EndpointInfo"
+            },
+            "title": "Routes",
+            "type": "object"
           },
           "source": {
             "title": "Source",

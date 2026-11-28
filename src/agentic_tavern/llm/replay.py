@@ -240,11 +240,10 @@ class ReplayClient(LLMClient):
     def __init__(
         self, config: LLMConfig, cassette: Cassette, info: ModelInfo | None = None
     ) -> None:
-        self.cassette = (
-            cassette  # before ``super().__init__``, which builds the routed stages' clients with it
-        )
-        super().__init__(config)
+        # before ``super().__init__``, which builds the routed stages' clients with them
+        self.cassette = cassette
         self.info = info
+        super().__init__(config)
         self.host = ""  # no endpoint is called: a call's host is the recorded one
         self._served: dict[
             int, LLMCall
@@ -254,8 +253,11 @@ class ReplayClient(LLMClient):
         self._probed = True
 
     def _route_client(self, config: LLMConfig) -> LLMClient:
-        """A routed stage answers from the same cassette (TASK-008)."""
-        return ReplayClient(config, self.cassette)
+        """A routed stage answers from the same cassette (TASK-008), with the context its model had when the game was
+        played (from the recorded routes; a recording without them leaves it unknown)."""
+        routes = (self.info or {}).get("routes") or {}
+        info = next((routes[stage] for stage in config.roles if stage in routes), None)
+        return ReplayClient(config, self.cassette, info)  # pyrefly: ignore[bad-argument-type] - the same keys, no routes
 
     async def detect_context(self) -> ContextInfo | None:
         return self.context

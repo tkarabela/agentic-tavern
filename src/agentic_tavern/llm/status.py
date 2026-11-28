@@ -1,7 +1,7 @@
 """What the GUI shows about the models: each role's online status and its model and context size."""
 
 from enum import StrEnum
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class OnlineStatus(StrEnum):
@@ -23,8 +23,8 @@ class RolesStatus(TypedDict):
     writer: RoleStatus
 
 
-class ModelInfo(TypedDict):
-    """One role's model as shown in the GUI (``LLMClient.describe``)."""
+class EndpointInfo(TypedDict):
+    """One model as shown in the GUI (``LLMClient.describe``)."""
 
     model: str
     source: str
@@ -32,6 +32,13 @@ class ModelInfo(TypedDict):
     context_source: str
     context_low: bool
     recommended_context: int
+
+
+class ModelInfo(EndpointInfo):
+    """One role's model, and the models its routed stages run on, by stage (TASK-008; only when there are some).
+    A game's seed step records it, so a replay gives each routed stage the context it was played with."""
+
+    routes: NotRequired[dict[str, EndpointInfo]]
 
 
 class ModelsInfo(TypedDict):
