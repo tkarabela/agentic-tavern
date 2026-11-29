@@ -353,6 +353,9 @@ _CODE = re.compile(r"\b[\w-]*\d[\w:./-]*")  # anything with a digit in it: '314'
 # after these (or at the start) a capital starts a sentence or a quote: the stops, quotes, brackets and dashes
 _OPENS = ".!?:;\"“”‘'([—–-"  # noqa: RUF001 - deliberate quotes and dashes
 _HONORIFIC = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|St|Capt|Col|Lt|Sgt|Prof|Fr)\.$")
+_I_FORM = re.compile(
+    rf"^I[{_APOS}](?:m|d|ll|ve|s)$"
+)  # "I'm", "I'd": capitalised, and no name (EXP-096)
 _SHORT_ENTITY = 4  # registry names shorter than this (letters) are too common to count
 
 
@@ -368,7 +371,11 @@ def distinctive(text: str, *, initial: bool = False) -> set[str]:
             out.add(re.sub(rf"[{_APOS}]s$", "", m.group()))
     out |= set(_CAPS.findall(text))
     out |= {t.strip(".:/-") for t in _CODE.findall(text)}
-    return {t.lower() for t in out if t.strip(f".:/-{_APOS}") and t.lower() not in _TITLES}
+    return {
+        t.lower()
+        for t in out
+        if t.strip(f".:/-{_APOS}") and t.lower() not in _TITLES and not _I_FORM.match(t)
+    }
 
 
 def _entity_names(game: GameState) -> list[str]:

@@ -349,6 +349,7 @@ def test_the_token_rules_take_possessives_spelled_words_and_compatibility_forms(
     t = K.tokens("Friday's wages; the board spells W-A-T-E-R, then K, A, E, L; the O₂ reads 19")
     assert {"friday", "water", "kael", "o2", "19"} <= t
     assert "o2" in K.distinctive("The O₂ gauge")
+    assert K.distinctive("She said, “Well, I'm here and I'd stay.”") == set()
 
 
 def test_a_name_may_come_from_what_the_character_knows_a_number_only_from_its_sources(game):
