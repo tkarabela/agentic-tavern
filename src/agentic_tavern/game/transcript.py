@@ -29,6 +29,7 @@ STEP_TITLES = {
     StepKind.CONTINUITY: "Continuity",
     StepKind.ARC_PLANNER: "Arc Planner",
     StepKind.OUTCOME: "Chapter Outcome",
+    StepKind.TIME_AWAY: "Time away",
     StepKind.EPILOGUE: "Epilogue plan",
     StepKind.CHAPTER_OPENING: "Chapter opening plan",
     StepKind.ASKS: "Asks list",

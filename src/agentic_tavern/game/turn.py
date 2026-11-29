@@ -1,6 +1,6 @@
 """The game loop: one player turn.
 
-interpret -> [direct] -> schedule -> act -> adjudicate -> commit -> [outcome] -> write -> validate -> [promote] -> [asks]
+interpret -> [direct] -> schedule -> act -> adjudicate -> commit -> [time away] -> [outcome] -> write -> validate -> [promote] -> [asks]
 
 Decision roles run on the *planner* model (JSON); the prose the player reads is written by the *writer* model
 (plain text, streamed) from the Adjudicator's beat sheet. Every step is recorded as a ``step`` transcript entry
@@ -28,6 +28,7 @@ from .stages import (
     outcome,
     promote,
     scheduler,
+    time_away,
     validate,
 )
 from .state import VERSION
@@ -79,6 +80,7 @@ STAGES: tuple[Stage, ...] = (
     actors.run,
     adjudicator.run,
     commit.run,  # before writing, so a writer failure never loses the turn's state
+    time_away.run,  # TASK-040.2: on a return, what the time away did to the place's things, before the prose
     outcome.run,  # 0.4.2: only on the turn the chapter ends
     _write,
     validate.run,

@@ -433,9 +433,8 @@ class SceneUpdate(BaseModel):
         [],
     )
     time_changes: list[TimeChange] = _f(
-        "Only what time or the player's action did to a thing that the beat's own events do not: on the first beat "
-        "back in a place ('Back here: …, left … ago'), what that time did to the things left here; on a beat of "
-        "an_hour or more, what it did to what the player carries; on any beat, a thing the player holds that their "
+        "Only what time or the player's action did to a thing the player carries that the beat's own events do "
+        "not: on a beat of an_hour or more, what that time did to it; on any beat, a thing they hold that their "
         "stated action cannot be done holding (a full cup, a plate, a lit candle). Each by its id, with a reason. "
         "Empty = nothing changed.",
         [],
@@ -460,6 +459,16 @@ class TimeChange(BaseModel):
         "Only if it was taken somewhere listed under PLACES (a lost property office, a guard's room): that place's "
         "id; else empty",
         "",
+    )
+
+
+class TimeAway(BaseModel):
+    """TASK-040.2: what the time away did to the things left in a place the scene comes back to."""
+
+    changes: list[TimeChange] = _f(
+        "Each thing listed under WHAT WAS LEFT HERE that the time away changed or took, by its id, with a reason. "
+        "Empty = nothing changed (most returns change little or nothing)",
+        [],
     )
 
 

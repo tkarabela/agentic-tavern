@@ -36,6 +36,8 @@ CARRIED, GONE = "player", "gone"
 
 # an unlisted line on the turn of a return is a stored thing written anew when it shares this much of its words
 ALIKE = 0.5
+# what a model writes for a thing that is gone, in place of an empty string (TASK-040, rung 1: "empty")
+_GONE_WORDS = frozenset({"empty", "gone", "none", "nothing", "removed", "cleared", "cleared away"})
 # TASK-044.1 (measured on EXP-086's item births, TASK-044 Log): a line with no id is a thing near (here, carried, in
 # the place just left, or one the card names that is nowhere yet) when their heads (``head``) end on the same word and
 # share this much of their words; a thing far (in another place, or left out of a list) only by the same head of
@@ -613,23 +615,25 @@ def time_changes(
     game: GameState,
     changes: list[TimeChange],
     *,
-    long_step: bool,
+    long_step: bool = False,
     held_before: frozenset[str] | set[str] = frozenset(),
+    place_things: bool = False,
 ) -> list[str]:
     """TASK-040: what time or the player's action did to things, each by its id with a reason; returns the notes.
 
-    A thing of the scene's place changes only on the first beat back after a return (``first_back``); a carried thing
-    on a step of an hour or more (``long_step``), or when the player held it before this beat (``held_before``: a
-    thing the stated action cannot be done holding). ``now`` is the thing as it is now (it keeps its id); empty, it is
+    A thing of the scene's place changes only when ``place_things`` (the time-away stage, on a return); a carried
+    thing on a step of an hour or more (``long_step``), or when the player held it before this beat (``held_before``:
+    a thing the stated action cannot be done holding). ``now`` is the thing as it is now (it keeps its id); empty, it is
     gone, to the listed place ``to`` if one is given (TASK-040.3), else with the reason. Every other change is noted
     as not taken, and a thing not named is kept as it is."""
     notes: list[str] = []
-    back = first_back(game)
     for tc in changes:
         tid = E.current_id(game, (tc.id or "").strip().strip("[]").lower())
         t = E.get(game, tid) if tid else None
         why = " ".join(tc.reason.split())
         now = " ".join(split_id(tc.now)[1].split()) if tc.now.strip() else ""
+        if now.strip(" .()").lower() in _GONE_WORDS:
+            now = ""  # a gone thing written as a word (the stage's answers: 'empty')
         if t is None or t.kind != EntityKind.ITEM:
             notes.append(f"time change not taken (no such thing): {tc.id}")
             continue
@@ -654,8 +658,10 @@ def time_changes(
         if was != game.scene.place_id or not was:
             notes.append(f"time change not taken (not here or carried): {t.name} [{tid}]")
             continue
-        if not back:
-            notes.append(f"time change not taken (not the first beat back here): {t.name} [{tid}]")
+        if not place_things:
+            notes.append(
+                f"time change not taken (a place's things change by time on a return): {t.name} [{tid}]"
+            )
             continue
         if now:
             if now != t.name:
@@ -810,13 +816,6 @@ def came_back(game: GameState) -> None:
         p.away_minutes = SC.now(SC.of(game)) - p.left_minute
 
 
-def first_back(game: GameState) -> bool:
-    """TASK-040.2: this is the first beat played in the scene's place after a return to it (the beat after the
-    arrival, when the stored list is shown with ids): what the time away did to the things left here may be said."""
-    p = here(game)
-    return p is not None and p.previous_visit >= 0 and p.arrived_turn == game.turn - 1
-
-
 # --- views (TASK-037.6): every view takes a viewer ------------------------------------------------------------------
 
 
@@ -858,17 +857,10 @@ def planner_place(game: GameState) -> str:
     up = place(game, p.parent_id)
     lines = [E.label(game, p.id) + (f", in {E.label(game, up.id)}" if up is not None else "")]
     if 0 <= p.previous_visit < game.turn:
-        if p.away_minutes > 0 and p.arrived_turn == game.turn - 1:
-            # TASK-040.2: the first beat back, when what the time away did to the things may be said
-            lines.append(
-                f"Back here: last played at turn {p.previous_visit}, left {T.span_words(p.away_minutes)} ago; "
-                "what was left here is listed below as it was left: what that time did to it goes in time_changes"
-            )
-        else:
-            left = f", left {T.span_words(p.away_minutes)} ago" if p.away_minutes > 0 else ""
-            lines.append(
-                f"Back here: last played at turn {p.previous_visit}{left}; what was left here is listed below"
-            )
+        left = f", left {T.span_words(p.away_minutes)} ago" if p.away_minutes > 0 else ""
+        lines.append(
+            f"Back here: last played at turn {p.previous_visit}{left}; what was left here is listed below"
+        )
     if ways := leads_to(game, p.id):
         lines.append(f"Leads to: {ways}")
     if p.note:

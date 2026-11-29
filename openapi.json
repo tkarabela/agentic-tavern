@@ -7439,7 +7439,7 @@
             "type": "array"
           },
           "time_changes": {
-            "description": "Only what time or the player's action did to a thing that the beat's own events do not: on the first beat back in a place ('Back here: …, left … ago'), what that time did to the things left here; on a beat of an_hour or more, what it did to what the player carries; on any beat, a thing the player holds that their stated action cannot be done holding (a full cup, a plate, a lit candle). Each by its id, with a reason. Empty = nothing changed.",
+            "description": "Only what time or the player's action did to a thing the player carries that the beat's own events do not: on a beat of an_hour or more, what that time did to it; on any beat, a thing they hold that their stated action cannot be done holding (a full cup, a plate, a lit candle). Each by its id, with a reason. Empty = nothing changed.",
             "items": {
               "$ref": "#/components/schemas/TimeChange"
             },
@@ -7946,6 +7946,7 @@
                 "raw": "#/components/schemas/RawStep",
                 "scheduler": "#/components/schemas/SchedulerStep",
                 "seed": "#/components/schemas/SeedStep",
+                "time_away": "#/components/schemas/TimeAwayStep",
                 "validate": "#/components/schemas/ValidateStep",
                 "writer": "#/components/schemas/WriterStep"
               },
@@ -7963,6 +7964,9 @@
               },
               {
                 "$ref": "#/components/schemas/OutcomeStep"
+              },
+              {
+                "$ref": "#/components/schemas/TimeAwayStep"
               },
               {
                 "$ref": "#/components/schemas/InterpreterStep"
@@ -8233,6 +8237,43 @@
           "note"
         ],
         "title": "ThreadUpdate",
+        "type": "object"
+      },
+      "TimeAwayStep": {
+        "description": "TASK-040.2: what the time away did to the things of the place the scene came back to, before the prose.",
+        "properties": {
+          "away_minutes": {
+            "default": 0,
+            "title": "Away Minutes",
+            "type": "integer"
+          },
+          "changes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "kind": {
+            "const": "time_away",
+            "default": "time_away",
+            "title": "Kind",
+            "type": "string"
+          },
+          "place": {
+            "default": "",
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "place",
+          "away_minutes",
+          "changes"
+        ],
+        "title": "TimeAwayStep",
         "type": "object"
       },
       "TimeChange": {

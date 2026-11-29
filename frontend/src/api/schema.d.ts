@@ -5018,7 +5018,7 @@ export interface components {
       remove_present_ids: string[];
       /**
        * Time Changes
-       * @description Only what time or the player's action did to a thing that the beat's own events do not: on the first beat back in a place ('Back here: …, left … ago'), what that time did to the things left here; on a beat of an_hour or more, what it did to what the player carries; on any beat, a thing the player holds that their stated action cannot be done holding (a full cup, a plate, a lit candle). Each by its id, with a reason. Empty = nothing changed.
+       * @description Only what time or the player's action did to a thing the player carries that the beat's own events do not: on a beat of an_hour or more, what that time did to it; on any beat, a thing they hold that their stated action cannot be done holding (a full cup, a plate, a lit candle). Each by its id, with a reason. Empty = nothing changed.
        */
       time_changes: components["schemas"]["TimeChange"][];
       /**
@@ -5264,6 +5264,7 @@ export interface components {
         | components["schemas"]["NarrationStep"]
         | components["schemas"]["ArcPlannerStep"]
         | components["schemas"]["OutcomeStep"]
+        | components["schemas"]["TimeAwayStep"]
         | components["schemas"]["InterpreterStep"]
         | components["schemas"]["DirectorStep"]
         | components["schemas"]["SchedulerStep"]
@@ -5407,6 +5408,32 @@ export interface components {
        * @default
        */
       thread_id: string;
+    };
+    /**
+     * TimeAwayStep
+     * @description TASK-040.2: what the time away did to the things of the place the scene came back to, before the prose.
+     */
+    TimeAwayStep: {
+      /**
+       * Away Minutes
+       * @default 0
+       */
+      away_minutes: number;
+      /**
+       * Changes
+       * @default []
+       */
+      changes: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "time_away";
+      /**
+       * Place
+       * @default
+       */
+      place: string;
     };
     /**
      * TimeChange

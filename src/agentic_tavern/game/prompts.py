@@ -28,6 +28,7 @@ from . import gauges as G
 from . import knowledge as K
 from . import places as PL
 from . import scene_clock as SC
+from . import time_labels as T
 from .enums import (
     OPEN_MILESTONES,
     PROSE_KINDS,
@@ -1225,16 +1226,11 @@ When that changes, give the complete new list in scene_update.objects, each list
 ('[i4] the planner, closed'), a new thing without one. A thing is in one place: never list here a thing that is \
 elsewhere or carried. What the player puts down here goes in player_loses and in the list with its id; what they \
 take from here goes in player_gains with its id. A place keeps its things: on a move to a new place, list what is \
-there; back in a known place, what was left there is still there as it was, and the list only adds what is new: what \
-the time away did to it is never a new wording in the list, it goes in time_changes.
-- What time does to things (time_changes, each by its id with a reason): on the first beat back in a place ('Back \
-here: … left … ago'), what that time would do to what was left there, judged by how long it was and what the place \
-is (a diner's tables are cleared within the hour, a farmhouse kitchen keeps a loaf for a day) — food goes stale or is eaten, a drink goes \
-flat or is drunk, a candle or fire burns out, ice melts, a warm kettle or engine goes cold, a thing of value left in \
-a public place is taken or handed in (to a listed place: its id in to). Change nothing in a locked or private place \
-without a reason the story gives, and nothing the story needs as it was (a clue, a thing an open thread names). On a \
-beat of an_hour or more, what that time does to what the player carries (a sandwich eaten, a coffee drunk or cold, a \
-candle burned down). A thing not named stays as it is.
+there; back in a known place, what was left there is still there as it was (what the time away did to it is \
+applied before you see it), and the list only adds what is new.
+- What time does to what the player carries (time_changes, each by its id with a reason): on a beat of an_hour or \
+more, what that time does to it (a sandwich eaten, a coffee drunk or cold, a candle burned down). A thing not \
+named stays as it is. The things of a place are never changed by time here.
 - A way out of this place that changes or is found (a hatch locked or forced, a passage found) goes in \
 scene_update.ways; a new place that is part of a listed one (a room of a listed house, a galley on a listed deck) \
 names it in scene_update.inside.
@@ -1940,6 +1936,67 @@ answered there and what came of it, not what the last turn happened to be about.
 - Keep to the answer and what came of it: leave out how the scene got there.
 - The chapter ends at THE SCENE NOW, its last turn: nothing after it has happened. What is due later (a sailing, a \
 meeting, a deadline) has not come yet: never say that it came, passed or was missed."""
+
+TIME_AWAY_SYSTEM = """You keep the things of an interactive story's places true to time. The scene has just come \
+back to a place it left a while ago, and WHAT WAS LEFT HERE lists its things as they were left. Say what the time \
+away did to them, before the scene is written. Only decay and clearing: what time does by itself, and what the \
+place's own routine does (a waitress clears tables, a fire burns down). Never a new event, a visit, a search, or \
+anything the story should play.
+
+- What changes, judged by how long it was and what the place is: food goes stale, is eaten or is cleared away (a \
+diner's tables are cleared within the hour; a farmhouse kitchen keeps a loaf for a day); a drink goes flat or cold, \
+or is drunk or cleared; a candle, lamp or fire burns down or out; ice melts; wet things dry; a warm kettle, engine or \
+animal goes cold or is tended; dishes are washed and put away.
+- What never changes: papers, letters, photographs, books, notebooks, maps, keys, tools, weapons, clothing, bags and \
+anything else a person owns and would come back for, even where tidying them away is likely: they stay exactly as \
+they were left. Nor furniture, fixtures, walls, a door or window as it was set, the lie of the land, or anything the \
+story needs as it was (a clue, a thing an open thread names), or anything in a locked or private place.
+- Each change by the thing's id: now = the thing as it is now (its name with how it is: 'two coffee cups, cold and \
+skinned over'), or an empty string "" if it is gone (eaten, drunk, cleared away, burned away); reason = what the \
+time or the place did to it, in a few words ('fifteen hours on a diner table'). A thing you do not name stays as it \
+was. Most returns change little or nothing: an empty list is a good answer."""
+
+
+def time_away_user(game: GameState) -> str:
+    """TASK-040.2: the place the scene came back to, how long it was left, what was left there with ids, who stayed,
+    the other places and the open threads."""
+    p = PL.here(game)
+    if p is None:
+        return ""
+    up = PL.place(game, p.parent_id)
+    things = (
+        "\n".join(f"- {PL.thing_line(t, with_id=True)}" for t in PL.things(game, p.id))
+        or "(nothing)"
+    )
+    stayed = ", ".join(PL.left_here(game)) or "(no one)"
+    present = ", ".join(name_of(game, c) for c in game.scene.present_character_ids) or "(no one)"
+    others = (
+        "; ".join(E.label(game, q.id) for q in E.listed_places(game)[:12] if q.id != p.id)
+        or "(none)"
+    )
+    threads = (
+        "; ".join(
+            f"{t['title']}: {t['stakes']}"
+            for t in thread_list(game)
+            if t["status"] in (ThreadStatus.OPEN, ThreadStatus.ADVANCED)
+        )
+        or "(none)"
+    )
+    last = game.turn_summaries.get(p.previous_visit, "")
+    return (
+        f"THE PLACE: {E.label(game, p.id)}"
+        + (f", in {E.label(game, up.id)}" if up is not None else "")
+        + (f"\nNote (private): {p.note}" if p.note else "")
+        + f"\nLEFT: {T.span_words(p.away_minutes)} ago (last played at turn {p.previous_visit})"
+        + (f"; what happened there last: {last}" if last else "")
+        + f"\nTHE TIME NOW: {SC.label(game)}"
+        + f"\nWHAT WAS LEFT HERE:\n{things}"
+        + f"\nLAST SEEN HERE, NOT IN THE SCENE NOW (they stayed when the scene left): {stayed}"
+        + f"\nIN THE SCENE NOW (just arrived): {present}"
+        + f"\nOTHER PLACES: {others}"
+        + f"\nOPEN THREADS: {threads}"
+    )
+
 
 OUTCOME_TURNS = 8  # turns of the record shown when the chapter ends outside a finale
 OUTCOME_INPUT_CHARS = 800
