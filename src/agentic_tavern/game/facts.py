@@ -24,7 +24,9 @@ from pydantic import Field
 
 from agentic_tavern.models import PLAYER_ID, BaseModel
 
+from . import entities as E
 from .enums import EntityKind, EventSource, StepKind
+from .ids import resolve_one
 from .llm_schemas import ChronicleFact, ChronicleFacts
 from .state import EventRecord, FactRecord, RefusedFact
 from .steps import ChronicleStep
@@ -268,8 +270,28 @@ def _text(game: GameState, req: Request, f: FactRecord) -> str:
     return f"{end}{subj} {f.predicate}{obj}" + (f": {f.value}" if f.value else "")
 
 
-def _refusal(req: Request, raw: ChronicleFact, facts: list[FactRecord]) -> str:
-    """Why a fact of the answer cannot be stored ('' when it can), against the log as it stands (``facts``)."""
+def _named(game: GameState, name: str) -> str:
+    """The id of the one person, place, thing or faction ``name`` names exactly (a thing out of play in the span is
+    not numbered, and the request names it in quotes); '' if none does, or more than one."""
+    if cid := resolve_one(game, name):
+        return cid
+    k = E.key(name)
+    hits = {
+        e.id for e in game.entities if e.id not in game.entity_merges and k and k in E.keys_of(e)
+    }
+    return hits.pop() if len(hits) == 1 else ""
+
+
+def _subject(game: GameState, req: Request, raw: ChronicleFact) -> tuple[str, str]:
+    """(the subject's id, its name when the registry has no such entity)."""
+    if raw.subject is not None:
+        return req.refs[raw.subject - 1].id, ""
+    name = raw.subject_new.strip()
+    return (cid, "") if (cid := _named(game, name)) else ("", name)
+
+
+def _refusal(game: GameState, req: Request, raw: ChronicleFact) -> str:
+    """Why a fact of the answer cannot be stored ('' when it can), against the log as it stands."""
     n = len(req.refs)
     p = PREDICATES.get(raw.predicate)
     if p is None:
@@ -285,14 +307,10 @@ def _refusal(req: Request, raw: ChronicleFact, facts: list[FactRecord]) -> str:
     if raw.kind == "claim" and not (raw.speaker is not None and 1 <= raw.speaker <= n):
         return "a claim without a speaker from the entity list"
     if raw.ends:
-        subj = req.refs[raw.subject - 1].id if raw.subject is not None else ""
+        subj, name = _subject(game, req, raw)
         obj = req.refs[raw.object - 1].id if raw.object is not None else ""
-        key = (subj or raw.subject_new.strip().lower(), p.name)
-        if not any(
-            _key(f) == key and (not obj or f.object_id == obj)
-            for f in facts
-            if f.valid_to is None and f.kind != "ends"
-        ):
+        key = (subj or name.lower(), p.name)
+        if not any(_key(f) == key and (not obj or f.object_id == obj) for f in open_facts(game)):
             return "ends: no fact recorded with that subject, predicate and object is open"
     return ""
 
@@ -305,7 +323,7 @@ def apply(
     added: list[FactRecord] = []
     refused: list[RefusedFact] = []
     for raw in ans.facts:
-        why = _refusal(req, raw, game.facts)
+        why = _refusal(game, req, raw)
         if why:
             refused.append(
                 RefusedFact(turn=game.turn, unit=req.unit.key, raw=raw.model_dump(), reason=why)
@@ -313,13 +331,13 @@ def apply(
             continue
         p = PREDICATES[raw.predicate]
         e = req.unit.events[raw.event - 1]
-        subj = req.refs[raw.subject - 1].id if raw.subject is not None else ""
+        subj, name = _subject(game, req, raw)
         kind: Literal["established", "claim", "ends"] = "ends" if raw.ends else raw.kind
         n = 1 + sum(1 for f in game.facts if f.id.startswith(f"F{e.turn}."))
         fact = FactRecord(
             id=f"F{e.turn}.{n}",
             subject_id=subj,
-            subject_name="" if subj else raw.subject_new.strip(),
+            subject_name=name,
             predicate=p.name,
             object_id=req.refs[raw.object - 1].id if raw.object is not None else "",
             value=raw.value.strip(),

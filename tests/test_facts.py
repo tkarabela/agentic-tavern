@@ -364,3 +364,18 @@ def test_old_saves_load_with_no_facts(game):
         data.pop(k)
     loaded = type(game).model_validate(data)
     assert loaded.facts == [] and loaded.facts_due == [] and loaded.refused_facts == []
+
+
+def test_a_subject_given_by_name_is_the_registry_entity_it_names(game):
+    g = keyed(game)
+    next(e for e in g.entities if e.id == "i9").last_turn = 1  # out of play at turn 2: not numbered
+    chronicle(g, 1, fact("held_by", KEY, obj=LUCY))
+    [moved], _ = chronicle(
+        g, 2, ChronicleFact(event=1, subject_new="The brass key", predicate="held_by", object=KAEL)
+    )
+    assert (moved.subject_id, moved.subject_name) == ("i9", "")
+    assert g.facts[0].closed_by == moved.id  # so it replaces the version held before
+    [lucy], _ = chronicle(
+        g, 2, ChronicleFact(event=1, subject_new="Lucy", predicate="goal", value="x")
+    )
+    assert lucy.subject_id == "lucy"

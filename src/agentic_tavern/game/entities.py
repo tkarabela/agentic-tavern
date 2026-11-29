@@ -54,7 +54,8 @@ def key(text: str) -> str:
     return normalise(text)
 
 
-def _keys(e: Entity) -> set[str]:
+def keys_of(e: Entity) -> set[str]:
+    """The keys of its name and aliases."""
     return {k for k in (key(e.name), *(key(a) for a in e.aliases)) if k}
 
 
@@ -88,7 +89,7 @@ def find(game: GameState, kind: EntityKind, text: str) -> str | None:
     if (e := get(game, raw)) is not None:
         return e.id if e.kind == kind else None
     k = key(raw)
-    hits = [e.id for e in of_kind(game, kind) if k and k in _keys(e)]
+    hits = [e.id for e in of_kind(game, kind) if k and k in keys_of(e)]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -313,7 +314,7 @@ def merge(game: GameState, newer: str, older: str, *, keep_older: bool = False) 
             if i.id == a.id:
                 i.id = b.id
     for alias in (a.name, *a.aliases):
-        if key(alias) and key(alias) not in _keys(b):
+        if key(alias) and key(alias) not in keys_of(b):
             b.aliases.append(alias)
     b.description = b.description or a.description
     b.last_turn = max(a.last_turn, b.last_turn)
@@ -375,7 +376,7 @@ def listed_places(game: GameState, text: str = "", limit: int = LISTED_PLACES) -
     places = of_kind(game, EntityKind.PLACE)
     here = [e for e in places if e.id == game.scene.place_id]
     k = f" {key(text)} "
-    named = [e for e in places if any(f" {n} " in k for n in _keys(e))] if text.strip() else []
+    named = [e for e in places if any(f" {n} " in k for n in keys_of(e))] if text.strip() else []
     recent = sorted(
         places,
         key=lambda e: (max(e.last_turn, e.visited_turn), e.visited_turn >= 0, e.first_turn),
