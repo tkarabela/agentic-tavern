@@ -16,7 +16,7 @@ from . import prose_checks as C
 from . import writer as W
 from .budget import role_budget
 from .enums import PROSE_KINDS, EntryKind, Purpose, ReviewMode, StepKind, Verdict
-from .llm_schemas import ContinuityCheck, NarrationPlan
+from .llm_schemas import ContinuityCheck, NarrationPlan, UnshownEvent
 from .planner_checks import strip_triggers
 from .steps import ContinuityStep, WriterStep
 from .transcript import add, step, touch
@@ -79,12 +79,14 @@ async def write_prose(
     purpose: Purpose = Purpose.TURN,
     facts: list[str] | None = None,
     audience: list[str] | None = None,
+    unshown: list[UnshownEvent] | None = None,
 ) -> list[str]:
     """Write the prose for ``sheet`` into a new ``prose`` entry; returns warnings for Validate.
 
     draft (writer) -> continuity review (planner + deterministic checks) -> [rewrite (writer) -> re-check]
     -> [a second rewrite only if the planner editor still asks for one -> final check]
     ``audience``: who perceives the prose (default: everyone present).
+    ``unshown`` (TASK-060): filled with the events the review of the prose that ships names as not shown.
     """
     warnings: list[str] = []
     facts = facts or []
@@ -98,13 +100,23 @@ async def write_prose(
     )
     holder: dict[str, Entry] = {}
     review_warnings: list[str] = []
+    found: list[UnshownEvent] = []  # the latest review's: the one whose prose ships
     try:
         text = await _draft(
             game, ctx, holder, sheet, player_text, purpose, warnings, audience=audience
         )
         for rewrite_on in ReviewMode:
             notes, review_warnings = await _review(
-                game, ctx, text, sheet, player_text, purpose, facts, previous, rewrite_on
+                game,
+                ctx,
+                text,
+                sheet,
+                player_text,
+                purpose,
+                facts,
+                previous,
+                rewrite_on,
+                unshown_out=found,
             )
             if not notes:
                 break
@@ -112,6 +124,8 @@ async def write_prose(
                 game, ctx, holder, sheet, player_text, purpose, warnings, correction=notes
             )
         warnings += review_warnings
+        if unshown is not None:
+            unshown.extend(found)
     except Exception as exc:
         entry = holder.get("entry") or add(game, EntryKind.SYSTEM)
         entry.kind, entry.streaming = EntryKind.SYSTEM, False
@@ -261,11 +275,14 @@ async def _review(
     facts: list[str],
     previous: str,
     rewrite_on: ReviewMode = ReviewMode.ANY,
+    *,
+    unshown_out: list[UnshownEvent] | None = None,
 ) -> tuple[str, list[str]]:
     """Continuity review of a draft: deterministic checks plus (optionally) the planner as editor.
 
     ``rewrite_on`` (``ReviewMode``): "any" problem asks for a rewrite (first check), only the planner "editor"'s
     own rewrite verdict does (re-check), or "none" (final check).
+    ``unshown_out`` (TASK-060): cleared and filled with the events the editor names as not shown in this draft.
     Returns (correction notes for a rewrite - empty if none is requested, warnings).
     """
     # Mechanical problems (quotes, third person, pasted input) always count. Keyword hits on the player's actions
@@ -305,6 +322,8 @@ async def _review(
     first = rewrite_on == ReviewMode.ANY
     title = "Continuity" + ("" if first else " · re-check")
     async with step(game, StepKind.CONTINUITY, title=title) as st:
+        if unshown_out is not None:
+            unshown_out.clear()  # a draft's list never outlives it: a failed check of the rewrite names nothing
         if ctx.game.continuity_check:
             try:
                 check = await ctx.planner.structured(
@@ -328,6 +347,8 @@ async def _review(
                     session=game.game_id,
                 )
                 issues, judged = check.issues, True
+                if unshown_out is not None:
+                    unshown_out[:] = check.unshown
             except Exception as exc:  # noqa: BLE001 - the editor is advisory: never fail the turn over it
                 problems.append(f"continuity check failed ({type(exc).__name__}: {exc})"[:300])
         if (
@@ -367,6 +388,7 @@ async def _review(
             rewrite_on=rewrite_on,
             llm=ctx.game.continuity_check,
             nlp=nlp_trace,
+            unshown=list(check.unshown) if check is not None else [],
         ).model_dump()
     warnings = []
     if not rewrite:

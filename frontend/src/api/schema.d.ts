@@ -2229,6 +2229,11 @@ export interface components {
        * @default []
        */
       suspects: string[];
+      /**
+       * Unshown
+       * @default []
+       */
+      unshown: components["schemas"]["UnshownEvent"][];
       /** @default ok */
       verdict: components["schemas"]["Verdict"];
     };
@@ -3175,6 +3180,11 @@ export interface components {
        * @default 0
        */
       seq: number;
+      /**
+       * Struck Events
+       * @default []
+       */
+      struck_events: components["schemas"]["StruckEvent"][];
       /**
        * Swipe Count
        * @default 1
@@ -5297,6 +5307,33 @@ export interface components {
       /** Title */
       title: string;
     };
+    /**
+     * StruckEvent
+     * @description TASK-060: an accepted event the player was there for that the prose does not show in full (the continuity review
+     *     named it). With ``shown`` the ledger's event was corrected to that text; without, it was struck from the ledger and
+     *     every character's knowledge. ``event`` is the event as the adjudicator wrote it, kept for the record; no role is
+     *     shown it.
+     */
+    StruckEvent: {
+      event: components["schemas"]["EventRecord"];
+      /** @default adds */
+      kind: components["schemas"]["UnshownKind"];
+      /**
+       * Knowers
+       * @default []
+       */
+      knowers: string[];
+      /**
+       * Quote
+       * @default
+       */
+      quote: string;
+      /**
+       * Shown
+       * @default
+       */
+      shown: string;
+    };
     /** Surprise */
     Surprise: {
       /**
@@ -5509,6 +5546,42 @@ export interface components {
       /** Turn */
       turn: number;
     };
+    /**
+     * UnshownEvent
+     * @description TASK-060: an accepted event of this beat that the prose does not show in full. The engine replaces its text with
+     *     ``shown``, or strikes it when nothing of it is shown.
+     */
+    UnshownEvent: {
+      /**
+       * Id
+       * @description The event's id as listed under ACCEPTED EVENTS THIS BEAT (e.g. 'T12.3')
+       * @default
+       */
+      id: string;
+      /**
+       * @description absent = nothing of it is in the prose; adds = it states something of substance the prose does not show; contradicts = the prose shows something incompatible with it
+       * @default adds
+       */
+      kind: components["schemas"]["UnshownKind"];
+      /**
+       * Quote
+       * @description The event's words that are not shown, as short as identifies them
+       * @default
+       */
+      quote: string;
+      /**
+       * Shown
+       * @description The event rewritten to state only what the prose shows of it: its own words, with the unshown part left out (for contradicts, also the part the prose contradicts). Empty when nothing of the event is shown
+       * @default
+       */
+      shown: string;
+    };
+    /**
+     * UnshownKind
+     * @description TASK-060: how an accepted event the player was there for fails to be in the prose.
+     * @enum {string}
+     */
+    UnshownKind: "absent" | "adds" | "contradicts";
     /**
      * UsageRow
      * @description The totals of a set of calls: one stage, one model, or the whole game.

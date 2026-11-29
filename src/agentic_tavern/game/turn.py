@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.models import PLAYER_ID
 
+from . import knowledge as K
+from . import prompts as P
 from . import writer as W
 from .enums import ArcState, EntryKind
 from .ids import resolve
@@ -36,6 +38,7 @@ from .transcript import add, audience
 
 if TYPE_CHECKING:
     from .context import TurnContext
+    from .llm_schemas import UnshownEvent
     from .state import GameState
 
 
@@ -54,16 +57,64 @@ def _prose_audience(game: GameState, turn: Turn) -> list[str]:
     return [c for c in everyone if c in shared or c == PLAYER_ID]
 
 
+def _beat_facts(game: GameState) -> list[str]:
+    """This beat's events for the continuity check, by id (TASK-060); one the player does not know is marked so."""
+    return [
+        f"[{e.id}] {e.description}" + ("" if K.player_knows(e) else f" {P.NOT_PERCEIVED}")
+        for e in K.beat_events(game)
+    ]
+
+
+def _strike_unshown(game: GameState, ctx: TurnContext, unshown: list[UnshownEvent]) -> list[str]:
+    """TASK-060: the events the final prose does not show in full are cut to what it shows, or leave the ledger and
+    knowledge when it shows nothing of them; warnings for Validate."""
+    if not unshown:
+        return []
+    if not ctx.game.strike_unshown_events:
+        return [
+            "Not shown in the prose, kept ([game] strike_unshown_events is off): "
+            + "; ".join(f"{u.id} ({u.kind}: “{u.quote[:80]}”)" for u in unshown)
+        ]
+    turn_text = "\n".join(
+        e.text
+        for e in game.transcript
+        if e.turn == game.turn and e.kind in (EntryKind.PLAYER, EntryKind.PROSE)
+    )
+    done, kept = K.strike(game, unshown, turn_text)
+    fixed = [s for s in done if s.shown]
+    struck = [s for s in done if not s.shown]
+    out = []
+    if fixed:
+        out.append(
+            f"Corrected {len(fixed)} event(s) to what the prose shows: "
+            + "; ".join(f"{s.event.id} ({s.kind}: “{s.quote[:80]}” left out)" for s in fixed)
+        )
+    if struck:
+        out.append(
+            f"Struck {len(struck)} event(s) the prose does not show: "
+            + "; ".join(f"{s.event.id} ({s.kind}: “{s.quote[:80]}”)" for s in struck)
+        )
+    if kept:
+        out.append(
+            "Not shown in the prose, kept (the correction is not the event cut down): "
+            + "; ".join(f"{u.id} ({u.kind}: “{u.quote[:80]}”)" for u in kept)
+        )
+    return out
+
+
 async def _write(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     """The writer stage: the prose for the adjudicated beat sheet (and the chapter mark if the chapter ended)."""
+    unshown: list[UnshownEvent] = []
     turn.warnings = await write_prose(
         game,
         ctx,
         turn.res.beat_sheet,
         player_text=W.strip_ooc(turn.text),
-        facts=[e.description for e in turn.res.accepted_events],
+        facts=_beat_facts(game),
         audience=_prose_audience(game, turn),
+        unshown=unshown,
     )
+    turn.warnings += _strike_unshown(game, ctx, unshown)
     if game.arc_state == ArcState.AWAITING_CHOICE:
         add(
             game,

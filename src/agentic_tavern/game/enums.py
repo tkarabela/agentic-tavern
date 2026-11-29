@@ -260,6 +260,14 @@ class IssueKind(StrEnum):
     OTHER = "other"
 
 
+class UnshownKind(StrEnum):
+    """TASK-060: how an accepted event the player was there for fails to be in the prose."""
+
+    ABSENT = "absent"  # nothing of it is in the prose
+    ADDS = "adds"  # it states something of substance the prose does not show
+    CONTRADICTS = "contradicts"  # the prose shows something incompatible with it
+
+
 class Verdict(StrEnum):
     OK = "ok"
     MINOR = "minor"  # small issues, not worth a rewrite

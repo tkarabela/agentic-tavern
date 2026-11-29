@@ -2754,6 +2754,14 @@
             "title": "Suspects",
             "type": "array"
           },
+          "unshown": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UnshownEvent"
+            },
+            "title": "Unshown",
+            "type": "array"
+          },
           "verdict": {
             "$ref": "#/components/schemas/Verdict",
             "default": "ok"
@@ -2770,7 +2778,8 @@
           "final",
           "rewrite_on",
           "llm",
-          "nlp"
+          "nlp",
+          "unshown"
         ],
         "title": "ContinuityStep",
         "type": "object"
@@ -4331,6 +4340,14 @@
             "title": "Seq",
             "type": "integer"
           },
+          "struck_events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StruckEvent"
+            },
+            "title": "Struck Events",
+            "type": "array"
+          },
           "swipe_count": {
             "default": 1,
             "title": "Swipe Count",
@@ -4412,6 +4429,7 @@
           "actor_directions",
           "ledger",
           "knowledge",
+          "struck_events",
           "npc_state",
           "force_director",
           "last_director_turn",
@@ -8070,6 +8088,45 @@
         "title": "StepView",
         "type": "object"
       },
+      "StruckEvent": {
+        "description": "TASK-060: an accepted event the player was there for that the prose does not show in full (the continuity review\nnamed it). With ``shown`` the ledger's event was corrected to that text; without, it was struck from the ledger and\nevery character's knowledge. ``event`` is the event as the adjudicator wrote it, kept for the record; no role is\nshown it.",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/EventRecord"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UnshownKind",
+            "default": "adds"
+          },
+          "knowers": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowers",
+            "type": "array"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "shown": {
+            "default": "",
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "kind",
+          "quote",
+          "shown",
+          "knowers"
+        ],
+        "title": "StruckEvent",
+        "type": "object"
+      },
       "Surprise": {
         "properties": {
           "affected_thread_id": {
@@ -8390,6 +8447,52 @@
         ],
         "title": "UndoResult",
         "type": "object"
+      },
+      "UnshownEvent": {
+        "description": "TASK-060: an accepted event of this beat that the prose does not show in full. The engine replaces its text with\n``shown``, or strikes it when nothing of it is shown.",
+        "properties": {
+          "id": {
+            "default": "",
+            "description": "The event's id as listed under ACCEPTED EVENTS THIS BEAT (e.g. 'T12.3')",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UnshownKind",
+            "default": "adds",
+            "description": "absent = nothing of it is in the prose; adds = it states something of substance the prose does not show; contradicts = the prose shows something incompatible with it"
+          },
+          "quote": {
+            "default": "",
+            "description": "The event's words that are not shown, as short as identifies them",
+            "title": "Quote",
+            "type": "string"
+          },
+          "shown": {
+            "default": "",
+            "description": "The event rewritten to state only what the prose shows of it: its own words, with the unshown part left out (for contradicts, also the part the prose contradicts). Empty when nothing of the event is shown",
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "quote",
+          "shown"
+        ],
+        "title": "UnshownEvent",
+        "type": "object"
+      },
+      "UnshownKind": {
+        "description": "TASK-060: how an accepted event the player was there for fails to be in the prose.",
+        "enum": [
+          "absent",
+          "adds",
+          "contradicts"
+        ],
+        "title": "UnshownKind",
+        "type": "string"
       },
       "UsageRow": {
         "description": "The totals of a set of calls: one stage, one model, or the whole game.",

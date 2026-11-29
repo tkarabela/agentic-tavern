@@ -44,6 +44,7 @@ from .enums import (
     Pressure,
     StepStatus,
     ThreadStatus,
+    UnshownKind,
 )
 from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
 
@@ -157,6 +158,19 @@ class EventRecord(BaseModel):
     witness_ids: list[str] = []
     public: bool = True
     source: EventSource = EventSource.GM
+
+
+class StruckEvent(BaseModel):
+    """TASK-060: an accepted event the player was there for that the prose does not show in full (the continuity review
+    named it). With ``shown`` the ledger's event was corrected to that text; without, it was struck from the ledger and
+    every character's knowledge. ``event`` is the event as the adjudicator wrote it, kept for the record; no role is
+    shown it."""
+
+    event: EventRecord
+    kind: UnshownKind = UnshownKind.ADDS
+    quote: str = ""  # the event's words the prose does not show
+    shown: str = ""  # the corrected text now in the ledger; empty: the event was struck
+    knowers: list[str] = []  # who knew it before it was struck (``game.knowledge``)
 
 
 class NPCRuntime(BaseModel):
@@ -324,6 +338,9 @@ class GameWorld(BaseModel):
     actor_directions: dict[str, str] = {}
     ledger: list[EventRecord] = []
     knowledge: dict[str, list[str]] = {}
+    struck_events: list[
+        StruckEvent
+    ] = []  # TASK-060: out of the ledger and knowledge, kept for the record
     npc_state: dict[str, NPCRuntime] = {}
     force_director: bool = True
     last_director_turn: int = -100

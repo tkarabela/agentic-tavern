@@ -25,6 +25,7 @@ from .llm_schemas import (
     MilestoneUpdate,
     NarrationPlan,
     PlayerAction,
+    UnshownEvent,
 )
 from .migrations import STEP_RENAMES, upgrade_step
 from .state import AskItem, EventRecord, NPCRuntime
@@ -201,6 +202,9 @@ class ContinuityStep(BaseModel):
     rewrite_on: ReviewMode | Literal[""] = ""  # empty: not recorded (before the re-check)
     llm: bool = True  # whether the planner editor ran (TAVERN_CONTINUITY_CHECK)
     nlp: dict[str, Any] = {}  # [nlp] agency / moments traces
+    unshown: list[
+        UnshownEvent
+    ] = []  # TASK-060: the events the editor named as not shown in this draft
 
 
 class ValidateStep(BaseModel):

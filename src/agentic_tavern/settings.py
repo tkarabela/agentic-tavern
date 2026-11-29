@@ -355,6 +355,9 @@ class GameSettings:
     continuity_check: bool = (
         True  # the planner checks each writer draft against what was decided (design doc §11.1)
     )
+    # TASK-060: an accepted event the player was there for that the final prose does not show (the continuity check
+    # names it) leaves the ledger and every character's knowledge; false keeps it (the check's list is still recorded)
+    strike_unshown_events: bool = True
     # undo snapshots kept for this many latest turns (0: all); those of scene and chapter starts stay for good
     # (a stopgap while games are JSON files: revisit once storage moves to rows / SQLite, so forks reach any turn)
     undo_turns: int = 10

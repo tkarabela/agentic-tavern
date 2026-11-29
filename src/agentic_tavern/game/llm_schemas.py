@@ -39,6 +39,7 @@ from .enums import (
     Pressure,
     ProseLength,
     ThreadStatus,
+    UnshownKind,
     Verdict,
 )
 
@@ -679,8 +680,33 @@ class ContinuityIssue(BaseModel):
     fix: str = _f("A concrete instruction for the writer to fix it")
 
 
+class UnshownEvent(BaseModel):
+    """TASK-060: an accepted event of this beat that the prose does not show in full. The engine replaces its text with
+    ``shown``, or strikes it when nothing of it is shown."""
+
+    id: str = _f("The event's id as listed under ACCEPTED EVENTS THIS BEAT (e.g. 'T12.3')")
+    kind: UnshownKind = _f(
+        "absent = nothing of it is in the prose; adds = it states something of substance the prose does not show; "
+        "contradicts = the prose shows something incompatible with it",
+        UnshownKind.ADDS,
+    )
+    quote: str = _f("The event's words that are not shown, as short as identifies them")
+    shown: str = _f(
+        "The event rewritten to state only what the prose shows of it: its own words, with the unshown part left out "
+        "(for contradicts, also the part the prose contradicts). Empty when nothing of the event is shown",
+        "",
+    )
+
+
 class ContinuityCheck(BaseModel):
     issues: list[ContinuityIssue] = _f("Problems found; empty if the prose is faithful", [])
+    unshown: list[UnshownEvent] = _f(
+        "Accepted events of this beat the player was there for whose substance the prose and the player's own input "
+        "do not show: a line said aloud, a fact, a link between people or things, a time, an action. A paraphrase, "
+        "a gesture, a small detail or another order is shown; so is an event restating what earlier prose showed. "
+        "Never an event marked as not perceived by the player. Empty if every event is shown",
+        [],
+    )
     verdict: Verdict = _f(
         "ok = faithful; minor = small issues not worth a rewrite; rewrite = at least one issue would corrupt the "
         "story state, leak a secret, narrate what the player cannot perceive, or take the player's agency",
