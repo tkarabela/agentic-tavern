@@ -180,3 +180,100 @@ def test_a_list_that_keeps_every_id_or_names_only_new_things_changes_nothing_els
     assert {k: v for k, v in after.items() if k in before} == before and len(after) == len(
         before
     ) + 1
+
+
+# --- a thing taken away keeps its id when it comes back reworded (TASK-061, from its step 0's archived pairs) ---------
+
+
+def test_a_possessive_is_the_same_word_with_or_without_its_s():
+    assert PL.same_thing(
+        "the Hollow Court's writ, wax broken", "the Hollow Court writ, lying flat"
+    ) == (
+        1.0,
+        3,
+    )
+    assert PL.owner("Choi Dabin's selfie stick, folded flat") == "dabin"
+    assert PL.owner("a pie case with two pies left") == ""
+
+
+def test_a_thing_left_out_comes_back_with_its_possessive_written_otherwise(game):
+    _go(
+        game,
+        objects=["the Hollow Court's writ, wax broken, lifted in Rook's hand", "a stub of candle"],
+    )
+    writ, candle = _ids(game)
+    _go(game, objects=[f"[{candle}] a stub of candle"])  # the writ left out: gone
+    _go(
+        game,
+        objects=[
+            f"[{candle}] a stub of candle",
+            "the Hollow Court writ, lying flat on the counter",
+        ],
+    )
+    assert writ in _ids(game) and len(_ids(game)) == 2
+
+
+def test_a_thing_in_another_place_is_the_one_its_owner_names(game):
+    _go(game, objects=["Dabin's selfie stick, clipped and ready"])
+    stick = _ids(game)[0]
+    _go(game, location="the stage door")
+    _go(game, objects=["Choi Dabin's selfie stick, folded flat beside the photocards"])
+    assert _ids(game) == [stick]
+
+
+def test_a_thing_left_out_is_the_one_whose_head_holds_the_other(game):
+    _go(game, objects=["Thistle's tiny ledger, open to a sixth inked line", "a clay dish"])
+    ledger, dish = _ids(game)
+    _go(game, location="the stable loft")
+    _go(game, location="the taproom")  # the ledger stays in the first room
+    PL.lose(game, ledger, "left out of the place's list at turn 3")
+    _go(game, objects=["Thistle's ledger, shut across her knees"])
+    assert _ids(game) == [ledger] and dish not in _ids(game)
+
+
+def test_a_thing_in_another_place_is_not_taken_by_words_alone(game):
+    _go(game, objects=["the right-hand branch's deck plates, furred with frost"])
+    _go(game, location="the tug's cabin")
+    n = _items(game)
+    _go(game, objects=["the deck plate at the foot of the fold-down table"])
+    assert _items(game) == n + 1
+
+
+def test_two_owners_or_another_of_a_kind_stay_apart(game):
+    _go(game, objects=["Yerim's steel thermos, half full"])
+    _go(game, location="the van")
+    n = _items(game)
+    _go(game, objects=["Jiwoo's steel thermos, empty", "a second steel thermos, lid off"])
+    assert _items(game) == n + 2
+
+
+def test_a_thing_left_out_with_no_owner_is_the_one_whose_head_holds_the_other(game):
+    _go(game, objects=["a hard black pen case, open, a pen laid across it", "a stopwatch"])
+    case, watch = _ids(game)
+    _go(game, objects=[f"[{watch}] a stopwatch"])  # the pen case left out: gone
+    _go(game, objects=[f"[{watch}] a stopwatch", "a pen case, open, one pen flat beside it"])
+    assert case in _ids(game) and len(_ids(game)) == 2
+
+
+def test_a_thing_left_out_handed_to_the_player_reworded_keeps_its_id(game):
+    _go(game, objects=["Katya's powder compact, lying open between you", "a card shoe"])
+    compact, shoe = _ids(game)
+    # an older wording kept by a merge, as EXP-088's compact had at T5
+    thing = E.get(game, compact)
+    assert thing is not None
+    thing.aliases.append("Katya's open powder compact")
+    _go(game, objects=[f"[{shoe}] a card shoe"])  # the compact left out: gone
+    n = _items(game)
+    _go(
+        game,
+        objects=[f"[{shoe}] a card shoe"],
+        player_gains=[CarriedItem(name="an open powder compact of enamelled silver")],
+    )
+    assert [i.id for i in game.inventory] == [compact] and _items(game) == n
+
+
+def test_what_the_player_gains_that_names_no_thing_is_new(game):
+    _go(game, objects=["a card shoe"])
+    n = _items(game)
+    _go(game, player_gains=[CarriedItem(name="a folded note in a stranger's hand")])
+    assert _items(game) == n + 1 and game.inventory[-1].id not in _ids(game)

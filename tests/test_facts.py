@@ -6,6 +6,7 @@ import asyncio
 
 from agentic_tavern import replay as R
 from agentic_tavern.game import facts as F
+from agentic_tavern.game import places as PL
 from agentic_tavern.game import record_lane, transcript
 from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.enums import EntityKind, EntryKind
@@ -19,7 +20,9 @@ from agentic_tavern.game.llm_schemas import (
     DirectorTurn,
     PlayerAction,
     Rejection,
+    SceneUpdate,
 )
+from agentic_tavern.game.stages.commit import commit
 from agentic_tavern.game.state import Entity, EventRecord, FactRecord, LastAction
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.llm.models import Models
@@ -379,3 +382,41 @@ def test_a_subject_given_by_name_is_the_registry_entity_it_names(game):
         g, 2, ChronicleFact(event=1, subject_new="Lucy", predicate="goal", value="x")
     )
     assert lucy.subject_id == "lucy"
+
+
+def test_a_thing_listed_again_reworded_is_one_subject_so_its_facts_supersede(game):
+    """TASK-061: the writ left out of a list and listed again reworded keeps its id (``places.far_alike``), so the
+    fact about its later state replaces the one before (EXP-091.F7: split ids defeated supersession)."""
+
+    def listed(*lines: str) -> None:
+        game.turn += 1
+        commit(game, {}, Adjudication(scene_update=SceneUpdate(objects=list(lines))))
+
+    listed("the Hollow Court's writ, wax broken, in Lucy's hand", "a stub of candle")
+    writ, candle = (t.id for t in PL.things(game, game.scene.place_id))
+    event(game, "T1.1", "Lucy lifts the Hollow Court's writ", ["lucy", PLAYER_ID], turn=1)
+    chronicle(
+        game,
+        1,
+        ChronicleFact(
+            event=1,
+            subject_new="the Hollow Court's writ, wax broken, in Lucy's hand",
+            predicate="held_by",
+            object=LUCY,
+        ),
+    )
+    listed(f"[{candle}] a stub of candle")  # the writ left out
+    listed(f"[{candle}] a stub of candle", "the Hollow Court writ, lying flat on the counter")
+    event(game, "T3.1", "Lucy hands Kael the Hollow Court writ", ["lucy", PLAYER_ID], turn=3)
+    [moved], _ = chronicle(
+        game,
+        3,
+        ChronicleFact(
+            event=1,
+            subject_new="the Hollow Court writ, lying flat on the counter",
+            predicate="held_by",
+            object=KAEL,
+        ),
+    )
+    assert moved.subject_id == writ == game.facts[0].subject_id
+    assert game.facts[0].closed_by == moved.id
