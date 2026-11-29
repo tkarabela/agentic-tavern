@@ -105,28 +105,63 @@ def quote_in_event(quote: str, description: str) -> bool:
     return bool(q) and len(q & _words(description)) / len(q) >= QUOTE_COVER
 
 
-def strike(game: GameState, unshown: Sequence[UnshownEvent]) -> list[StruckEvent]:
-    """TASK-060: take the named events of this turn out of the ledger and every character's knowledge, and keep them
-    in ``game.struck_events``. Only an event of this turn the player knows is struck, never the player's own (their
-    input shows it), and only when the quote is the event's own words; any other id is ignored."""
+SHOWN_COVER = 0.8  # TASK-060: at least this share of a correction's words must be the event's own (nothing new added)
+
+
+def correction_ok(u: UnshownEvent, description: str) -> bool:
+    """The review's ``shown`` text is the event cut down: shorter, nearly all its words the event's own, and without
+    most of the quoted words (the unshown part is gone)."""
+    s, q = _words(u.shown), _words(u.quote)
+    return (
+        bool(s)
+        and bool(q)
+        and len(u.shown.strip()) < len(description.strip())
+        and len(s & _words(description)) / len(s) >= SHOWN_COVER
+        and len(q - s) / len(q) >= QUOTE_COVER
+    )
+
+
+def strike(
+    game: GameState, unshown: Sequence[UnshownEvent]
+) -> tuple[list[StruckEvent], list[UnshownEvent]]:
+    """TASK-060: correct or strike the named events of this turn, and keep the adjudicator's text in
+    ``game.struck_events``. A named event with a ``shown`` text that passes ``correction_ok`` keeps its id, its
+    knowers and its place, with that text; one with none (nothing of it is shown) leaves the ledger and every
+    character's knowledge. Only an event of this turn the player knows is touched, never the player's own (their
+    input shows it), and only when the quote is the event's own words; any other id is ignored. Returns (the records,
+    the named events kept as they were because their correction did not hold)."""
     from .state import StruckEvent  # noqa: PLC0415 - this module imports state for type checking only
 
     candidates = {
         e.id: e for e in beat_events(game) if player_knows(e) and e.source != EventSource.PLAYER
     }
-    struck: list[StruckEvent] = []
+    done: list[StruckEvent] = []
+    kept: list[UnshownEvent] = []
     for u in unshown:
         e = candidates.pop(u.id.strip().strip("[]"), None)
         if e is None or not quote_in_event(u.quote, e.description):
             continue
         holders = sorted(cid for cid, ids in game.knowledge.items() if e.id in ids)
-        for cid in holders:
-            game.knowledge[cid] = [i for i in game.knowledge[cid] if i != e.id]
-        game.ledger = [x for x in game.ledger if x.id != e.id]
-        rec = StruckEvent(event=e, kind=u.kind, quote=u.quote, knowers=holders)
+        if u.shown.strip():
+            if not correction_ok(u, e.description):
+                kept.append(u)
+                continue
+            rec = StruckEvent(
+                event=e.model_copy(),
+                kind=u.kind,
+                quote=u.quote,
+                shown=u.shown.strip(),
+                knowers=holders,
+            )
+            e.description = rec.shown
+        else:
+            for cid in holders:
+                game.knowledge[cid] = [i for i in game.knowledge[cid] if i != e.id]
+            game.ledger = [x for x in game.ledger if x.id != e.id]
+            rec = StruckEvent(event=e, kind=u.kind, quote=u.quote, knowers=holders)
         game.struck_events.append(rec)
-        struck.append(rec)
-    return struck
+        done.append(rec)
+    return done, kept
 
 
 def private_events(game: GameState) -> list[EventRecord]:

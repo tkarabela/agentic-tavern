@@ -1,4 +1,5 @@
-"""TASK-060: an accepted event the player was there for that the final prose does not show leaves the ledger."""
+"""TASK-060: an accepted event the player was there for that the final prose does not show in full is cut to what it
+shows, or leaves the ledger when it shows nothing of it."""
 
 import asyncio
 
@@ -183,7 +184,7 @@ def test_the_players_own_event_is_never_struck(game):
         source=EventSource.PLAYER,
     )
     game.ledger.append(own)
-    assert K.strike(game, [UnshownEvent(id="T1.9", quote="pockets the brass key")]) == []
+    assert K.strike(game, [UnshownEvent(id="T1.9", quote="pockets the brass key")]) == ([], [])
     assert own in game.ledger
 
 
@@ -196,3 +197,78 @@ def test_quote_in_event_needs_half_of_the_quotes_words():
     assert quote_in_event("since the fourth floor", event)
     assert not quote_in_event("rather than Directorate money", event)
     assert not quote_in_event("", event)
+
+
+CUT = "Lucy presses a brass key into the player's hand"
+
+
+def test_a_named_event_partly_shown_keeps_its_id_and_knowers_with_the_shown_text(game):
+    turn(
+        game,
+        [UnshownEvent(id="T1.1", kind=UnshownKind.ADDS, quote="stamped with a heron", shown=CUT)],
+    )
+    e = next(e for e in game.ledger if e.id == "T1.1")
+    assert e.description == CUT
+    assert "T1.1" in game.knowledge[PLAYER_ID] and "T1.1" in game.knowledge["lucy"]
+    [rec] = game.struck_events
+    assert rec.shown == CUT and rec.event.description == LINE
+    validate = next(
+        e.step for e in game.transcript if e.kind == "step" and e.step.name == "validate"
+    )
+    assert any("Corrected 1 event(s)" in w and "T1.1" in w for w in validate.data["warnings"])
+
+
+def test_a_corrected_event_reaches_later_prompts_without_the_cut_part(game):
+    turn(
+        game,
+        [UnshownEvent(id="T1.1", kind=UnshownKind.ADDS, quote="stamped with a heron", shown=CUT)],
+    )
+    p = planner([])
+    p.outputs["adjudicator"][0].accepted_events = []
+    asyncio.run(
+        run_turn(
+            game,
+            "I follow her.",
+            models(p, FakeLLM({}, prose=['Lucy leans in. "This way."'] * 3)),
+        )
+    )
+    later = [
+        c.messages[-1]["content"]
+        for e in game.transcript
+        if e.kind == "step" and e.turn == 2
+        for c in e.step.calls
+    ]
+    assert any("brass key" in m for m in later)
+    assert not any("heron" in m for m in later)
+
+
+def test_a_correction_that_is_not_the_event_cut_down_keeps_the_event(game):
+    bad = [
+        # new words: not the event's own
+        UnshownEvent(
+            id="T1.1",
+            quote="stamped with a heron",
+            shown="Lucy hands over a silver locket and a map",
+        ),
+    ]
+    turn(game, bad)
+    assert ids(game)[LINE] == "T1.1" and game.struck_events == []
+    validate = next(
+        e.step for e in game.transcript if e.kind == "step" and e.step.name == "validate"
+    )
+    assert any("kept" in w and "T1.1" in w for w in validate.data["warnings"])
+
+
+def test_correction_ok_needs_the_event_cut_down_without_the_quote():
+    from agentic_tavern.game.knowledge import correction_ok
+
+    def u(shown: str) -> UnshownEvent:
+        return UnshownEvent(id="T1.1", quote="stamped with a heron", shown=shown)
+
+    assert correction_ok(u(CUT), LINE)
+    assert not correction_ok(u(LINE), LINE)  # not shorter, the quote still in it
+    assert not correction_ok(u("Lucy presses a key stamped with a heron"), LINE)  # the quote kept
+    assert not correction_ok(
+        u("Lucy gives the player a gold watch and a pistol"), LINE
+    )  # new words
+    assert not correction_ok(u(""), LINE)

@@ -681,7 +681,8 @@ class ContinuityIssue(BaseModel):
 
 
 class UnshownEvent(BaseModel):
-    """TASK-060: an accepted event of this beat that the prose does not show (the engine strikes it)."""
+    """TASK-060: an accepted event of this beat that the prose does not show in full. The engine replaces its text with
+    ``shown``, or strikes it when nothing of it is shown."""
 
     id: str = _f("The event's id as listed under ACCEPTED EVENTS THIS BEAT (e.g. 'T12.3')")
     kind: UnshownKind = _f(
@@ -690,6 +691,11 @@ class UnshownEvent(BaseModel):
         UnshownKind.ADDS,
     )
     quote: str = _f("The event's words that are not shown, as short as identifies them")
+    shown: str = _f(
+        "The event rewritten to state only what the prose shows of it: its own words, with the unshown part left out "
+        "(for contradicts, also the part the prose contradicts). Empty when nothing of the event is shown",
+        "",
+    )
 
 
 class ContinuityCheck(BaseModel):

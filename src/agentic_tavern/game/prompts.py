@@ -1706,7 +1706,9 @@ neither in the prose nor in the player's own input: a line said aloud that the p
 it says), a fact, a link between people or things the prose does not make, a time or a number it does not give, an \
 action or a scene it skips, or the opposite of what the prose shows. A paraphrase, a gesture, a small detail, \
 another order, or an event restating what the earlier prose already showed is shown. An event marked \
-{NOT_PERCEIVED} is never listed. Unshown events are not by themselves a reason for a rewrite."""
+{NOT_PERCEIVED} is never listed. For each, give in shown the event rewritten to keep what the prose does show of \
+it, in the event's own words with the unshown part cut out, or leave shown empty when nothing of it is shown. \
+Unshown events are not by themselves a reason for a rewrite."""
 
 
 def continuity_system(game: GameState) -> str:

@@ -66,7 +66,8 @@ def _beat_facts(game: GameState) -> list[str]:
 
 
 def _strike_unshown(game: GameState, ctx: TurnContext, unshown: list[UnshownEvent]) -> list[str]:
-    """TASK-060: the events the final prose does not show leave the ledger and knowledge; warnings for Validate."""
+    """TASK-060: the events the final prose does not show in full are cut to what it shows, or leave the ledger and
+    knowledge when it shows nothing of them; warnings for Validate."""
     if not unshown:
         return []
     if not ctx.game.strike_unshown_events:
@@ -74,13 +75,26 @@ def _strike_unshown(game: GameState, ctx: TurnContext, unshown: list[UnshownEven
             "Not shown in the prose, kept ([game] strike_unshown_events is off): "
             + "; ".join(f"{u.id} ({u.kind}: “{u.quote[:80]}”)" for u in unshown)
         ]
-    struck = K.strike(game, unshown)
-    if not struck:
-        return []
-    return [
-        f"Struck {len(struck)} event(s) the prose does not show: "
-        + "; ".join(f"{s.event.id} ({s.kind}: “{s.quote[:80]}”)" for s in struck)
-    ]
+    done, kept = K.strike(game, unshown)
+    fixed = [s for s in done if s.shown]
+    struck = [s for s in done if not s.shown]
+    out = []
+    if fixed:
+        out.append(
+            f"Corrected {len(fixed)} event(s) to what the prose shows: "
+            + "; ".join(f"{s.event.id} ({s.kind}: “{s.quote[:80]}” left out)" for s in fixed)
+        )
+    if struck:
+        out.append(
+            f"Struck {len(struck)} event(s) the prose does not show: "
+            + "; ".join(f"{s.event.id} ({s.kind}: “{s.quote[:80]}”)" for s in struck)
+        )
+    if kept:
+        out.append(
+            "Not shown in the prose, kept (the correction is not the event cut down): "
+            + "; ".join(f"{u.id} ({u.kind}: “{u.quote[:80]}”)" for u in kept)
+        )
+    return out
 
 
 async def _write(game: GameState, ctx: TurnContext, turn: Turn) -> None:

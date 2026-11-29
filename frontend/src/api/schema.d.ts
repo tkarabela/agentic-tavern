@@ -5309,8 +5309,10 @@ export interface components {
     };
     /**
      * StruckEvent
-     * @description TASK-060: an accepted event struck from the ledger after the prose, because the player was there for it and the
-     *     prose does not show it (the continuity review named it). Kept for the record; no role is shown it.
+     * @description TASK-060: an accepted event the player was there for that the prose does not show in full (the continuity review
+     *     named it). With ``shown`` the ledger's event was corrected to that text; without, it was struck from the ledger and
+     *     every character's knowledge. ``event`` is the event as the adjudicator wrote it, kept for the record; no role is
+     *     shown it.
      */
     StruckEvent: {
       event: components["schemas"]["EventRecord"];
@@ -5326,6 +5328,11 @@ export interface components {
        * @default
        */
       quote: string;
+      /**
+       * Shown
+       * @default
+       */
+      shown: string;
     };
     /** Surprise */
     Surprise: {
@@ -5541,7 +5548,8 @@ export interface components {
     };
     /**
      * UnshownEvent
-     * @description TASK-060: an accepted event of this beat that the prose does not show (the engine strikes it).
+     * @description TASK-060: an accepted event of this beat that the prose does not show in full. The engine replaces its text with
+     *     ``shown``, or strikes it when nothing of it is shown.
      */
     UnshownEvent: {
       /**
@@ -5561,6 +5569,12 @@ export interface components {
        * @default
        */
       quote: string;
+      /**
+       * Shown
+       * @description The event rewritten to state only what the prose shows of it: its own words, with the unshown part left out (for contradicts, also the part the prose contradicts). Empty when nothing of the event is shown
+       * @default
+       */
+      shown: string;
     };
     /**
      * UnshownKind
