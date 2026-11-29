@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 
 from agentic_tavern.chat.book import Book, BookEntry
 from agentic_tavern.errors import NotFoundError
-from agentic_tavern.game import readout
+from agentic_tavern.game import facts, readout
 from agentic_tavern.game.state import GameState, GameWorld
 from agentic_tavern.game.story import opening_missing
 from agentic_tavern.llm.trace import LLMCall
@@ -191,6 +191,13 @@ async def step_calls(game_id: str, entry_id: int, games: GamesDep) -> list[LLMCa
     if entry is None or entry.step is None:
         raise NotFoundError("no such step")
     return games.store.calls(game_id, entry)
+
+
+@router.get("/{game_id}/facts")
+async def game_facts(game_id: str, games: GamesDep) -> facts.GameFacts:
+    """TASK-056: the fact store's views: what holds now, what each character holds (stale versions included), who
+    holds an old version, and what the checks refused."""
+    return facts.views(games.get(game_id))
 
 
 @router.get("/{game_id}/usage")

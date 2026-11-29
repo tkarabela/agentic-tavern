@@ -203,6 +203,42 @@ class DroppedMemory(BaseModel):
     reasons: list[str] = []
 
 
+class FactRecord(BaseModel):
+    """TASK-056 (RES-006 §6): one lasting fact an accepted event established, written by the record lane's chronicler
+    and checked in code (``facts``). The log is in the save, appended to in ledger order and keyed by the event, so undo,
+    swipes and forks cut it with the state. Who holds it is never stored: it is whoever knows ``event_id``
+    (``game.knowledge``), so a character who missed the event that ends or replaces it still holds this version."""
+
+    id: str  # 'F12.3': the turn of its event, then its number in the log of that turn
+    subject_id: str = ""  # a character id, 'player', or a registry id; empty: ``subject_name`` (not in the registry)
+    subject_name: str = ""
+    predicate: str  # one of ``facts.PREDICATES``
+    object_id: str = ""  # for the predicates that take one
+    value: str = ""  # the detail: names, numbers and codes as the event has them
+    text: str = ""  # the fact as one line, written in code from the fields above
+    valid_from: int = 0  # the turn of its event
+    valid_to: int | None = (
+        None  # the turn a later fact replaced it or an event ended it; None: it holds
+    )
+    closed_by: str = ""  # the id of that fact
+    event_id: str  # the ledger event that established it
+    kind: Literal["established", "claim", "ends"] = (
+        "established"  # 'ends': it records the end of earlier facts
+    )
+    speaker: str = ""  # a claim's speaker
+    provenance: Literal["saw", "told_by", "inferred"] = "saw"  # how its holders came to it
+
+
+class RefusedFact(BaseModel):
+    """TASK-056: a fact of the chronicler's answer that code refused after the retry, kept with the reason (never shown
+    to a role)."""
+
+    turn: int
+    unit: str  # 't12' or 's3': the span of play it was read from
+    raw: dict = {}
+    reason: str = ""
+
+
 class NPCRuntime(BaseModel):
     mood: str = ""
     current_intent: str = ""
@@ -481,6 +517,11 @@ class GameWorld(BaseModel):
     record_due: list[int] = []
     memories: list[MemoryRecord] = []
     dropped_memories: list[DroppedMemory] = []
+    # --- TASK-056: the fact store (``facts``): the turns whose facts are still to read (``[facts] cadence = "turn"``;
+    # a scene's go in ``record_due``), the fact log and what its checks refused; empty in older saves ---
+    facts_due: list[int] = []
+    facts: list[FactRecord] = []
+    refused_facts: list[RefusedFact] = []
 
     @property
     def scene_turns(self) -> int:

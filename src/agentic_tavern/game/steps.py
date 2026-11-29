@@ -28,7 +28,15 @@ from .llm_schemas import (
     UnshownEvent,
 )
 from .migrations import STEP_RENAMES, upgrade_step
-from .state import AskItem, DroppedMemory, EventRecord, MemoryRecord, NPCRuntime
+from .state import (
+    AskItem,
+    DroppedMemory,
+    EventRecord,
+    FactRecord,
+    MemoryRecord,
+    NPCRuntime,
+    RefusedFact,
+)
 
 
 class SeedStep(BaseModel):
@@ -251,6 +259,18 @@ class ConsolidateStep(BaseModel):
     error: str = ""
 
 
+class ChronicleStep(BaseModel):
+    """TASK-056: the chronicler's facts of a turn or a closed scene, from the record lane: the events it was given, the
+    facts kept and those code refused (with why), or the call's ``error`` (no facts for that span)."""
+
+    kind: Literal[StepKind.CHRONICLE] = StepKind.CHRONICLE
+    unit: str = ""  # 't12' or 's3'
+    events: list[str] = []  # the span's accepted events, as numbered in the request
+    facts: list[FactRecord] = []
+    refused: list[RefusedFact] = []
+    error: str = ""
+
+
 class ChatStep(BaseModel):
     """TASK-047: a chat game's writer call: the preset it was built from and what the request left out."""
 
@@ -332,6 +352,7 @@ StepData = Annotated[
     | PromoteStep
     | AsksStep
     | ConsolidateStep
+    | ChronicleStep
     | ChatStep
     | EditStep
     | KeeperStep

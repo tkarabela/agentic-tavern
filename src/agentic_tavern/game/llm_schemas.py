@@ -4,6 +4,8 @@ These are the JSON schemas the planner fills (``llm.client.schema_hint`` shows t
 descriptions are prompt text. Persisted state (``state``) embeds a few of them (``CarriedItem``, ``BeatCandidate``)
 and step records extend them (``steps``)."""
 
+from typing import Literal
+
 from pydantic import Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
@@ -816,6 +818,37 @@ class SceneMemories(BaseModel):
     """TASK-055: what one character carries from the scene that just closed."""
 
     memories: list[SceneMemory] = _f("One to five, the most important first", [])
+
+
+class ChronicleFact(BaseModel):
+    """TASK-056: one lasting fact, by the numbers of the request (code maps them to ids and checks them)."""
+
+    event: int = _f("The number of the earliest event that says it", 0)
+    subject: int | None = Field(
+        default=None, description="The subject's number in the entity list, or null"
+    )
+    subject_new: str = _f("The subject's name when it is not in the entity list; otherwise empty")
+    predicate: str = _f("One name from the predicate list")
+    object: int | None = Field(
+        default=None,
+        description="The object's number, for a predicate that takes one; otherwise null",
+    )
+    value: str = _f(
+        "The detail: names, numbers, sums, codes and times exactly as the event has them"
+    )
+    kind: Literal["established", "claim"] = "established"
+    speaker: int | None = Field(
+        default=None, description="A claim's speaker, by number; otherwise null"
+    )
+    ends: bool = Field(
+        default=False, description="True when the event shows that an earlier fact stops being true"
+    )
+
+
+class ChronicleFacts(BaseModel):
+    """TASK-056: the lasting facts of a stretch of play (an empty list when nothing lasting happened)."""
+
+    facts: list[ChronicleFact] = []
 
 
 # --- TASK-034: the outputs on a card with a calendar ----------------------------------------------------------------

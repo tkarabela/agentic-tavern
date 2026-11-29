@@ -27,6 +27,9 @@ export type CarriedItem = Schemas["CarriedItem"];
 export type EntryView = Schemas["EntryView"];
 export type EventRecord = Schemas["EventRecord"];
 export type GameUsage = Schemas["GameUsage"];
+// TASK-056: the fact store's views
+export type GameFacts = Schemas["GameFacts"];
+export type FactRecord = Schemas["FactRecord"];
 export type GameView = Schemas["GameView"];
 export type GameWorld = Schemas["GameWorld"];
 // TASK-051: the registry, the gauges and what the engine reads from the world

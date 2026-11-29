@@ -2413,6 +2413,61 @@
         "title": "ChatStep",
         "type": "object"
       },
+      "ChronicleStep": {
+        "description": "TASK-056: the chronicler's facts of a turn or a closed scene, from the record lane: the events it was given, the\nfacts kept and those code refused (with why), or the call's ``error`` (no facts for that span).",
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "facts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FactRecord"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "kind": {
+            "const": "chronicle",
+            "default": "chronicle",
+            "title": "Kind",
+            "type": "string"
+          },
+          "refused": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RefusedFact"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "unit",
+          "events",
+          "facts",
+          "refused",
+          "error"
+        ],
+        "title": "ChronicleStep",
+        "type": "object"
+      },
       "ClockReadout": {
         "properties": {
           "day": {
@@ -3646,6 +3701,112 @@
         "title": "EventSource",
         "type": "string"
       },
+      "FactRecord": {
+        "description": "TASK-056 (RES-006 §6): one lasting fact an accepted event established, written by the record lane's chronicler\nand checked in code (``facts``). The log is in the save, appended to in ledger order and keyed by the event, so undo,\nswipes and forks cut it with the state. Who holds it is never stored: it is whoever knows ``event_id``\n(``game.knowledge``), so a character who missed the event that ends or replaces it still holds this version.",
+        "properties": {
+          "closed_by": {
+            "default": "",
+            "title": "Closed By",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "established",
+            "enum": [
+              "established",
+              "claim",
+              "ends"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "object_id": {
+            "default": "",
+            "title": "Object Id",
+            "type": "string"
+          },
+          "predicate": {
+            "title": "Predicate",
+            "type": "string"
+          },
+          "provenance": {
+            "default": "saw",
+            "enum": [
+              "saw",
+              "told_by",
+              "inferred"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "speaker": {
+            "default": "",
+            "title": "Speaker",
+            "type": "string"
+          },
+          "subject_id": {
+            "default": "",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_name": {
+            "default": "",
+            "title": "Subject Name",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "valid_from": {
+            "default": 0,
+            "title": "Valid From",
+            "type": "integer"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subject_id",
+          "subject_name",
+          "predicate",
+          "object_id",
+          "value",
+          "text",
+          "valid_from",
+          "valid_to",
+          "closed_by",
+          "event_id",
+          "kind",
+          "speaker",
+          "provenance"
+        ],
+        "title": "FactRecord",
+        "type": "object"
+      },
       "FactSource": {
         "description": "Where a character's knowledge comes from.",
         "enum": [
@@ -3654,6 +3815,26 @@
         ],
         "title": "FactSource",
         "type": "string"
+      },
+      "FactView": {
+        "properties": {
+          "fact": {
+            "$ref": "#/components/schemas/FactRecord"
+          },
+          "holders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Holders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fact",
+          "holders"
+        ],
+        "title": "FactView",
+        "type": "object"
       },
       "Feasibility": {
         "enum": [
@@ -3785,6 +3966,50 @@
           "game_id"
         ],
         "title": "GameCreated",
+        "type": "object"
+      },
+      "GameFacts": {
+        "description": "The fact store's views for the side panel: what holds now, what each character holds, who holds an old\nversion, and what the checks refused.",
+        "properties": {
+          "held": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/HeldFact"
+              },
+              "type": "array"
+            },
+            "title": "Held",
+            "type": "object"
+          },
+          "now": {
+            "items": {
+              "$ref": "#/components/schemas/FactView"
+            },
+            "title": "Now",
+            "type": "array"
+          },
+          "outdated": {
+            "items": {
+              "$ref": "#/components/schemas/OutdatedFact"
+            },
+            "title": "Outdated",
+            "type": "array"
+          },
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedFact"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "now",
+          "held",
+          "outdated",
+          "refused"
+        ],
+        "title": "GameFacts",
         "type": "object"
       },
       "GameMode": {
@@ -4220,6 +4445,22 @@
             "title": "Extras",
             "type": "array"
           },
+          "facts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FactRecord"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "facts_due": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Facts Due",
+            "type": "array"
+          },
           "finale_ending": {
             "default": "",
             "title": "Finale Ending",
@@ -4442,6 +4683,14 @@
             "title": "Record Due",
             "type": "array"
           },
+          "refused_facts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RefusedFact"
+            },
+            "title": "Refused Facts",
+            "type": "array"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -4625,7 +4874,10 @@
           "chat",
           "record_due",
           "memories",
-          "dropped_memories"
+          "dropped_memories",
+          "facts_due",
+          "facts",
+          "refused_facts"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -5078,6 +5330,40 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeldFact": {
+        "description": "A fact as one character holds it: ``current`` (it holds), ``outdated`` (replaced or ended by an event the\ncharacter does not know: it still believes it) or ``past`` (it knows the fact no longer holds).",
+        "properties": {
+          "closed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fact": {
+            "$ref": "#/components/schemas/FactRecord"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "outdated",
+              "past"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact",
+          "status",
+          "closed_by"
+        ],
+        "title": "HeldFact",
         "type": "object"
       },
       "IngestRequest": {
@@ -6674,6 +6960,31 @@
         "title": "OutcomeStep",
         "type": "object"
       },
+      "OutdatedFact": {
+        "description": "A replaced or ended fact, the fact that closed it, and who still holds the old version (dramatic material for\nthe director, RES-006 §6).",
+        "properties": {
+          "closed_by": {
+            "$ref": "#/components/schemas/FactRecord"
+          },
+          "fact": {
+            "$ref": "#/components/schemas/FactRecord"
+          },
+          "holders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Holders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fact",
+          "closed_by",
+          "holders"
+        ],
+        "title": "OutdatedFact",
+        "type": "object"
+      },
       "PendingAct": {
         "description": "TASK-004: an act the player put but has not done; nobody carries it out for them.",
         "properties": {
@@ -7222,6 +7533,38 @@
           "briefing"
         ],
         "title": "Readout",
+        "type": "object"
+      },
+      "RefusedFact": {
+        "description": "TASK-056: a fact of the chronicler's answer that code refused after the retry, kept with the reason (never shown\nto a role).",
+        "properties": {
+          "raw": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Raw",
+            "type": "object"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn",
+          "unit",
+          "raw",
+          "reason"
+        ],
+        "title": "RefusedFact",
         "type": "object"
       },
       "Rejection": {
@@ -8158,6 +8501,7 @@
                 "book": "#/components/schemas/BookStep",
                 "chapter_opening": "#/components/schemas/NarrationStep",
                 "chat": "#/components/schemas/ChatStep",
+                "chronicle": "#/components/schemas/ChronicleStep",
                 "commit": "#/components/schemas/CommitStep",
                 "consolidate": "#/components/schemas/ConsolidateStep",
                 "continuity": "#/components/schemas/ContinuityStep",
@@ -8230,6 +8574,9 @@
               },
               {
                 "$ref": "#/components/schemas/ConsolidateStep"
+              },
+              {
+                "$ref": "#/components/schemas/ChronicleStep"
               },
               {
                 "$ref": "#/components/schemas/ChatStep"
@@ -10016,6 +10363,86 @@
           }
         },
         "summary": "Game Events"
+      }
+    },
+    "/api/games/{game_id}/facts": {
+      "get": {
+        "description": "TASK-056: the fact store's views: what holds now, what each character holds (stale versions included), who\nholds an old version, and what the checks refused.",
+        "operationId": "game_facts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameFacts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Game Facts"
       }
     },
     "/api/games/{game_id}/fork": {
