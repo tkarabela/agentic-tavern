@@ -263,13 +263,15 @@ def test_a_thing_left_out_handed_to_the_player_reworded_keeps_its_id(game):
     assert thing is not None
     thing.aliases.append("Katya's open powder compact")
     _go(game, objects=[f"[{shoe}] a card shoe"])  # the compact left out: gone
-    n = _items(game)
+    n, would_be = _items(game), E.next_id(game, EntityKind.ITEM)
     _go(
         game,
         objects=[f"[{shoe}] a card shoe"],
         player_gains=[CarriedItem(name="an open powder compact of enamelled silver")],
     )
     assert [i.id for i in game.inventory] == [compact] and _items(game) == n
+    # the id the gain would have had is used up, as a list line's join uses it: later ids are numbered as before
+    assert E.current_id(game, would_be) == compact
 
 
 def test_what_the_player_gains_that_names_no_thing_is_new(game):

@@ -380,14 +380,15 @@ def commit(
             gained.id = t.id
         # TASK-061.3: else the one thing of the registry the name names, wherever it is (``PL.named``): a thing a list
         # left out, handed to the player reworded, keeps its id (EXP-088's compact, T5: 'Katya's powder compact' and
-        # 'an open powder compact')
+        # 'an open powder compact'). The name is registered and merged into it at once, as a list's line is
+        # (``PL.joined``), so the ids after it are numbered as before and a recorded game replays onto them
         if (
             not gained.id.strip()
             and find_item(game.inventory, gained.name) is None
             and (t := PL.named(game, gained.name, game.scene.place_id)) is not None
             and PL.in_play(game, t)
         ):
-            gained.id = t.id
+            gained.id = PL.joined(game, gained.name, t).id
         tid = gained.id.strip().strip("[]").lower()
         if tid and (was := PL.where(game, tid)) not in (PL.CARRIED, PL.GONE, ""):
             PL.take(game, tid)

@@ -308,7 +308,7 @@ def in_play(game: GameState, t: Entity) -> bool:
     return w not in (CARRIED, GONE, "") or t.gone.startswith(_TAKEN_BACK)
 
 
-def _merged(game: GameState, text: str, found: Entity) -> Entity:
+def joined(game: GameState, text: str, found: Entity) -> Entity:
     """The thing ``found`` that the line ``text`` names, the line registered first and merged into it at once: the id
     the line would have had resolves to ``found`` (a recorded game's later ids hold, as for TASK-043.1's places)."""
     E.merge(game, E.add(game, EntityKind.ITEM, text).id, found.id, keep_older=True)
@@ -607,7 +607,7 @@ def set_things(
             # TASK-044.1: else the one thing it names wherever it is (reworded, or moved), else a new one
             t = match or _free(game, text)
             if t is None and (found := named(game, text, p.id, left=left, taken=set(kept))):
-                t = _merged(game, text, found)
+                t = joined(game, text, found)
             t = t or E.add(game, EntityKind.ITEM, text)
             tid = t.id
             if t.gone:
@@ -772,13 +772,13 @@ def add_things(game: GameState, pid: str, lines: list[str]) -> None:
         if t is None and any(E.key(x.name) == E.key(text) for x in things(game, pid)):
             continue
         if t is not None and text and not _here_or_carried(game, t.id, pid):
-            t = _merged(
+            t = joined(
                 game, text, t
             )  # a line that made a new thing before TASK-044.3: its id holds
         if t is None:
             t = _free(game, text)
             if t is None and (found := named(game, text, pid, taken=listed)):
-                t = _merged(game, text, found)
+                t = joined(game, text, found)
         if t is None:
             t = E.add(game, EntityKind.ITEM, text)
             p.thing_ids.append(t.id)
