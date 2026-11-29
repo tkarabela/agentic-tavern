@@ -67,6 +67,7 @@ class Request:
     system: str
     user: str
     known: str  # ``knowledge.viewer_text``, for the leak guard
+    known_tokens: set[str]  # its words (``knowledge.tokens``): the names the character may use
 
 
 def build(game: GameState, cid: str, scene: int) -> Request:
@@ -86,6 +87,7 @@ def build(game: GameState, cid: str, scene: int) -> Request:
         -EARLIER_MEMORIES:
     ]
     user = P.consolidate_user(game, cid, scene, events, people, perceived, earlier)
+    known = K.viewer_text(game, cid)
     return Request(
         cid=cid,
         scene=scene,
@@ -93,7 +95,8 @@ def build(game: GameState, cid: str, scene: int) -> Request:
         people=people,
         system=P.system(game, P.consolidate_system(game, cid)),
         user=user,
-        known=K.viewer_text(game, cid),
+        known=known,
+        known_tokens=K.tokens(known),
     )
 
 
@@ -125,12 +128,16 @@ def faults(game: GameState, req: Request, m: SceneMemory) -> list[str]:
         for span, reason in K.leaks(game, req.cid, m.text, req.known)
     ]
     if not bad and m.sources:
-        allowed = K.tokens(_sources_text(game, req, m))
-        missing = sorted(t for t in K.distinctive(m.text) - allowed if not _in(t, allowed))
-        for t in missing:
+        # a number or a code must be in the events it cites; a name may be anything the character knows (its own
+        # ship, a person met before: EXP-096), the leak guard having refused what it does not know
+        cited = K.tokens(_sources_text(game, req, m))
+        for t in sorted(K.distinctive(m.text)):
+            if _in(t, cited) or (not any(c.isdigit() for c in t) and _in(t, req.known_tokens)):
+                continue
             span = m_.group() if (m_ := K.phrase(t).search(m.text)) else t
+            what = "a number or a code" if any(c.isdigit() for c in t) else "a name"
             out.append(
-                f"“{span}” is not in the events it cites: use their words, or cite the event that has it"
+                f"“{span}” ({what}) is not in the events it cites: use their words, or cite the event that has it"
             )
     return out
 

@@ -254,6 +254,7 @@ def test_names_numbers_and_codes_must_be_in_the_cited_events(game):
         system="",
         user="",
         known=K.viewer_text(g, "maine"),
+        known_tokens=K.tokens(K.viewer_text(g, "maine")),
     )
     ok = SceneMemory(text="Lucy promised Kael the shard by midnight.", sources=[1])
     assert M.faults(g, req, ok) == []
@@ -341,3 +342,31 @@ def test_memories_take_the_place_of_the_raw_events_of_their_scene(game):
     assert "forty eddies\n" not in text.split("EVENTS YOU KNOW ABOUT")[1].split("\n\n")[0]
     assert "[T3.1] Kiwi comes in" in text  # the present scene stays raw
     assert "[T1.1]" not in text and "[T2.1]" not in text
+
+
+def test_the_token_rules_take_possessives_spelled_words_and_compatibility_forms():
+    """EXP-096: false refusals of the first run, each a word the events do have."""
+    t = K.tokens("Friday's wages; the board spells W-A-T-E-R, then K, A, E, L; the O₂ reads 19")
+    assert {"friday", "water", "kael", "o2", "19"} <= t
+    assert "o2" in K.distinctive("The O₂ gauge")
+
+
+def test_a_name_may_come_from_what_the_character_knows_a_number_only_from_its_sources(game):
+    g = hidden_game(game)
+    g.ledger.append(
+        EventRecord(
+            id="T0.9",
+            turn=0,
+            actor_ids=["maine"],
+            witness_ids=["maine"],
+            description="Maine sails the Orison at 12 knots",
+        )
+    )
+    g.knowledge["maine"].append("T0.9")
+    req = M.build(g, "maine", 0)
+    req.events = [g.ledger[-3]]  # the promise alone
+    assert (
+        M.faults(g, req, SceneMemory(text="Lucy promised it aboard the Orison.", sources=[1])) == []
+    )
+    [fault] = M.faults(g, req, SceneMemory(text="Lucy promised it at 12 knots.", sources=[1]))
+    assert "“12” (a number or a code) is not in the events it cites" in fault

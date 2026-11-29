@@ -9,6 +9,7 @@ turns these into text.
 
 import math
 import re
+import unicodedata
 from typing import TYPE_CHECKING, NamedTuple
 
 from agentic_tavern.models import PLAYER_ID
@@ -358,6 +359,7 @@ _SHORT_ENTITY = 4  # registry names shorter than this (letters) are too common t
 def distinctive(text: str, *, initial: bool = False) -> set[str]:
     """The tokens of ``text`` that name or identify something, lower-cased: capitalised words that do not start a
     sentence or a quote (``initial``: those too), a possessive cut off; runs of capitals; numbers and codes."""
+    text = unicodedata.normalize("NFKC", text)
     out = set()
     for m in _CAPITAL.finditer(text):
         before = text[: m.start()].rstrip()
@@ -387,10 +389,20 @@ def phrase(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
 
 
+# a word spelled out letter by letter, as a board or a code spells it: 'W-A-T-E-R', 'K, A, E, L', 'S. A. L. T'
+_SPELLED = re.compile(r"\b[a-z](?:[\s,.\-]+[a-z]\b)+")
+
+
 def tokens(text: str) -> set[str]:
-    """Every word and code of ``text``, lower-cased (what a viewer's text is searched with)."""
-    low = text.lower()
-    return set(re.findall(rf"[\w{_APOS}-]+", low)) | {t.strip(".:/-") for t in _CODE.findall(low)}
+    """Every word and code of ``text``, lower-cased (what a viewer's text is searched with), each also without a
+    possessive and in its hyphenated parts, and the words it spells out letter by letter (EXP-096: a board's 'W-A-T-E-R'
+    is the memory's 'WATER'). Compatibility forms are folded ('O₂' is 'O2')."""
+    low = unicodedata.normalize("NFKC", text).lower()
+    words = set(re.findall(rf"[\w{_APOS}-]+", low))
+    words |= {re.sub(rf"[{_APOS}]s$", "", w) for w in words}
+    words |= {p for w in words for p in w.split("-") if p}
+    words |= {re.sub(r"[^a-z]", "", m.group()) for m in _SPELLED.finditer(low)}
+    return words | {t.strip(".:/-") for t in _CODE.findall(low)}
 
 
 def viewer_text(game: GameState, viewer: str) -> str:
