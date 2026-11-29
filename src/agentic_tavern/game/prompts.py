@@ -1672,6 +1672,8 @@ def npc_memory(game: GameState, proposals: dict[str, ActorProposal]) -> str:
 
 # --- continuity check (planner reviews the writer's prose) -------------------------------------
 
+NOT_PERCEIVED = "(not perceived by the player)"  # TASK-060: an event the prose need not show
+
 CONTINUITY_SYSTEM = f"""You are the continuity editor of an interactive-fiction engine. A writer model has turned the \
 Game Master's beat sheet into prose. You check that the prose is faithful to what was decided. You never rewrite it.
 
@@ -1695,7 +1697,16 @@ room, a whisper out of earshot) — the story is told from the player's point of
 
 Verdict: 'rewrite' only if at least one issue would corrupt the story state, leak a secret, narrate what the \
 player cannot perceive, or take the player's agency; 'minor' for small slips; 'ok' if faithful. Quote the prose exactly and give the writer a concrete fix. \
-'{PLAYER_ID}' is the player."""
+'{PLAYER_ID}' is the player.
+
+Then the other way round (unshown): the accepted events were recorded before the prose was written, and what the \
+story takes as having happened is what the player read. List each accepted event, by its id, whose substance is \
+neither in the prose nor in the player's own input: a line said aloud that the prose does not give (a character who \
+"murmurs too low to catch" or "calls back" with no words gives no words; a line in another language counts by what \
+it says), a fact, a link between people or things the prose does not make, a time or a number it does not give, an \
+action or a scene it skips, or the opposite of what the prose shows. A paraphrase, a gesture, a small detail, \
+another order, or an event restating what the earlier prose already showed is shown. An event marked \
+{NOT_PERCEIVED} is never listed. Unshown events are not by themselves a reason for a rewrite."""
 
 
 def continuity_system(game: GameState) -> str:

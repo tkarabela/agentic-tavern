@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 
     from agentic_tavern.settings import GameSettings, NlpSettings
 
-    from .llm_schemas import ActorProposal, CarriedItem, PlayerAction
-    from .state import Entry, EventRecord, GameState
+    from .llm_schemas import ActorProposal, CarriedItem, PlayerAction, UnshownEvent
+    from .state import Entry, EventRecord, GameState, StruckEvent
 
 WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
 EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
@@ -84,6 +84,37 @@ def assumed_items(game: GameState) -> list[CarriedItem]:
 
 def knowers(e: EventRecord) -> list[str]:
     return sorted({*e.witness_ids, *e.actor_ids})
+
+
+def beat_events(game: GameState) -> list[EventRecord]:
+    """This turn's accepted events, as commit recorded them (TASK-060: what the continuity check is given)."""
+    return [e for e in game.ledger if e.turn == game.turn and e.source != EventSource.SEED]
+
+
+def player_knows(e: EventRecord) -> bool:
+    """The player was there for ``e`` (a witness or an actor): the prose, told from their view, should show it."""
+    return PLAYER_ID in knowers(e)
+
+
+def strike(game: GameState, unshown: Sequence[UnshownEvent]) -> list[StruckEvent]:
+    """TASK-060: take the named events of this turn out of the ledger and every character's knowledge, and keep them
+    in ``game.struck_events``. Only an event of this turn the player knows is struck; any other id is ignored."""
+    from .state import StruckEvent  # noqa: PLC0415 - this module imports state for type checking only
+
+    candidates = {e.id: e for e in beat_events(game) if player_knows(e)}
+    struck: list[StruckEvent] = []
+    for u in unshown:
+        e = candidates.pop(u.id.strip().strip("[]"), None)
+        if e is None:
+            continue
+        holders = sorted(cid for cid, ids in game.knowledge.items() if e.id in ids)
+        for cid in holders:
+            game.knowledge[cid] = [i for i in game.knowledge[cid] if i != e.id]
+        game.ledger = [x for x in game.ledger if x.id != e.id]
+        rec = StruckEvent(event=e, kind=u.kind, quote=u.quote, knowers=holders)
+        game.struck_events.append(rec)
+        struck.append(rec)
+    return struck
 
 
 def private_events(game: GameState) -> list[EventRecord]:

@@ -2229,6 +2229,11 @@ export interface components {
        * @default []
        */
       suspects: string[];
+      /**
+       * Unshown
+       * @default []
+       */
+      unshown: components["schemas"]["UnshownEvent"][];
       /** @default ok */
       verdict: components["schemas"]["Verdict"];
     };
@@ -3175,6 +3180,11 @@ export interface components {
        * @default 0
        */
       seq: number;
+      /**
+       * Struck Events
+       * @default []
+       */
+      struck_events: components["schemas"]["StruckEvent"][];
       /**
        * Swipe Count
        * @default 1
@@ -5297,6 +5307,26 @@ export interface components {
       /** Title */
       title: string;
     };
+    /**
+     * StruckEvent
+     * @description TASK-060: an accepted event struck from the ledger after the prose, because the player was there for it and the
+     *     prose does not show it (the continuity review named it). Kept for the record; no role is shown it.
+     */
+    StruckEvent: {
+      event: components["schemas"]["EventRecord"];
+      /** @default adds */
+      kind: components["schemas"]["UnshownKind"];
+      /**
+       * Knowers
+       * @default []
+       */
+      knowers: string[];
+      /**
+       * Quote
+       * @default
+       */
+      quote: string;
+    };
     /** Surprise */
     Surprise: {
       /**
@@ -5509,6 +5539,35 @@ export interface components {
       /** Turn */
       turn: number;
     };
+    /**
+     * UnshownEvent
+     * @description TASK-060: an accepted event of this beat that the prose does not show (the engine strikes it).
+     */
+    UnshownEvent: {
+      /**
+       * Id
+       * @description The event's id as listed under ACCEPTED EVENTS THIS BEAT (e.g. 'T12.3')
+       * @default
+       */
+      id: string;
+      /**
+       * @description absent = nothing of it is in the prose; adds = it states something of substance the prose does not show; contradicts = the prose shows something incompatible with it
+       * @default adds
+       */
+      kind: components["schemas"]["UnshownKind"];
+      /**
+       * Quote
+       * @description The event's words that are not shown, as short as identifies them
+       * @default
+       */
+      quote: string;
+    };
+    /**
+     * UnshownKind
+     * @description TASK-060: how an accepted event the player was there for fails to be in the prose.
+     * @enum {string}
+     */
+    UnshownKind: "absent" | "adds" | "contradicts";
     /**
      * UsageRow
      * @description The totals of a set of calls: one stage, one model, or the whole game.
