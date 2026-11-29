@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from agentic_tavern.game import entities as E
 from agentic_tavern.game import places as PL
+from agentic_tavern.game import prompts as P
 from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game.enums import Elapsed, EntityKind
 from agentic_tavern.game.llm_schemas import (
@@ -184,6 +185,51 @@ def test_the_stage_runs_only_on_a_return_after_an_hour_with_things_there(game):
     assert not time_away.due(game)
     _go(game, location="the attic")  # a new place: nothing was left there
     assert not time_away.due(game)
+
+
+def _back_to_the_yard(game: GameState) -> tuple[str, str]:
+    """A yard with a mare tied at the door and a full water trough, left overnight; the arrival's list names the mare
+    (as the scene has her now), not the trough."""
+    _go(game, location="the yard")
+    yard = game.scene.place_id
+    _go(game, objects=["a grey mare tied at the door", "a water trough, full"])
+    _go(game, location="the inn")
+    for _ in range(8):
+        _go(game, elapsed=Elapsed.AN_HOUR)
+    _go(game, place_id=yard, objects=["a grey mare tied at the door, breath smoking"])
+    return _thing(game, "a grey mare tied at the door"), _thing(game, "a water trough, full")
+
+
+def test_what_the_arrival_names_is_left_alone_by_the_time_away(game):
+    # rung 3 (Thistle): the arrival's list kept the mare at the door, the prose showed her, and the stage took her off
+    mare, trough = _back_to_the_yard(game)
+    assert PL.fresh(game) == {mare}
+    user = P.time_away_user(game)
+    left = user.split("WHAT WAS LEFT HERE:")[1].split("THE SCENE SHOWS NOW")[0]
+    assert f"[{trough}]" in left
+    assert f"[{mare}]" not in left
+    assert "a grey mare tied at the door" in user.split("THE SCENE SHOWS NOW")[1]
+    _away(
+        game,
+        TimeChange(id=mare, now="", reason="ridden out"),
+        TimeChange(id=trough, now="a water trough, skinned with ice", reason="a frosty night"),
+    )
+    assert PL.where(game, mare) == game.scene.place_id
+    assert "a water trough, skinned with ice" in _names(game)
+    assert any("the scene has it as it is now" in n for n in _step_notes(game))
+
+
+def test_the_stage_is_not_due_when_the_arrival_names_everything_left(game):
+    _go(game, location="the yard")
+    yard = game.scene.place_id
+    _go(game, objects=["a grey mare tied at the door"])
+    _go(game, location="the inn")
+    for _ in range(3):
+        _go(game, elapsed=Elapsed.AN_HOUR)
+    _go(game, place_id=yard, objects=["a grey mare tied at the door"])
+    assert not time_away.due(game)
+    _go(game)  # the beat after: the arrival's names no longer hold anything back
+    assert PL.fresh(game) == set()
 
 
 def test_the_planner_is_not_called_when_the_stage_is_not_due(game):

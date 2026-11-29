@@ -3269,6 +3269,14 @@
             "title": "Links",
             "type": "array"
           },
+          "listed_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Listed Ids",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3324,6 +3332,7 @@
           "arrived_turn",
           "left_minute",
           "away_minutes",
+          "listed_ids",
           "gone"
         ],
         "title": "Entity",

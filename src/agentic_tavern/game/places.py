@@ -540,6 +540,7 @@ def set_things(
     kept: list[str] = []
     notes: list[str] = []
     carried = {i.id for i in game.inventory}
+    listed: list[str] = []  # TASK-040.2: what an arrival's list names, as the scene has it now
     for raw in dict.fromkeys(line.strip() for line in split_lines(lines) if line.strip()):
         tid, text = split_id(raw)
         tid = E.current_id(game, tid) if tid else ""
@@ -559,6 +560,8 @@ def set_things(
                 )
                 if alike is not None:
                     notes.append(f"kept as it was left: {alike.name} [{alike.id}] (not '{text}')")
+                    if alike.id not in listed:
+                        listed.append(alike.id)
                     continue
             # TASK-044.1: else the one thing it names wherever it is (reworded, or moved), else a new one
             t = match or _free(game, text)
@@ -571,6 +574,8 @@ def set_things(
         if tid in carried and tid not in put_down:
             notes.append(f"kept carried, not listed here: {t.name} [{tid}]")
             continue
+        if arriving and tid not in listed:
+            listed.append(tid)
         if left and where(game, tid) == left and tid not in along:
             # the list of the place the scene moves to, carrying a thing of the place it left: the thing stays
             # where it is (EXP-075: the galley doorway listed from the junction)
@@ -605,10 +610,28 @@ def set_things(
         if (t := E.get(game, tid)) is not None:
             t.gone = ""
     p.thing_ids = kept
+    if arriving:
+        p.listed_ids = listed
     if dropped := _cap(game, p.id):
         notes.append(f"not kept (over {PLACE_THINGS}): {'; '.join(dropped)}")
     sync(game)
     return notes
+
+
+def fresh(game: GameState) -> set[str]:
+    """TASK-040.2: on the turn the scene arrived in its place, the things the adjudicator's list named there: the scene
+    has them as they are now, so the time away leaves them alone."""
+    p = here(game)
+    return set(p.listed_ids) if p is not None and p.arrived_turn == game.turn else set()
+
+
+def left_as_was(game: GameState) -> list[Entity]:
+    """TASK-040.2: the things of the scene's place as they were left, for the time away: all but ``fresh``."""
+    p = here(game)
+    if p is None:
+        return []
+    now = fresh(game)
+    return [t for t in things(game, p.id) if t.id not in now]
 
 
 def time_changes(
@@ -662,6 +685,9 @@ def time_changes(
             notes.append(
                 f"time change not taken (a place's things change by time on a return): {t.name} [{tid}]"
             )
+            continue
+        if tid in fresh(game):
+            notes.append(f"time change not taken (the scene has it as it is now): {t.name} [{tid}]")
             continue
         if now:
             if now != t.name:

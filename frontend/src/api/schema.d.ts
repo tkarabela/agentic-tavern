@@ -2554,6 +2554,11 @@ export interface components {
        * @default []
        */
       links: components["schemas"]["PlaceLink"][];
+      /**
+       * Listed Ids
+       * @default []
+       */
+      listed_ids: string[];
       /** Name */
       name: string;
       /**

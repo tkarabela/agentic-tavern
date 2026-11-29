@@ -1953,7 +1953,8 @@ where it was: never moved to another spot.
 - What never changes: papers, letters, photographs, books, notebooks, maps, keys, tools, weapons, clothing, bags and \
 anything else a person owns and would come back for, even where tidying them away is likely: they stay exactly as \
 they were left. Nor furniture, fixtures, walls, a door or window as it was set, the lie of the land, or anything the \
-story needs as it was (a clue, a thing an open thread names), or anything in a locked or private place.
+story needs as it was (a clue, a thing an open thread names), or anything in a locked or private place. An animal is never taken or ridden off: it stays where it was left.
+- THE SCENE SHOWS NOW names what the scene has already shown as it is now: never change those, and take them as still here.
 - Each change by the thing's id: now = the thing as it is now (its name with how it is: 'two coffee cups, cold and \
 skinned over'), or an empty string "" if it is gone (eaten, drunk, cleared away, burned away); reason = what the \
 time or the place did to it, in a few words ('fifteen hours on a diner table'). A thing you do not name stays as it \
@@ -1968,7 +1969,12 @@ def time_away_user(game: GameState) -> str:
         return ""
     up = PL.place(game, p.parent_id)
     things = (
-        "\n".join(f"- {PL.thing_line(t, with_id=True)}" for t in PL.things(game, p.id))
+        "\n".join(f"- {PL.thing_line(t, with_id=True)}" for t in PL.left_as_was(game))
+        or "(nothing)"
+    )
+    now = PL.fresh(game)
+    shown = (
+        "; ".join(PL.thing_line(t, with_id=False) for t in PL.things(game, p.id) if t.id in now)
         or "(nothing)"
     )
     stayed = ", ".join(PL.left_here(game)) or "(no one)"
@@ -1994,6 +2000,7 @@ def time_away_user(game: GameState) -> str:
         + (f"; what happened there last: {last}" if last else "")
         + f"\nTHE TIME NOW: {SC.label(game)}"
         + f"\nWHAT WAS LEFT HERE:\n{things}"
+        + f"\nTHE SCENE SHOWS NOW, AS THEY ARE (not yours to change): {shown}"
         + f"\nLAST SEEN HERE, NOT IN THE SCENE NOW (they stayed when the scene left): {stayed}"
         + f"\nIN THE SCENE NOW (just arrived): {present}"
         + f"\nOTHER PLACES: {others}"

@@ -26,14 +26,15 @@ AWAY_MINUTES = (
 
 
 def due(game: GameState) -> bool:
-    """The scene came back this turn to a known place, after an hour or more, and things were left there."""
+    """The scene came back this turn to a known place, after an hour or more, and things were left there that the
+    arrival's list did not name (``PL.left_as_was``)."""
     p = PL.here(game)
     return (
         p is not None
         and p.arrived_turn == game.turn
         and p.previous_visit >= 0
         and p.away_minutes >= AWAY_MINUTES
-        and bool(PL.things(game, p.id))
+        and bool(PL.left_as_was(game))
     )
 
 
