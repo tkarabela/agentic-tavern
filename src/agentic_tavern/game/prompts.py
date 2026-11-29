@@ -2314,7 +2314,12 @@ Leave out gestures, poses and small talk, and what {name}'s earlier memories alr
 sums, codes and times exactly as the events have them.
 - What someone said stays what they said: "Mara said the debt was paid", not "the debt was paid". If it rests on \
 what someone said and the scene does not confirm it, give that speaker's number in claim_by; otherwise 0.
-- Only what the events say: never add a detail, a name or a reason they do not have.
+- Only what the events (and what {name} perceived of {player}) say: never add a detail, a name or a reason they do \
+not have.
+- Who said or did what, and to whom, exactly as the events have it: a line stays its speaker's, and a private word \
+was said only to those the event names.
+- No motive, aim or outcome the events do not state, and no step they do not show: an offer is not an agreement \
+until the events show it accepted, and an act stays as far as the events take it.
 - sources: the numbers of the events each memory comes from, at least one. about: the numbers of the people it is \
 about (from the people list).
 - importance: 1 for a passing detail, 5 for something {name} will want to remember, 10 for what changes what {name} \

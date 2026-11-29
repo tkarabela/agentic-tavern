@@ -406,7 +406,9 @@ def tokens(text: str) -> set[str]:
     is the memory's 'WATER'). Compatibility forms are folded ('O₂' is 'O2')."""
     low = unicodedata.normalize("NFKC", text).lower()
     words = set(re.findall(rf"[\w{_APOS}-]+", low))
-    words |= {re.sub(rf"[{_APOS}]s$", "", w) for w in words}
+    words |= {re.sub(rf"[{_APOS}]s$", "", w) for w in words} | {
+        re.sub(rf"[{_APOS}]", "", w) for w in words
+    }
     words |= {p for w in words for p in w.split("-") if p}
     words |= {re.sub(r"[^a-z]", "", m.group()) for m in _SPELLED.finditer(low)}
     return words | {t.strip(".:/-") for t in _CODE.findall(low)}
