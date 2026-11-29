@@ -26,9 +26,8 @@ defineProps<{ data: StepOf<"promote"> }>();
       <KvRow label="Summary" :text="data.character.summary" />
       <KvRow label="Manner" :text="data.character.traits.join(', ')" />
       <KvRow label="Toward player" :text="data.character.stance_toward_player" />
-      <KvRow label="Goals"
-        ><PlainList :items="[...data.character.goals.immediate, ...data.character.goals.long_term]"
-      /></KvRow>
+      <KvRow label="Immediate goals"><PlainList :items="data.character.goals.immediate" /></KvRow>
+      <KvRow label="Long-term goals"><PlainList :items="data.character.goals.long_term" /></KvRow>
       <KvRow label="Sounds like"><PlainList :items="data.character.voice.sample_lines" /></KvRow>
     </template>
   </dl>
