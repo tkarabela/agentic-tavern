@@ -81,7 +81,10 @@ function makeActor(cid: string): void {
     <details v-if="!voiced(c)">
       <summary class="muted">goals &amp; secrets</summary>
       <h4>Goals</h4>
-      <PlainList :items="[...c.goals.immediate, ...c.goals.long_term]" />
+      <dl class="kv">
+        <KvRow label="Immediate"><PlainList :items="c.goals.immediate" /></KvRow>
+        <KvRow label="Long-term"><PlainList :items="c.goals.long_term" /></KvRow>
+      </dl>
       <h4 class="secret">Secrets</h4>
       <PlainList :items="c.secrets" />
     </details>
