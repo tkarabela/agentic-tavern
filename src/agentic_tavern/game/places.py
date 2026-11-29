@@ -672,7 +672,10 @@ def time_changes(
             if item is None:
                 continue
             if now:
-                if note := carry(game, CarriedItem(id=item.id, name=now, concealed=item.concealed)):
+                if note := carry(
+                    game,
+                    CarriedItem(id=item.id, name=now, state=item.state, concealed=item.concealed),
+                ):
                     notes.append(f"{note} ({why})")
                 continue
             game.inventory.remove(item)

@@ -323,6 +323,24 @@ def test_a_held_thing_is_dropped_for_the_action_on_a_short_step(game):
     assert any("not held, no long step" in n and "key" in n for n in changes.scene)
 
 
+def test_a_held_thing_changed_by_the_action_is_still_held(game):
+    # rung 3 (Katya): a full glass spilled half over a balustrade lost its 'in hand', so a later action could not drop it
+    _go(game, location="the terrace")
+    _go(game, player_gains=[CarriedItem(name="a glass of champagne", state="in hand")])
+    glass = next(i.id for i in game.inventory if i.name == "a glass of champagne")
+    _go(
+        game,
+        time_changes=[
+            TimeChange(id=glass, now="a glass of champagne, half spilled", reason="a jump")
+        ],
+    )
+    item = next(i for i in game.inventory if i.id == glass)
+    assert item.name == "a glass of champagne, half spilled"
+    assert item.state == "in hand"
+    _go(game, time_changes=[TimeChange(id=glass, now="", reason="dropped on the stairs")])
+    assert all(i.id != glass for i in game.inventory)
+
+
 def test_a_carried_thing_not_named_is_kept(game):
     cup = _carry(game, "a paper cup of beer, full", "in hand")
     key = _carry(game, "a brass door key")
