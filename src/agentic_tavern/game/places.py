@@ -15,12 +15,16 @@ import re
 from typing import TYPE_CHECKING
 
 from . import entities as E
+from . import scene_clock as SC
+from . import time_labels as T
 from .enums import EntityKind, EntitySource, LinkState
 from .ids import cast
+from .llm_schemas import CarriedItem
 from .state import PlaceLink
-from .world import same_item
+from .world import carry, find_item, same_item
 
 if TYPE_CHECKING:
+    from .llm_schemas import TimeChange
     from .state import Entity, GameState
 
 # the most things a place keeps: past it, the thing least in play is dropped (it is gone, 'not kept'; TASK-053.3)
@@ -605,6 +609,75 @@ def set_things(
     return notes
 
 
+def time_changes(
+    game: GameState,
+    changes: list[TimeChange],
+    *,
+    long_step: bool,
+    held_before: frozenset[str] | set[str] = frozenset(),
+) -> list[str]:
+    """TASK-040: what time or the player's action did to things, each by its id with a reason; returns the notes.
+
+    A thing of the scene's place changes only on the first beat back after a return (``first_back``); a carried thing
+    on a step of an hour or more (``long_step``), or when the player held it before this beat (``held_before``: a
+    thing the stated action cannot be done holding). ``now`` is the thing as it is now (it keeps its id); empty, it is
+    gone, to the listed place ``to`` if one is given (TASK-040.3), else with the reason. Every other change is noted
+    as not taken, and a thing not named is kept as it is."""
+    notes: list[str] = []
+    back = first_back(game)
+    for tc in changes:
+        tid = E.current_id(game, (tc.id or "").strip().strip("[]").lower())
+        t = E.get(game, tid) if tid else None
+        why = " ".join(tc.reason.split())
+        now = " ".join(split_id(tc.now)[1].split()) if tc.now.strip() else ""
+        if t is None or t.kind != EntityKind.ITEM:
+            notes.append(f"time change not taken (no such thing): {tc.id}")
+            continue
+        if not why:
+            notes.append(f"time change not taken (no reason): {t.name} [{tid}]")
+            continue
+        was = where(game, tid)
+        if was == CARRIED:
+            if not (long_step or tid in held_before):
+                notes.append(f"time change not taken (not held, no long step): {t.name} [{tid}]")
+                continue
+            item = find_item(game.inventory, tid)
+            if item is None:
+                continue
+            if now:
+                if note := carry(game, CarriedItem(id=item.id, name=now, concealed=item.concealed)):
+                    notes.append(f"{note} ({why})")
+                continue
+            game.inventory.remove(item)
+            notes.append(_gone(game, tid, t.name, tc.to, why))
+            continue
+        if was != game.scene.place_id or not was:
+            notes.append(f"time change not taken (not here or carried): {t.name} [{tid}]")
+            continue
+        if not back:
+            notes.append(f"time change not taken (not the first beat back here): {t.name} [{tid}]")
+            continue
+        if now:
+            if now != t.name:
+                notes.append(f"changed by time: {t.name} → {now} [{tid}] ({why})")
+                t.name = now
+                E.touch(game, tid)
+            continue
+        notes.append(_gone(game, tid, t.name, tc.to, why))
+    sync(game)
+    return notes
+
+
+def _gone(game: GameState, tid: str, name: str, to: str, why: str) -> str:
+    """The thing ``tid`` leaves where it is: to the listed place ``to`` (TASK-040.3), else gone with the reason."""
+    dest = E.current_id(game, (to or "").strip().strip("[]").lower()) if to.strip() else ""
+    if dest and dest != game.scene.place_id and place(game, dest) is not None:
+        put(game, tid, dest)
+        return f"gone to {E.label(game, dest)}: {name} [{tid}] ({why})"
+    lose(game, tid, why)
+    return f"gone: {name} [{tid}] ({why})"
+
+
 def add_things(game: GameState, pid: str, lines: list[str]) -> None:
     """Things in the place ``pid`` that no list named before (an opening's, a chapter's, an old save's scene). A line
     keeps the thing whose id it carries, or the one it names (TASK-044.3, by the match of ``set_things``); that thing
@@ -717,8 +790,24 @@ def arrive(game: GameState, pid: str, *, entering: bool = True) -> int:
     last = p.visited_turn
     if entering:
         p.previous_visit = last
+        p.arrived_turn = game.turn
+        # the time away is fixed at the arrival: it does not grow while the scene stays
+        p.away_minutes = SC.now(SC.of(game)) - p.left_minute if p.left_minute >= 0 else -1
     p.visited_turn = game.turn
     return last
+
+
+def leave(game: GameState, pid: str) -> None:
+    """TASK-040.1: the scene leaves ``pid`` this turn; the clock's minute is kept, for the time away on a return."""
+    if (p := place(game, pid)) is not None:
+        p.left_minute = SC.now(SC.of(game))
+
+
+def first_back(game: GameState) -> bool:
+    """TASK-040.2: this is the first beat played in the scene's place after a return to it (the beat after the
+    arrival, when the stored list is shown with ids): what the time away did to the things left here may be said."""
+    p = here(game)
+    return p is not None and p.previous_visit >= 0 and p.arrived_turn == game.turn - 1
 
 
 # --- views (TASK-037.6): every view takes a viewer ------------------------------------------------------------------
@@ -762,8 +851,9 @@ def planner_place(game: GameState) -> str:
     up = place(game, p.parent_id)
     lines = [E.label(game, p.id) + (f", in {E.label(game, up.id)}" if up is not None else "")]
     if 0 <= p.previous_visit < game.turn:
+        left = f", left {T.span_words(p.away_minutes)} ago" if p.away_minutes > 0 else ""
         lines.append(
-            f"Back here: last played at turn {p.previous_visit}; what was left here is listed below"
+            f"Back here: last played at turn {p.previous_visit}{left}; what was left here is listed below"
         )
     if ways := leads_to(game, p.id):
         lines.append(f"Leads to: {ways}")

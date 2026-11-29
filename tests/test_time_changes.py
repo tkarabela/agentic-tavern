@@ -1,0 +1,243 @@
+"""TASK-040: what time and the player's action do to things, by id with a reason. A return shows the time away
+(040.1); on the first beat back a thing left there may change or go, by its id with a reason (040.2);
+a thing taken to a listed place goes there (040.3); a carried thing changes on a step of an hour or more, or is dropped
+for an action only when it was held (040.5); every other change is refused and noted."""
+
+from typing import TYPE_CHECKING, Any
+
+from agentic_tavern.game import entities as E
+from agentic_tavern.game import places as PL
+from agentic_tavern.game import scene_clock as SC
+from agentic_tavern.game.enums import Elapsed, EntityKind
+from agentic_tavern.game.llm_schemas import (
+    AcceptedEvent,
+    Adjudication,
+    CarriedItem,
+    SceneUpdate,
+    TimeChange,
+)
+from agentic_tavern.game.stages.commit import commit
+
+if TYPE_CHECKING:
+    from agentic_tavern.game.state import GameState
+
+
+def _go(game: GameState, *events: tuple[str, list[str]], **su: Any) -> Any:
+    game.turn += 1
+    return commit(
+        game,
+        {},
+        Adjudication(
+            accepted_events=[AcceptedEvent(description=d, actor_ids=a) for d, a in events],
+            scene_update=SceneUpdate(**su),
+        ),
+    )
+
+
+def _thing(game: GameState, name: str) -> str:
+    return next(t.id for t in E.of_kind(game, EntityKind.ITEM) if t.name == name)
+
+
+def _names(game: GameState, pid: str = "") -> list[str]:
+    return [t.name for t in PL.things(game, pid or game.scene.place_id)]
+
+
+def _left_in_the_kitchen(game: GameState, *, hours: int) -> tuple[str, str]:
+    """A kitchen with a fresh apple and a brass key on the table, left for ``hours`` and returned to."""
+    _go(game, location="the kitchen")
+    kitchen = game.scene.place_id
+    _go(game, objects=["a fresh apple on the table", "a brass key on the table"])
+    _go(game, location="the cellar")
+    for _ in range(hours):
+        _go(game, elapsed=Elapsed.AN_HOUR)
+    _go(game, place_id=kitchen)  # the arrival: the stored list comes back
+    return kitchen, _thing(game, "a fresh apple on the table")
+
+
+# --- time away (TASK-040.1) -----------------------------------------------------------------------------------------
+
+
+def test_a_return_shows_the_time_away_beside_the_turn(game):
+    _left_in_the_kitchen(game, hours=3)
+    line = PL.planner_place(game)
+    assert "Back here: last played at turn" in line
+    assert "left about three hours ago" in line
+
+
+def test_leaving_keeps_the_clock_s_minute(game):
+    _go(game, location="the kitchen")
+    kitchen = game.scene.place_id
+    minute = SC.now(SC.of(game))
+    _go(game, location="the yard")
+    p = PL.place(game, kitchen)
+    assert p is not None
+    assert p.left_minute == minute
+
+
+def test_the_time_away_does_not_grow_while_the_scene_stays(game):
+    _left_in_the_kitchen(game, hours=3)
+    for _ in range(2):
+        _go(game, elapsed=Elapsed.AN_HOUR)
+    assert "left about three hours ago" in PL.planner_place(game)
+
+
+def test_a_save_from_before_shows_the_turn_only(game):
+    kitchen, _ = _left_in_the_kitchen(game, hours=3)
+    p = PL.place(game, kitchen)
+    assert p is not None
+    p.away_minutes = -1  # no minute kept: a place left before TASK-040
+    line = PL.planner_place(game)
+    assert "Back here: last played at turn" in line
+    assert "ago" not in line
+
+
+# --- a place's things on the first beat back (TASK-040.2, 040.3) -----------------------------------------------------
+
+
+def test_the_first_beat_back_changes_a_thing_by_its_id_with_a_reason(game):
+    _, apple = _left_in_the_kitchen(game, hours=3)
+    changes = _go(
+        game,
+        time_changes=[
+            TimeChange(id=apple, now="an apple, bruised and soft", reason="days on the table")
+        ],
+    )
+    assert "an apple, bruised and soft" in _names(game)
+    assert "a brass key on the table" in _names(game)  # not named: kept as it was
+    assert any(n.startswith("changed by time: a fresh apple") for n in changes.scene)
+    assert E.get(game, apple) is not None  # it keeps its id
+
+
+def test_a_thing_gone_has_its_reason(game):
+    _, apple = _left_in_the_kitchen(game, hours=3)
+    _go(game, time_changes=[TimeChange(id=apple, now="", reason="eaten by the cook")])
+    t = E.get(game, apple)
+    assert t is not None
+    assert t.gone == "eaten by the cook"
+    assert PL.where(game, apple) == PL.GONE
+
+
+def test_a_thing_taken_to_a_listed_place_goes_there(game):
+    _go(game, location="the lost property office")
+    office = game.scene.place_id
+    _, apple = _left_in_the_kitchen(game, hours=3)
+    key = _thing(game, "a brass key on the table")
+    _go(
+        game,
+        time_changes=[TimeChange(id=key, now="", reason="handed in by the cleaner", to=office)],
+    )
+    assert PL.where(game, key) == office
+    assert PL.where(game, apple) == PL.place(game, game.scene.place_id).id  # pyrefly: ignore[missing-attribute]
+
+
+def test_a_change_with_no_reason_is_refused(game):
+    _, apple = _left_in_the_kitchen(game, hours=3)
+    changes = _go(game, time_changes=[TimeChange(id=apple, now="", reason=" ")])
+    assert "a fresh apple on the table" in _names(game)
+    assert any("no reason" in n for n in changes.scene)
+
+
+def test_a_place_s_thing_changes_only_on_the_first_beat_back(game):
+    _, apple = _left_in_the_kitchen(game, hours=3)
+    _go(game)  # the first beat back passes with nothing said
+    changes = _go(game, time_changes=[TimeChange(id=apple, now="", reason="eaten")])
+    assert "a fresh apple on the table" in _names(game)
+    assert any("not the first beat back" in n for n in changes.scene)
+
+
+def test_the_arrival_itself_takes_no_time_change(game):
+    # on the arrival the stored list is not yet shown to the adjudicator: its ids are not the ones it saw
+    _go(game, location="the kitchen")
+    kitchen = game.scene.place_id
+    _go(game, objects=["a fresh apple on the table"])
+    apple = _thing(game, "a fresh apple on the table")
+    _go(game, location="the cellar")
+    _go(game, place_id=kitchen, time_changes=[TimeChange(id=apple, now="", reason="eaten")])
+    assert "a fresh apple on the table" in _names(game)
+
+
+def test_a_thing_elsewhere_is_not_changed(game):
+    _go(game, location="the kitchen")
+    _go(game, objects=["a fresh apple on the table"])
+    apple = _thing(game, "a fresh apple on the table")
+    _go(game, location="the cellar")
+    _go(game)
+    changes = _go(game, time_changes=[TimeChange(id=apple, now="", reason="eaten")])
+    assert PL.where(game, apple) != PL.GONE
+    assert any("not here or carried" in n for n in changes.scene)
+
+
+# --- what the player carries (TASK-040.5) ----------------------------------------------------------------------------
+
+
+def _carry(game: GameState, name: str, state: str = "") -> str:
+    _go(game, player_gains=[CarriedItem(name=name, state=state)])
+    return next(i.id for i in game.inventory if i.name == name)
+
+
+def test_a_long_step_changes_what_the_player_carries(game):
+    sandwich = _carry(game, "a ham sandwich in wax paper")
+    changes = _go(
+        game,
+        elapsed=Elapsed.AN_HOUR,
+        time_changes=[TimeChange(id=sandwich, now="", reason="eaten at lunch")],
+    )
+    assert all(i.id != sandwich for i in game.inventory)
+    t = E.get(game, sandwich)
+    assert t is not None
+    assert t.gone == "eaten at lunch"
+    assert any(n.startswith("gone: a ham sandwich") for n in changes.scene)
+
+
+def test_a_carried_thing_changed_by_time_keeps_its_id(game):
+    lantern = _carry(game, "a horn-paned lantern, lit")
+    _go(
+        game,
+        elapsed=Elapsed.AN_HOUR,
+        time_changes=[
+            TimeChange(
+                id=lantern, now="a horn-paned lantern, burned out", reason="burned all night"
+            )
+        ],
+    )
+    item = next(i for i in game.inventory if i.id == lantern)
+    assert item.name == "a horn-paned lantern, burned out"
+
+
+def test_a_short_step_does_not_change_a_thing_put_away(game):
+    sandwich = _carry(game, "a ham sandwich in wax paper")
+    changes = _go(game, time_changes=[TimeChange(id=sandwich, now="", reason="eaten")])
+    assert any(i.id == sandwich for i in game.inventory)
+    assert any("not held, no long step" in n for n in changes.scene)
+
+
+def test_a_held_thing_is_dropped_for_the_action_on_a_short_step(game):
+    cup = _carry(game, "a paper cup of beer, full", "in hand")
+    key = _carry(game, "a brass door key")  # in a pocket: no state of holding
+    changes = _go(
+        game,
+        ("You climb out through the window and drop to the lawn.", ["player"]),
+        time_changes=[
+            TimeChange(id=cup, now="", reason="dropped to climb out of the window"),
+            TimeChange(id=key, now="", reason="dropped to climb out of the window"),
+        ],
+    )
+    assert all(i.id != cup for i in game.inventory)
+    assert any(i.id == key for i in game.inventory)  # never dropped for an action: it was not held
+    assert any("not held, no long step" in n and "key" in n for n in changes.scene)
+
+
+def test_a_carried_thing_not_named_is_kept(game):
+    cup = _carry(game, "a paper cup of beer, full", "in hand")
+    key = _carry(game, "a brass door key")
+    _go(game, elapsed=Elapsed.AN_HOUR, time_changes=[TimeChange(id=cup, now="", reason="drunk")])
+    assert any(i.id == key for i in game.inventory)
+
+
+def test_no_time_changes_changes_nothing(game):
+    _left_in_the_kitchen(game, hours=1)
+    before = _names(game)
+    inv = [i.model_dump() for i in game.inventory]
+    _go(game)
+    assert _names(game) == before
+    assert [i.model_dump() for i in game.inventory] == inv

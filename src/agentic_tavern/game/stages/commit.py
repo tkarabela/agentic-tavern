@@ -41,6 +41,7 @@ from agentic_tavern.game.world import (
     climax_resolved,
     find_item,
     held,
+    holding,
     reset_finale,
     settle_items,
 )
@@ -253,6 +254,7 @@ def commit(
         PL.arrive(
             game, came_from, entering=False
         )  # the turn the scene leaves it is played there too
+        PL.leave(game, came_from)  # TASK-040.1: the clock's minute, for the time away on a return
         new_place = (p := PL.place(game, place)) is not None and p.visited_turn < 0
         if new_place and (inside := su.inside.strip()):
             parent = find(game, EntityKind.PLACE, inside) or ""
@@ -379,6 +381,15 @@ def commit(
             places.append(f"taken from {label(game, was)}: [{tid}]")
         if note := carry(game, gained):
             scene_changes.append(note)
+    # TASK-040: what time or the player's action did to things, by id with a reason; a carried thing only on a step
+    # of an hour or more, or one the player held before this beat
+    if su.time_changes:
+        scene_changes += PL.time_changes(
+            game,
+            su.time_changes,
+            long_step=step_taken.minutes >= SC.STEP_MINUTES[Elapsed.AN_HOUR],
+            held_before={i["id"] for i in carried_before if holding(i.get("state") or "")},
+        )
     # one home (TASK-037.3): what is carried is in no place; what the player parted with and put nowhere is gone
     for i in game.inventory:
         PL.take(game, i.id)

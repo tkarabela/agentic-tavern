@@ -86,6 +86,13 @@ class Entity(BaseModel):
     previous_visit: int = (
         -1
     )  # the last turn it was played before the scene's present stay in it (-1: none)
+    arrived_turn: int = (
+        -1
+    )  # TASK-040.2: the turn the scene's present stay in it began (-1: none known)
+    left_minute: int = (
+        -1
+    )  # TASK-040.1: the clock's minute when the scene last left it (-1: never, or unknown)
+    away_minutes: int = -1  # TASK-040.1: how long it was left before the present stay (-1: unknown)
     # --- TASK-037: a thing's end; it is in a place (``thing_ids``), carried (``GameWorld.inventory``) or gone ---
     gone: str = ""  # why it is in no place and not carried: 'left out at turn 12', 'used up'
 

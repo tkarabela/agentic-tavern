@@ -45,6 +45,10 @@ export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string
     ...su.ways.map((w) => `way → ${w.to} (${w.state}${w.how ? `, ${w.how}` : ""})`),
     ...su.player_gains.map((o) => (o.id ? `~ carried: [${o.id}] ` : "+ carried: ") + itemLabel(o)),
     ...su.player_loses.map((o) => `− carried: ${o}`),
+    // TASK-040: what time or the player's action did to a thing (a save from before it loads with none)
+    ...su.time_changes.map(
+      (c) => `by time: [${c.id}] ${c.now || "gone"}${c.to ? ` → ${c.to}` : ""} (${c.reason})`,
+    ),
   ].filter(Boolean);
 }
 

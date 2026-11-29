@@ -1226,12 +1226,22 @@ When that changes, give the complete new list in scene_update.objects, each list
 elsewhere or carried. What the player puts down here goes in player_loses and in the list with its id; what they \
 take from here goes in player_gains with its id. A place keeps its things: on a move to a new place, list what is \
 there; back in a known place, what was left there is still there as it was, and the list only adds what is new.
+- What time does to things (time_changes, each by its id with a reason): on the first beat back in a place ('Back \
+here: … left … ago'), what that time would do to what was left there — food goes stale or is eaten, a drink goes \
+flat or is drunk, a candle or fire burns out, ice melts, a warm kettle or engine goes cold, a thing of value left in \
+a public place is taken or handed in (to a listed place: its id in to). Change nothing in a locked or private place \
+without a reason the story gives, and nothing the story needs as it was (a clue, a thing an open thread names). On a \
+beat of an_hour or more, what that time does to what the player carries (a sandwich eaten, a coffee drunk or cold, a \
+candle burned down). A thing not named stays as it is.
 - A way out of this place that changes or is found (a hatch locked or forced, a passage found) goes in \
 scene_update.ways; a new place that is part of a listed one (a room of a listed house, a galley on a listed deck) \
 names it in scene_update.inside.
 - What the player carries is listed with ids ([i2]). What they take, are given or buy goes to player_gains (id \
 empty); what they give away, drop or use up goes to player_loses (its id) — only by the player's own stated act, never \
-because an NPC wants it; when they give or use part of an item, give the rest in player_gains with its id. An item's name says what it is, with \
+because an NPC wants it, or in time_changes by the rules for it (a thing they hold that their stated action cannot be \
+done holding — a full cup, a plate, a lit candle, when they climb out of a window, fight, swim — is dropped or spilled \
+there, with the action as the reason; a thing they would keep, such as keys, a weapon, a wallet or a letter they came \
+for, is put away, never dropped); when they give or use part of an item, give the rest in player_gains with its id. An item's name says what it is, with \
 lasting properties ('the incident report, signed'); how it is right now ('in hand', 'held to his ear') goes in its \
 state, never in its name. When a carried item changes (its state, a lasting property, or whether it is concealed on \
 the player), give it in player_gains with its id: it replaces that item, so never gain an item already carried \
