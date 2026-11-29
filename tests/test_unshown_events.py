@@ -154,3 +154,45 @@ def test_old_saves_load_with_no_struck_events(game):
     data = game.model_dump(mode="json")
     data.pop("struck_events")
     assert type(game).model_validate(data).struck_events == []
+
+
+def test_a_quote_from_another_event_strikes_nothing(game):
+    turn(
+        game,
+        [
+            UnshownEvent(
+                id="T1.1", kind=UnshownKind.ABSENT, quote="counts the seconds under her breath"
+            )
+        ],
+    )
+    assert ids(game)[LINE] == "T1.1" and game.struck_events == []
+
+
+def test_the_players_own_event_is_never_struck(game):
+    from agentic_tavern.game import knowledge as K
+    from agentic_tavern.game.enums import EventSource
+    from agentic_tavern.game.state import EventRecord
+
+    turn(game, [])
+    own = EventRecord(
+        id="T1.9",
+        turn=1,
+        actor_ids=[PLAYER_ID],
+        witness_ids=[PLAYER_ID, "lucy"],
+        description="Kael pockets the brass key",
+        source=EventSource.PLAYER,
+    )
+    game.ledger.append(own)
+    assert K.strike(game, [UnshownEvent(id="T1.9", quote="pockets the brass key")]) == []
+    assert own in game.ledger
+
+
+def test_quote_in_event_needs_half_of_the_quotes_words():
+    from agentic_tavern.game.knowledge import quote_in_event
+
+    event = (
+        "Gennady says the lift has not been theirs since the fourth floor, and carries the oysters"
+    )
+    assert quote_in_event("since the fourth floor", event)
+    assert not quote_in_event("rather than Directorate money", event)
+    assert not quote_in_event("", event)

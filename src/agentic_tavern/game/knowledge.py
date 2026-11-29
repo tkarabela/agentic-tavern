@@ -96,16 +96,28 @@ def player_knows(e: EventRecord) -> bool:
     return PLAYER_ID in knowers(e)
 
 
+QUOTE_COVER = 0.5  # TASK-060 (EXP-094): at least this share of a strike's quoted words must be in the event's text
+
+
+def quote_in_event(quote: str, description: str) -> bool:
+    """The editor's quote is from this event (an id it gave by mistake has another event's words, EXP-094)."""
+    q = _words(quote)
+    return bool(q) and len(q & _words(description)) / len(q) >= QUOTE_COVER
+
+
 def strike(game: GameState, unshown: Sequence[UnshownEvent]) -> list[StruckEvent]:
     """TASK-060: take the named events of this turn out of the ledger and every character's knowledge, and keep them
-    in ``game.struck_events``. Only an event of this turn the player knows is struck; any other id is ignored."""
+    in ``game.struck_events``. Only an event of this turn the player knows is struck, never the player's own (their
+    input shows it), and only when the quote is the event's own words; any other id is ignored."""
     from .state import StruckEvent  # noqa: PLC0415 - this module imports state for type checking only
 
-    candidates = {e.id: e for e in beat_events(game) if player_knows(e)}
+    candidates = {
+        e.id: e for e in beat_events(game) if player_knows(e) and e.source != EventSource.PLAYER
+    }
     struck: list[StruckEvent] = []
     for u in unshown:
         e = candidates.pop(u.id.strip().strip("[]"), None)
-        if e is None:
+        if e is None or not quote_in_event(u.quote, e.description):
             continue
         holders = sorted(cid for cid, ids in game.knowledge.items() if e.id in ids)
         for cid in holders:
