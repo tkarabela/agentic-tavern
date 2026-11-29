@@ -2649,6 +2649,67 @@
         "title": "CommitStep",
         "type": "object"
       },
+      "ConsolidateStep": {
+        "description": "TASK-055: one character's memories of a closed scene, from the record lane: the events it was given, the\nmemories kept and those the checks dropped (with why), or the call's ``error`` (it keeps its raw events).",
+        "properties": {
+          "character_id": {
+            "default": "",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "dropped": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DroppedMemory"
+            },
+            "title": "Dropped",
+            "type": "array"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "kind": {
+            "const": "consolidate",
+            "default": "consolidate",
+            "title": "Kind",
+            "type": "string"
+          },
+          "memories": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecord"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
+          "scene": {
+            "default": 0,
+            "title": "Scene",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "scene",
+          "character_id",
+          "events",
+          "memories",
+          "dropped",
+          "error"
+        ],
+        "title": "ConsolidateStep",
+        "type": "object"
+      },
       "ContinuityIssue": {
         "properties": {
           "fix": {
@@ -3053,6 +3114,53 @@
           "floor_beat"
         ],
         "title": "DirectorStep",
+        "type": "object"
+      },
+      "DroppedMemory": {
+        "description": "TASK-055: a memory the lane's checks refused after the repair, kept with the reasons (never shown to a role).",
+        "properties": {
+          "character_id": {
+            "title": "Character Id",
+            "type": "string"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "integer"
+          },
+          "source_event_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Event Ids",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "character_id",
+          "scene",
+          "turn",
+          "text",
+          "source_event_ids",
+          "reasons"
+        ],
+        "title": "DroppedMemory",
         "type": "object"
       },
       "EditRequest": {
@@ -4075,6 +4183,14 @@
             "title": "Current Step",
             "type": "string"
           },
+          "dropped_memories": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DroppedMemory"
+            },
+            "title": "Dropped Memories",
+            "type": "array"
+          },
           "entities": {
             "default": [],
             "items": {
@@ -4232,6 +4348,14 @@
             "title": "Ledger",
             "type": "array"
           },
+          "memories": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecord"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
           "milestone_active_since": {
             "additionalProperties": {
               "type": "integer"
@@ -4308,6 +4432,14 @@
               "$ref": "#/components/schemas/Pressure"
             },
             "title": "Pressure History",
+            "type": "array"
+          },
+          "record_due": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Record Due",
             "type": "array"
           },
           "run_id": {
@@ -4490,7 +4622,10 @@
           "gauge_log",
           "gauge_alerts",
           "mode",
-          "chat"
+          "chat",
+          "record_due",
+          "memories",
+          "dropped_memories"
         ],
         "title": "GameWorld",
         "type": "object"
@@ -5749,6 +5884,70 @@
         ],
         "title": "Materiality",
         "type": "string"
+      },
+      "MemoryRecord": {
+        "description": "TASK-055: what a character carries from a closed scene, written by the record lane from the events it knew of\nthat scene and checked in code (``memory``). Keyed by the scene and its source events, in the save's memory log.",
+        "properties": {
+          "about": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "About",
+            "type": "array"
+          },
+          "character_id": {
+            "title": "Character Id",
+            "type": "string"
+          },
+          "claim_by": {
+            "default": "",
+            "title": "Claim By",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "default": 5,
+            "title": "Importance",
+            "type": "integer"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "integer"
+          },
+          "source_event_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Event Ids",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "character_id",
+          "scene",
+          "turn",
+          "text",
+          "importance",
+          "source_event_ids",
+          "about",
+          "claim_by"
+        ],
+        "title": "MemoryRecord",
+        "type": "object"
       },
       "MemoryTrace": {
         "description": "[nlp] memory: the older events recalled for an actor.",
@@ -7960,6 +8159,7 @@
                 "chapter_opening": "#/components/schemas/NarrationStep",
                 "chat": "#/components/schemas/ChatStep",
                 "commit": "#/components/schemas/CommitStep",
+                "consolidate": "#/components/schemas/ConsolidateStep",
                 "continuity": "#/components/schemas/ContinuityStep",
                 "director": "#/components/schemas/DirectorStep",
                 "edit": "#/components/schemas/EditStep",
@@ -8027,6 +8227,9 @@
               },
               {
                 "$ref": "#/components/schemas/AsksStep"
+              },
+              {
+                "$ref": "#/components/schemas/ConsolidateStep"
               },
               {
                 "$ref": "#/components/schemas/ChatStep"

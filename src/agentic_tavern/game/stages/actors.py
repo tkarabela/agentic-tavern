@@ -70,6 +70,7 @@ async def _act(
                 settings=ctx.game,
                 nlp=ctx.nlp,
                 budget=planner_budget(ctx, "actor", system, ActorProposal),
+                consolidation=ctx.memory.consolidation,
             ),
             output=ActorProposal,
             trace=st.calls,

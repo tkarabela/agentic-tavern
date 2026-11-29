@@ -476,6 +476,16 @@ class NlpSettings:
 
 
 @dataclass(frozen=True)
+class MemorySettings:
+    """``[memory]`` (TASK-055): consolidation at scene close. On, the record lane writes one to five memories for each
+    character who witnessed a closing scene (a planner call each, stage ``consolidate``), and the actors are shown
+    those memories of earlier scenes in place of that many of their raw events. Off (the default until E10), no call
+    is made and every prompt is as without it."""
+
+    consolidation: bool = False
+
+
+@dataclass(frozen=True)
 class ServerSettings:
     """``[server]``: where ``agentic-tavern`` listens (read at startup)."""
 
@@ -517,7 +527,7 @@ def _section[T](table: dict, name: str, cls: type[T]) -> T:
 
 # --- all of it --------------------------------------------------------------------------------------------------
 
-_SECTIONS = ("models", "planner", "writer", "game", "chat", "nlp", "server")
+_SECTIONS = ("models", "planner", "writer", "game", "chat", "nlp", "memory", "server")
 
 
 @dataclass(frozen=True)
@@ -528,6 +538,7 @@ class Settings:
     game: GameSettings = field(default_factory=GameSettings)
     chat: ChatSettings = field(default_factory=ChatSettings)
     nlp: NlpSettings = field(default_factory=NlpSettings)
+    memory: MemorySettings = field(default_factory=MemorySettings)
     server: ServerSettings = field(default_factory=ServerSettings)
 
     def models(self) -> tuple[LLMConfig, LLMConfig]:
@@ -569,6 +580,7 @@ def load_settings(paths: Paths | None = None) -> Settings:
         game=_section(table, "game", GameSettings),
         chat=_section(table, "chat", ChatSettings),
         nlp=_section(table, "nlp", NlpSettings),
+        memory=_section(table, "memory", MemorySettings),
         server=_section(table, "server", ServerSettings),
     )
 

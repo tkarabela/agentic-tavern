@@ -173,6 +173,36 @@ class StruckEvent(BaseModel):
     knowers: list[str] = []  # who knew it before it was struck (``game.knowledge``)
 
 
+class MemoryRecord(BaseModel):
+    """TASK-055: what a character carries from a closed scene, written by the record lane from the events it knew of
+    that scene and checked in code (``memory``). Keyed by the scene and its source events, in the save's memory log."""
+
+    id: str  # 'M3.katya.1': the scene, the character, the memory's number
+    character_id: str
+    scene: int  # the scene it is a memory of
+    turn: int  # the turn that scene closed on
+    text: str
+    importance: int = 5  # 1 to 10
+    source_event_ids: list[
+        str
+    ] = []  # the ledger events it rests on: every one known to the character
+    about: list[str] = []  # the people it is about (character ids, 'player')
+    claim_by: str = (
+        ""  # it rests on what this person said, unconfirmed; empty: it is what the character saw
+    )
+
+
+class DroppedMemory(BaseModel):
+    """TASK-055: a memory the lane's checks refused after the repair, kept with the reasons (never shown to a role)."""
+
+    character_id: str
+    scene: int
+    turn: int
+    text: str
+    source_event_ids: list[str] = []
+    reasons: list[str] = []
+
+
 class NPCRuntime(BaseModel):
     mood: str = ""
     current_intent: str = ""
@@ -446,6 +476,11 @@ class GameWorld(BaseModel):
     # --- TASK-047: the mode the game is played in, and a chat game's card and persona (None in a staged game) ---
     mode: GameMode = GameMode.STAGED
     chat: ChatState | None = None
+    # --- TASK-055: the record lane (``record_lane``): the closed scenes whose record work is still to run, in order,
+    # and the memory log it writes (``memory``), with the memories its checks dropped; empty in older saves ---
+    record_due: list[int] = []
+    memories: list[MemoryRecord] = []
+    dropped_memories: list[DroppedMemory] = []
 
     @property
     def scene_turns(self) -> int:

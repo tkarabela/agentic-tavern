@@ -796,6 +796,28 @@ class AsksList(BaseModel):
     characters: list[CharacterAsks] = []
 
 
+class SceneMemory(BaseModel):
+    """TASK-055: one thing a character carries from a closed scene (kept as ``state.MemoryRecord``)."""
+
+    text: str = _f(
+        "The memory, one or two sentences, as the character would carry it: names, numbers and codes exactly as the "
+        "events have them; what someone said as what they said"
+    )
+    importance: int = _f("1 (a passing detail) to 10 (it changes what the character will do)", 5)
+    sources: list[int] = _f("The numbers of the events it comes from, at least one", [])
+    about: list[int] = _f("The numbers of the people it is about", [])
+    claim_by: int = _f(
+        "If it rests on what someone said that the scene does not confirm: that speaker's number; otherwise 0",
+        0,
+    )
+
+
+class SceneMemories(BaseModel):
+    """TASK-055: what one character carries from the scene that just closed."""
+
+    memories: list[SceneMemory] = _f("One to five, the most important first", [])
+
+
 # --- TASK-034: the outputs on a card with a calendar ----------------------------------------------------------------
 # Each shows a field the plain model keeps out of its schema, so the prompts of a card without a calendar do not change.
 

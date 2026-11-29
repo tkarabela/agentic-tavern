@@ -9,7 +9,7 @@ turns these into text.
 
 import math
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from agentic_tavern.models import PLAYER_ID
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from agentic_tavern.settings import GameSettings, NlpSettings
 
     from .llm_schemas import ActorProposal, CarriedItem, PlayerAction, UnshownEvent
-    from .state import Entry, EventRecord, GameState, StruckEvent
+    from .state import Entry, EventRecord, GameState, MemoryRecord, StruckEvent
 
 WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
 EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
@@ -224,6 +224,22 @@ def mentioning(game: GameState, cid: str, name: str) -> list[EventRecord]:
     return [e for e in game.ledger if e.id not in knows and pattern.search(e.description)]
 
 
+def memories_shown(
+    game: GameState, cid: str, listed: Sequence[EventRecord], always: set[str]
+) -> tuple[list[EventRecord], list[MemoryRecord]]:
+    """TASK-055 (``[memory] consolidation``): of the events an actor's prompt lists (``listed_events``), those it
+    keeps raw (the always-listed ones, and those of scenes the character has no memories of, the current scene among
+    them), and the memories shown in place of the rest: as many as the events they replace, the most important
+    first and among equals the most recent, in the order they were made."""
+    mine = [m for m in game.memories if m.character_id == cid]
+    scenes = {m.scene for m in mine}
+    raw = [e for e in listed if e.id in always or e.scene not in scenes]
+    slots = len(listed) - len(raw)
+    order = {m.id: i for i, m in enumerate(mine)}
+    best = sorted(mine, key=lambda m: (-m.importance, -order[m.id]))[: max(slots, 0)]
+    return raw, sorted(best, key=lambda m: order[m.id])
+
+
 def _recent_window(rest: list[EventRecord], recent: int, chunk: int) -> int:
     """How many of ``rest`` (oldest first) fall out of a recent window of ``recent`` events dropped ``chunk`` at a
     time: the list only grows at its end between drops, so a server's prefix cache keeps matching."""
@@ -323,3 +339,121 @@ def proposal_evidence(game: GameState, cid: str, proposal: ActorProposal) -> lis
     scored.sort(key=lambda x: (-x[0], -x[1].turn))
     floor = scored[0][0] * EVIDENCE_RELATIVE if scored else 0.0
     return [e for score, e in scored[:EVIDENCE_EVENTS] if score >= floor]
+
+
+# --- the leak guard (TASK-055.3) ------------------------------------------------------------------
+# One function of a viewer and a text, for every reader of per-viewer text (memories now; held facts, budgeted
+# retrieval and per-character summaries later, RES-006 §6). It never rewrites anything: it reports spans and reasons.
+
+_APOS = "'’"  # noqa: RUF001 - a straight and a curly apostrophe
+_CAPITAL = re.compile(rf"[A-Z][\w{_APOS}-]*")
+_CAPS = re.compile(r"\b[A-Z][A-Z0-9-]{2,}\b")  # a run of capitals: 'SOLSTICE', 'MV-7'
+_CODE = re.compile(r"\b[\w-]*\d[\w:./-]*")  # anything with a digit in it: '314', '2:45', 'C-17'
+# after these (or at the start) a capital starts a sentence or a quote: the stops, quotes, brackets and dashes
+_OPENS = ".!?:;\"“”‘'([—–-"  # noqa: RUF001 - deliberate quotes and dashes
+_HONORIFIC = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|St|Capt|Col|Lt|Sgt|Prof|Fr)\.$")
+_SHORT_ENTITY = 4  # registry names shorter than this (letters) are too common to count
+
+
+def distinctive(text: str, *, initial: bool = False) -> set[str]:
+    """The tokens of ``text`` that name or identify something, lower-cased: capitalised words that do not start a
+    sentence or a quote (``initial``: those too), a possessive cut off; runs of capitals; numbers and codes."""
+    out = set()
+    for m in _CAPITAL.finditer(text):
+        before = text[: m.start()].rstrip()
+        opens = not before or (before[-1] in _OPENS and not _HONORIFIC.search(before))
+        if (initial or not opens) and any(c.islower() for c in m.group()):
+            out.add(re.sub(rf"[{_APOS}]s$", "", m.group()))
+    out |= set(_CAPS.findall(text))
+    out |= {t.strip(".:/-") for t in _CODE.findall(text)}
+    return {t.lower() for t in out if t.strip(f".:/-{_APOS}") and t.lower() not in _TITLES}
+
+
+def _entity_names(game: GameState) -> list[str]:
+    """The registry's names and aliases (TASK-035) and the cast's names, each without a leading article."""
+    from .ids import cast  # noqa: PLC0415 - ids imports this module
+
+    names = []
+    for raw in [x for e in game.entities for x in (e.name, *e.aliases)] + [
+        c.name for c in cast(game)
+    ]:
+        n = re.sub(r"^(?:the|a|an)\s+", "", raw.strip(), flags=re.IGNORECASE).lower()
+        if len(re.sub(r"\W", "", n)) >= _SHORT_ENTITY and n not in names:
+            names.append(n)
+    return names
+
+
+def phrase(name: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+
+
+def tokens(text: str) -> set[str]:
+    """Every word and code of ``text``, lower-cased (what a viewer's text is searched with)."""
+    low = text.lower()
+    return set(re.findall(rf"[\w{_APOS}-]+", low)) | {t.strip(".:/-") for t in _CODE.findall(low)}
+
+
+def viewer_text(game: GameState, viewer: str) -> str:
+    """Everything ``viewer`` may know, as one text: the events it knows, its card's record (or the player's
+    profile), and what it perceived of the transcript."""
+    ids = set(game.knowledge.get(viewer, []))
+    parts = [e.description for e in game.ledger if e.id in ids]
+    if viewer == PLAYER_ID:
+        parts.append(game.player.model_dump_json())
+    else:
+        from .ids import cast  # noqa: PLC0415 - ids imports this module
+
+        parts += [c.model_dump_json() for c in cast(game) if c.id == viewer]
+    parts += [
+        seen_by(e, viewer)
+        for e in game.transcript
+        if witnessed(e, viewer) and e.kind != EntryKind.STEP
+    ]
+    return "\n".join(parts)
+
+
+class Leak(NamedTuple):
+    span: str  # as it appears in the text
+    reason: str
+
+
+def leaks(game: GameState, viewer: str, text: str, known_text: str | None = None) -> list[Leak]:
+    """The spans of ``text`` that ``viewer`` cannot know: a registry name or alias, a capitalised name, a number or a
+    code that occurs in events of the game ``viewer`` does not know, and nowhere in what it knows (``viewer_text``;
+    ``known_text`` passes it in when one viewer's texts are checked in a row)."""
+    knows = known_text if known_text is not None else viewer_text(game, viewer)
+    ids = set(game.knowledge.get(viewer, []))
+    hidden = [e for e in game.ledger if e.id not in ids]
+    if not hidden or not text.strip():
+        return []
+    known_tokens = tokens(knows)
+    out: list[Leak] = []
+    seen: set[str] = set()
+
+    def report(span: str, where: list[EventRecord]) -> None:
+        if span.lower() in seen:
+            return
+        seen.add(span.lower())
+        out.append(
+            Leak(
+                span,
+                f"only in events the character does not know ({', '.join(e.id for e in where[:3])})",
+            )
+        )
+
+    for name in _entity_names(game):
+        pattern = phrase(name)
+        if (m := pattern.search(text)) and not pattern.search(knows):
+            where = [e for e in hidden if pattern.search(e.description)]
+            if where:
+                report(m.group(), where)
+    mine = distinctive(text, initial=True) - known_tokens
+    if mine:
+        found: dict[str, list[EventRecord]] = {}
+        for e in hidden:
+            for tok in distinctive(e.description) & mine:
+                found.setdefault(tok, []).append(e)
+        for tok, where in found.items():
+            m = phrase(tok).search(text)
+            report(m.group() if m else tok, where)
+    return out

@@ -28,7 +28,7 @@ from .llm_schemas import (
     UnshownEvent,
 )
 from .migrations import STEP_RENAMES, upgrade_step
-from .state import AskItem, EventRecord, NPCRuntime
+from .state import AskItem, DroppedMemory, EventRecord, MemoryRecord, NPCRuntime
 
 
 class SeedStep(BaseModel):
@@ -238,6 +238,19 @@ class AsksStep(BaseModel):
     error: str = ""
 
 
+class ConsolidateStep(BaseModel):
+    """TASK-055: one character's memories of a closed scene, from the record lane: the events it was given, the
+    memories kept and those the checks dropped (with why), or the call's ``error`` (it keeps its raw events)."""
+
+    kind: Literal[StepKind.CONSOLIDATE] = StepKind.CONSOLIDATE
+    scene: int = 0
+    character_id: str = ""
+    events: list[str] = []  # the scene's events it knows, as numbered in the request
+    memories: list[MemoryRecord] = []
+    dropped: list[DroppedMemory] = []
+    error: str = ""
+
+
 class ChatStep(BaseModel):
     """TASK-047: a chat game's writer call: the preset it was built from and what the request left out."""
 
@@ -318,6 +331,7 @@ StepData = Annotated[
     | ValidateStep
     | PromoteStep
     | AsksStep
+    | ConsolidateStep
     | ChatStep
     | EditStep
     | KeeperStep

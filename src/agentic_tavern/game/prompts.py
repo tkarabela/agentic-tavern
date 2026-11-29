@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, FinaleRead, PlayerAction
-    from .state import AskItem, Entry, EventRecord, GameState, PendingRecord
+    from .state import AskItem, Entry, EventRecord, GameState, MemoryRecord, PendingRecord
     from .world import Question
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
@@ -395,8 +395,51 @@ def known_events_section(
 ) -> B.Section:
     """EVENTS YOU KNOW ABOUT (``known_events``): over budget the oldest events give way first, 10 at a time, but
     for the character's seed events and the reveals made to it."""
+    return memory_sections(game, cid, settings, recalled, nlp=nlp)[-1]
+
+
+ACTOR_KEEP_MEMORIES = 10  # TASK-055: memories of earlier scenes an actor keeps over budget
+
+
+def memory_sections(
+    game: GameState,
+    cid: str,
+    settings: GameSettings = DEFAULT_GAME,
+    recalled: Sequence[EventRecord] | None = None,
+    *,
+    nlp: NlpSettings = DEFAULT_NLP,
+    consolidation: bool = False,
+) -> list[B.Section]:
+    """The actor's memory: EVENTS YOU KNOW ABOUT, and with ``consolidation`` (``[memory]``, TASK-055) before it
+    WHAT YOU REMEMBER OF EARLIER SCENES, which takes the place of that many raw events of the scenes the character
+    has memories of (``K.memories_shown``). Without it, or without memories yet, the one section as before."""
     listed, omitted = K.listed_events(game, cid, settings, nlp, recalled)
     _, always, _ = K.known(game, cid)
+    out = []
+    if consolidation:
+        raw, shown = K.memories_shown(game, cid, listed, always)
+        if shown:
+            omitted += len(listed) - len(raw)
+            listed = raw
+            out.append(
+                B.Section(
+                    "WHAT YOU REMEMBER OF EARLIER SCENES:\n",
+                    [
+                        f"- (scene {m.scene + 1}) {m.text}"
+                        + (f" (as {name_of(game, m.claim_by)} told it)" if m.claim_by else "")
+                        for m in shown
+                    ],
+                    "\n\n",
+                    priority=1,
+                    keep=ACTOR_KEEP_MEMORIES,
+                    chunk=5,
+                )
+            )
+    out.append(_events_section(listed, always, omitted))
+    return out
+
+
+def _events_section(listed: Sequence[EventRecord], always: set[str], omitted: int) -> B.Section:
     return B.Section(
         "EVENTS YOU KNOW ABOUT:\n",
         [f"- [{e.id}] {e.description}" for e in listed],
@@ -1114,8 +1157,9 @@ def actor_user(
     settings: GameSettings = DEFAULT_GAME,
     nlp: NlpSettings = DEFAULT_NLP,
     budget: int = 0,
+    consolidation: bool = False,
 ) -> str:
-    """``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
+    """``budget``: the prompt's token budget (``budget.fit``; 0: none). ``consolidation``: ``[memory]`` (TASK-055)."""
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
     perceived = K.perceived_by(action, cid) or "(nothing you could make out)"
@@ -1129,9 +1173,8 @@ def actor_user(
         pressure = Pressure.LOW
     return B.fit(
         [
-            known_events_section(
-                game, cid, settings, recalled, nlp=nlp
-            ),  # append-only: grows at the end
+            # memories change only at a scene's close; the events are append-only: they grow at the end
+            *memory_sections(game, cid, settings, recalled, nlp=nlp, consolidation=consolidation),
             B.Section(f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\n"),
             transcript_section(game, "WHAT YOU HAVE WITNESSED RECENTLY:\n", viewer=cid),
             B.Section(
@@ -2255,4 +2298,64 @@ def asks_user(game: GameState, budget: int = 0) -> str:
             ),
         ],
         budget,
+    )
+
+
+# --- consolidation at scene close (TASK-055) ----------------------------------------------------------------------
+
+CONSOLIDATE_SYSTEM = """You keep the memory of {name}, a character in an interactive story. A scene has just ended. \
+From what {name} knows of it (the numbered events, which are all {name} knows), write the one to five things {name} \
+will carry from it: what was promised, owed, agreed or refused; what someone revealed, admitted or lied about; what \
+{player} (the player) said about themselves; what changed between {name} and the others; what {name} learnt or now \
+means to do. Leave out gestures, poses and small talk, and what {name}'s earlier memories already hold.
+
+- Write each memory as {name} would carry it, in the third person, in one or two sentences, with the names, numbers, \
+sums, codes and times exactly as the events have them.
+- What someone said stays what they said: "Mara said the debt was paid", not "the debt was paid". If it rests on \
+what someone said and the scene does not confirm it, give that speaker's number in claim_by; otherwise 0.
+- Only what the events say: never add a detail, a name or a reason they do not have.
+- sources: the numbers of the events each memory comes from, at least one. about: the numbers of the people it is \
+about (from the people list).
+- importance: 1 for a passing detail, 5 for something {name} will want to remember, 10 for what changes what {name} \
+will do."""
+
+
+def consolidate_system(game: GameState, cid: str) -> str:
+    return CONSOLIDATE_SYSTEM.format(name=name_of(game, cid), player=game.player.name)
+
+
+def consolidate_user(
+    game: GameState,
+    cid: str,
+    scene: int,
+    events: Sequence[EventRecord],
+    people: Sequence[str],
+    perceived: Sequence[str],
+    earlier: Sequence[MemoryRecord],
+) -> str:
+    """One character's consolidation request (``memory.build``): who it is, the people in what it knows, its latest
+    memories, what it perceived of the player, and the scene's events it knows, numbered."""
+    name = name_of(game, cid)
+    c = characters(game).get(cid)
+    rt = game.npc_state.get(cid)
+    sheet = f"{name}: {c.summary if c else ''}".strip()
+    if rt and rt.stance_toward_player:
+        sheet += f"\nStance toward {game.player.name}: {rt.stance_toward_player}"
+    roster = []
+    for i, p in enumerate(people, 1):
+        role = " (you)" if p == cid else " (the player)" if p == PLAYER_ID else ""
+        roster.append(f"{i}. {name_of(game, p)}{role}")
+    lines = []
+    for i, e in enumerate(events, 1):
+        tags = [f"turn {e.turn}"] + (["told to you"] if e.source == EventSource.REVEAL else [])
+        tags += [] if e.public else ["private"]
+        lines.append(f"{i}. [{', '.join(tags)}] {e.description}")
+    memories = "\n".join(f"- (scene {m.scene + 1}) {m.text}" for m in earlier)
+    seen = "\n".join(f"- {x}" for x in perceived)
+    return (
+        f"WHO YOU KEEP THE MEMORY OF:\n{sheet}\n\nPEOPLE:\n" + "\n".join(roster) + "\n\n"
+        f"{name.upper()}'S LATEST MEMORIES OF EARLIER SCENES:\n{memories or '(none yet)'}\n\n"
+        f"WHAT {name.upper()} PERCEIVED OF {game.player.name.upper()} IN THIS SCENE:\n{seen or '(nothing)'}\n\n"
+        f"THE SCENE THAT ENDED (scene {scene + 1}), AS {name.upper()} KNOWS IT:\n"
+        + "\n".join(lines)
     )
