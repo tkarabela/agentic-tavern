@@ -74,6 +74,15 @@ def test_leaving_keeps_the_clock_s_minute(game):
     assert p.left_minute == minute
 
 
+def test_a_skip_on_the_way_back_is_time_away(game):
+    # EXP-088's Leo T18: the player skips to the next afternoon and is back at the diner on the same turn
+    _go(game, location="the kitchen")
+    kitchen = game.scene.place_id
+    _go(game, location="the cellar")
+    _go(game, place_id=kitchen, elapsed=Elapsed.AN_HOUR)
+    assert "left about an hour ago" in PL.planner_place(game)
+
+
 def test_the_time_away_does_not_grow_while_the_scene_stays(game):
     _left_in_the_kitchen(game, hours=3)
     for _ in range(2):

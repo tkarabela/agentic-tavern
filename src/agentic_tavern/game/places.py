@@ -791,8 +791,7 @@ def arrive(game: GameState, pid: str, *, entering: bool = True) -> int:
     if entering:
         p.previous_visit = last
         p.arrived_turn = game.turn
-        # the time away is fixed at the arrival: it does not grow while the scene stays
-        p.away_minutes = SC.now(SC.of(game)) - p.left_minute if p.left_minute >= 0 else -1
+        p.away_minutes = -1  # set by ``came_back`` once the clock has taken the arrival's step
     p.visited_turn = game.turn
     return last
 
@@ -801,6 +800,14 @@ def leave(game: GameState, pid: str) -> None:
     """TASK-040.1: the scene leaves ``pid`` this turn; the clock's minute is kept, for the time away on a return."""
     if (p := place(game, pid)) is not None:
         p.left_minute = SC.now(SC.of(game))
+
+
+def came_back(game: GameState) -> None:
+    """TASK-040.1: on the arrival turn, after the clock's step (a skip on the way back is time away too), the time
+    the scene's place was left is fixed: it does not grow while the scene stays."""
+    p = here(game)
+    if p is not None and p.arrived_turn == game.turn and p.left_minute >= 0:
+        p.away_minutes = SC.now(SC.of(game)) - p.left_minute
 
 
 def first_back(game: GameState) -> bool:
@@ -851,10 +858,17 @@ def planner_place(game: GameState) -> str:
     up = place(game, p.parent_id)
     lines = [E.label(game, p.id) + (f", in {E.label(game, up.id)}" if up is not None else "")]
     if 0 <= p.previous_visit < game.turn:
-        left = f", left {T.span_words(p.away_minutes)} ago" if p.away_minutes > 0 else ""
-        lines.append(
-            f"Back here: last played at turn {p.previous_visit}{left}; what was left here is listed below"
-        )
+        if p.away_minutes > 0 and p.arrived_turn == game.turn - 1:
+            # TASK-040.2: the first beat back, when what the time away did to the things may be said
+            lines.append(
+                f"Back here: last played at turn {p.previous_visit}, left {T.span_words(p.away_minutes)} ago; "
+                "what was left here is listed below as it was left: what that time did to it goes in time_changes"
+            )
+        else:
+            left = f", left {T.span_words(p.away_minutes)} ago" if p.away_minutes > 0 else ""
+            lines.append(
+                f"Back here: last played at turn {p.previous_visit}{left}; what was left here is listed below"
+            )
     if ways := leads_to(game, p.id):
         lines.append(f"Leads to: {ways}")
     if p.note:

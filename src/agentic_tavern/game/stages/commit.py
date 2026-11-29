@@ -291,6 +291,8 @@ def commit(
     # TASK-042: every turn moves the clock on, by the beat's labelled step or the default of the player's input; the
     # label is rendered from it. A step of a while or more moves the time on for what the player holds
     step_taken, days, clock = SC.commit(game, res, action, moved=moved)
+    if moved:
+        PL.came_back(game)  # TASK-040.1: the time away, with the arrival's own step
     elapsed = step_taken.minutes >= SC.STEP_MINUTES[Elapsed.A_WHILE]
     if days and (turned := cal.turn_to(game, SC.of(game).first_day + SC.day(SC.of(game)))):
         kept = [eid for eid in played if game.calendar_played.get(eid) == game.turn]

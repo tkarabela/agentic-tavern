@@ -1225,9 +1225,11 @@ When that changes, give the complete new list in scene_update.objects, each list
 ('[i4] the planner, closed'), a new thing without one. A thing is in one place: never list here a thing that is \
 elsewhere or carried. What the player puts down here goes in player_loses and in the list with its id; what they \
 take from here goes in player_gains with its id. A place keeps its things: on a move to a new place, list what is \
-there; back in a known place, what was left there is still there as it was, and the list only adds what is new.
+there; back in a known place, what was left there is still there as it was, and the list only adds what is new: what \
+the time away did to it is never a new wording in the list, it goes in time_changes.
 - What time does to things (time_changes, each by its id with a reason): on the first beat back in a place ('Back \
-here: … left … ago'), what that time would do to what was left there — food goes stale or is eaten, a drink goes \
+here: … left … ago'), what that time would do to what was left there, judged by how long it was and what the place \
+is (a diner's tables are cleared within the hour, a farmhouse kitchen keeps a loaf for a day) — food goes stale or is eaten, a drink goes \
 flat or is drunk, a candle or fire burns out, ice melts, a warm kettle or engine goes cold, a thing of value left in \
 a public place is taken or handed in (to a listed place: its id in to). Change nothing in a locked or private place \
 without a reason the story gives, and nothing the story needs as it was (a clue, a thing an open thread names). On a \
