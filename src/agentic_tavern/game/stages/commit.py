@@ -27,7 +27,7 @@ from agentic_tavern.game.enums import (
 from agentic_tavern.game.ids import cast as cast_of
 from agentic_tavern.game.ids import is_adhoc, register_all, resolve, resolve_one
 from agentic_tavern.game.prose_checks import proper_nouns
-from agentic_tavern.game.record_lane import queue_scene
+from agentic_tavern.game.record_lane import queue_scene, queue_turn
 from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import CommitStep
 from agentic_tavern.game.transcript import audience, step
@@ -581,6 +581,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             changes.scene_closed
         ):  # TASK-055: the closed scene's record work goes to the lane, after the prose
             queue_scene(game, ctx, game.scene_index - 1)
+        queue_turn(
+            game, ctx
+        )  # TASK-056: this turn's facts, read after the prose and the continuity review
         changes.nlp_names = names_trace
         lines = changes.model_dump(exclude={"kind", "nlp_names"})
         st.summary = (

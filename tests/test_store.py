@@ -740,3 +740,84 @@ def test_an_undo_while_the_lane_runs_cancels_it(client, services, base_state, mo
     time.sleep(0.15)
     assert mems(services, gid) == ["scene 0"]
     assert services.storage.games.load(gid).turn == 1
+
+
+def fact_turns(monkeypatch):
+    """TASK-056: a turn that queues its facts; a lane that writes one fact per queued turn, after a pause."""
+    from agentic_tavern.game import record_lane
+    from agentic_tavern.game.state import FactRecord
+
+    async def fake_turn(game, text, ctx):
+        game.turn += 1
+        transcript.add(game, EntryKind.PLAYER, text=text)
+        transcript.add(game, EntryKind.PROSE, text=f"prose {game.turn}")
+        game.facts_due.append(game.turn)
+
+    runs = iter(range(1, 100))
+
+    async def fake_lane(game, ctx):
+        while game.facts_due:
+            await asyncio.sleep(0.05)
+            t = game.facts_due.pop(0)
+            value = f"turn {t}, run {next(runs)}"  # a rerun of a turn writes another fact
+            game.facts.append(
+                FactRecord(id=f"F{t}.1", predicate="other", value=value, event_id=f"T{t}.1")
+            )
+            game.touch()
+
+    monkeypatch.setattr(sessions, "run_turn", fake_turn)
+    monkeypatch.setattr(record_lane, "run_pending", fake_lane)
+
+
+def facts_of(services, gid) -> list[str]:
+    return [f.value for f in services.storage.games.load(gid).facts]
+
+
+def settle_facts(services, gid, n):
+    import time
+
+    for _ in range(200):
+        if len(facts_of(services, gid)) >= n:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the lane did not finish")
+
+
+def test_undo_cuts_the_fact_log(client, services, base_state, monkeypatch):
+    fact_turns(monkeypatch)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")
+    play(client, gid, "two")
+    settle_facts(services, gid, 2)
+    assert client.post(f"/api/games/{gid}/undo").json() == {"turn": 1}
+    assert facts_of(services, gid) == ["turn 1, run 1"]
+
+
+def test_a_swipe_cuts_the_fact_log(client, services, base_state, monkeypatch):
+    import time
+
+    fact_turns(monkeypatch)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")
+    play(client, gid, "two")
+    settle_facts(services, gid, 2)
+    assert client.post(f"/api/games/{gid}/reroll").status_code == 202
+    for _ in range(200):  # the rerun turn's facts, in place of the old ones
+        if facts_of(services, gid)[-1:] == ["turn 2, run 3"]:
+            break
+        time.sleep(0.01)
+    assert facts_of(services, gid) == ["turn 1, run 1", "turn 2, run 3"]
+    assert client.post(f"/api/games/{gid}/swipe", json={"index": 0}).status_code == 200
+    assert facts_of(services, gid) == ["turn 1, run 1", "turn 2, run 2"]
+
+
+def test_a_fork_cuts_the_fact_log(client, services, base_state, monkeypatch):
+    fact_turns(monkeypatch)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")
+    play(client, gid, "two")
+    settle_facts(services, gid, 2)
+    fork = client.post(f"/api/games/{gid}/fork", json={"turn": 1}).json()["game_id"]
+    assert facts_of(services, fork) == ["turn 1, run 1"]
+    got = client.get(f"/api/games/{fork}/facts").json()
+    assert [v["fact"]["value"] for v in got["now"]] == ["turn 1, run 1"] and got["outdated"] == []

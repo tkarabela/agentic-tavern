@@ -34,6 +34,7 @@ STEP_TITLES = {
     StepKind.CHAPTER_OPENING: "Chapter opening plan",
     StepKind.ASKS: "Asks list",
     StepKind.CONSOLIDATE: "Memories",
+    StepKind.CHRONICLE: "Facts",
 }
 
 

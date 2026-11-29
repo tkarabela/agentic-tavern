@@ -51,6 +51,7 @@ class StepKind(StrEnum):
     CONSOLIDATE = (
         "consolidate"  # TASK-055: one character's memories of a closed scene (the record lane)
     )
+    CHRONICLE = "chronicle"  # TASK-056: the facts of a turn or a closed scene (the record lane)
     CHAT = "chat"  # TASK-047: a chat game's writer call
     EDIT = "edit"  # TASK-047.8: a message of a chat game edited by the player
     KEEPER = "keeper"  # TASK-048.2: the chat's book kept after a reply

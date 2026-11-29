@@ -485,6 +485,26 @@ class MemorySettings:
     consolidation: bool = False
 
 
+FACT_CADENCES = ("turn", "scene")
+
+
+@dataclass(frozen=True)
+class FactsSettings:
+    """``[facts]`` (TASK-056): the fact store. On, the record lane's chronicler (a planner call, stage ``chronicler``)
+    reads the accepted events of each turn (``cadence = "turn"``) or of each closed scene (``"scene"``, one call at
+    its close: for a slow local model) and writes the lasting facts they establish; code checks them, supersedes the
+    old versions and derives who holds each. It stores and shows facts and changes no prompt of the turn. Off (the
+    default), no call is made."""
+
+    enabled: bool = False
+    cadence: str = "turn"
+
+    def __post_init__(self) -> None:
+        if self.cadence not in FACT_CADENCES:
+            msg = f"cadence must be one of {', '.join(FACT_CADENCES)}, got {self.cadence!r}"
+            raise ValueError(msg)
+
+
 @dataclass(frozen=True)
 class ServerSettings:
     """``[server]``: where ``agentic-tavern`` listens (read at startup)."""
@@ -527,7 +547,7 @@ def _section[T](table: dict, name: str, cls: type[T]) -> T:
 
 # --- all of it --------------------------------------------------------------------------------------------------
 
-_SECTIONS = ("models", "planner", "writer", "game", "chat", "nlp", "memory", "server")
+_SECTIONS = ("models", "planner", "writer", "game", "chat", "nlp", "memory", "facts", "server")
 
 
 @dataclass(frozen=True)
@@ -539,6 +559,7 @@ class Settings:
     chat: ChatSettings = field(default_factory=ChatSettings)
     nlp: NlpSettings = field(default_factory=NlpSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
+    facts: FactsSettings = field(default_factory=FactsSettings)
     server: ServerSettings = field(default_factory=ServerSettings)
 
     def models(self) -> tuple[LLMConfig, LLMConfig]:
@@ -581,6 +602,7 @@ def load_settings(paths: Paths | None = None) -> Settings:
         chat=_section(table, "chat", ChatSettings),
         nlp=_section(table, "nlp", NlpSettings),
         memory=_section(table, "memory", MemorySettings),
+        facts=_section(table, "facts", FactsSettings),
         server=_section(table, "server", ServerSettings),
     )
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The world beside the chat: scene, cast, places, the clock, gauges, who knows what, each character's memories, the
-// arc, the ledger, the token usage, the raw JSON.
+// facts and who holds them, the arc, the ledger, the token usage, the raw JSON.
 import { computed, ref, watch } from "vue";
 
 import { storageGet, storageSet } from "@/lib/storage";
@@ -8,6 +8,7 @@ import { useGameStore } from "@/stores/game";
 
 import ArcPanel from "./panels/ArcPanel.vue";
 import CastPanel from "./panels/CastPanel.vue";
+import FactsPanel from "./panels/FactsPanel.vue";
 import GaugesPanel from "./panels/GaugesPanel.vue";
 import KnowledgePanel from "./panels/KnowledgePanel.vue";
 import LedgerPanel from "./panels/LedgerPanel.vue";
@@ -25,6 +26,7 @@ const PANELS = [
   ["gauges", "Gauges"],
   ["knowledge", "Knowledge"],
   ["memories", "Memories"],
+  ["facts", "Facts"],
   ["arc", "Arc"],
   ["ledger", "Ledger"],
   ["usage", "Usage"],
@@ -70,6 +72,7 @@ watch(picked, (p) => {
     <GaugesPanel v-else-if="panel === 'gauges'" :world="game.world" />
     <KnowledgePanel v-else-if="panel === 'knowledge'" :world="game.world" :characters="game.characters" />
     <MemoriesPanel v-else-if="panel === 'memories'" :world="game.world" />
+    <FactsPanel v-else-if="panel === 'facts'" />
     <ArcPanel v-else-if="panel === 'arc'" :world="game.world" />
     <LedgerPanel v-else-if="panel === 'ledger'" :world="game.world" />
     <UsagePanel v-else-if="panel === 'usage'" />

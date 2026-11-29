@@ -233,6 +233,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/facts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Game Facts
+     * @description TASK-056: the fact store's views: what holds now, what each character holds (stale versions included), who
+     *     holds an old version, and what the checks refused.
+     */
+    get: operations["game_facts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}/fork": {
     parameters: {
       query?: never;
@@ -2009,6 +2030,43 @@ export interface components {
        */
       tokens: number;
     };
+    /**
+     * ChronicleStep
+     * @description TASK-056: the chronicler's facts of a turn or a closed scene, from the record lane: the events it was given, the
+     *     facts kept and those code refused (with why), or the call's ``error`` (no facts for that span).
+     */
+    ChronicleStep: {
+      /**
+       * Error
+       * @default
+       */
+      error: string;
+      /**
+       * Events
+       * @default []
+       */
+      events: string[];
+      /**
+       * Facts
+       * @default []
+       */
+      facts: components["schemas"]["FactRecord"][];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "chronicle";
+      /**
+       * Refused
+       * @default []
+       */
+      refused: components["schemas"]["RefusedFact"][];
+      /**
+       * Unit
+       * @default
+       */
+      unit: string;
+    };
     /** ClockReadout */
     ClockReadout: {
       /** Day */
@@ -2761,11 +2819,86 @@ export interface components {
      */
     EventSource: "seed" | "player" | "npc" | "gm" | "reveal";
     /**
+     * FactRecord
+     * @description TASK-056 (RES-006 §6): one lasting fact an accepted event established, written by the record lane's chronicler
+     *     and checked in code (``facts``). The log is in the save, appended to in ledger order and keyed by the event, so undo,
+     *     swipes and forks cut it with the state. Who holds it is never stored: it is whoever knows ``event_id``
+     *     (``game.knowledge``), so a character who missed the event that ends or replaces it still holds this version.
+     */
+    FactRecord: {
+      /**
+       * Closed By
+       * @default
+       */
+      closed_by: string;
+      /** Event Id */
+      event_id: string;
+      /** Id */
+      id: string;
+      /**
+       * Kind
+       * @default established
+       * @enum {string}
+       */
+      kind: "established" | "claim" | "ends";
+      /**
+       * Object Id
+       * @default
+       */
+      object_id: string;
+      /** Predicate */
+      predicate: string;
+      /**
+       * Provenance
+       * @default saw
+       * @enum {string}
+       */
+      provenance: "saw" | "told_by" | "inferred";
+      /**
+       * Speaker
+       * @default
+       */
+      speaker: string;
+      /**
+       * Subject Id
+       * @default
+       */
+      subject_id: string;
+      /**
+       * Subject Name
+       * @default
+       */
+      subject_name: string;
+      /**
+       * Text
+       * @default
+       */
+      text: string;
+      /**
+       * Valid From
+       * @default 0
+       */
+      valid_from: number;
+      /** Valid To */
+      valid_to: number | null;
+      /**
+       * Value
+       * @default
+       */
+      value: string;
+    };
+    /**
      * FactSource
      * @description Where a character's knowledge comes from.
      * @enum {string}
      */
     FactSource: "card" | "inferred";
+    /** FactView */
+    FactView: {
+      fact: components["schemas"]["FactRecord"];
+      /** Holders */
+      holders: string[];
+    };
     /**
      * Feasibility
      * @enum {string}
@@ -2841,6 +2974,23 @@ export interface components {
     GameCreated: {
       /** Game Id */
       game_id: string;
+    };
+    /**
+     * GameFacts
+     * @description The fact store's views for the side panel: what holds now, what each character holds, who holds an old
+     *     version, and what the checks refused.
+     */
+    GameFacts: {
+      /** Held */
+      held: {
+        [key: string]: components["schemas"]["HeldFact"][];
+      };
+      /** Now */
+      now: components["schemas"]["FactView"][];
+      /** Outdated */
+      outdated: components["schemas"]["OutdatedFact"][];
+      /** Refused */
+      refused: components["schemas"]["RefusedFact"][];
     };
     /**
      * GameMode
@@ -3080,6 +3230,16 @@ export interface components {
        */
       extras: components["schemas"]["CharacterRecord"][];
       /**
+       * Facts
+       * @default []
+       */
+      facts: components["schemas"]["FactRecord"][];
+      /**
+       * Facts Due
+       * @default []
+       */
+      facts_due: number[];
+      /**
        * Finale Ending
        * @default
        */
@@ -3238,6 +3398,11 @@ export interface components {
        * @default []
        */
       record_due: number[];
+      /**
+       * Refused Facts
+       * @default []
+       */
+      refused_facts: components["schemas"]["RefusedFact"][];
       /** Run Id */
       run_id: string;
       scene: components["schemas"]["SceneSnapshot"];
@@ -3578,6 +3743,20 @@ export interface components {
     HTTPValidationError: {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
+    };
+    /**
+     * HeldFact
+     * @description A fact as one character holds it: ``current`` (it holds), ``outdated`` (replaced or ended by an event the
+     *     character does not know: it still believes it) or ``past`` (it knows the fact no longer holds).
+     */
+    HeldFact: {
+      closed_by: components["schemas"]["FactRecord"] | null;
+      fact: components["schemas"]["FactRecord"];
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "current" | "outdated" | "past";
     };
     /** IngestRequest */
     IngestRequest: {
@@ -4524,6 +4703,17 @@ export interface components {
       provisional: string;
     };
     /**
+     * OutdatedFact
+     * @description A replaced or ended fact, the fact that closed it, and who still holds the old version (dramatic material for
+     *     the director, RES-006 §6).
+     */
+    OutdatedFact: {
+      closed_by: components["schemas"]["FactRecord"];
+      fact: components["schemas"]["FactRecord"];
+      /** Holders */
+      holders: string[];
+    };
+    /**
      * PendingAct
      * @description TASK-004: an act the player put but has not done; nobody carries it out for them.
      */
@@ -4864,6 +5054,29 @@ export interface components {
        * @default []
        */
       gauges: components["schemas"]["GaugeReadout"][];
+    };
+    /**
+     * RefusedFact
+     * @description TASK-056: a fact of the chronicler's answer that code refused after the retry, kept with the reason (never shown
+     *     to a role).
+     */
+    RefusedFact: {
+      /**
+       * Raw
+       * @default {}
+       */
+      raw: {
+        [key: string]: unknown;
+      };
+      /**
+       * Reason
+       * @default
+       */
+      reason: string;
+      /** Turn */
+      turn: number;
+      /** Unit */
+      unit: string;
     };
     /** Rejection */
     Rejection: {
@@ -5410,6 +5623,7 @@ export interface components {
         | components["schemas"]["PromoteStep"]
         | components["schemas"]["AsksStep"]
         | components["schemas"]["ConsolidateStep"]
+        | components["schemas"]["ChronicleStep"]
         | components["schemas"]["ChatStep"]
         | components["schemas"]["EditStep"]
         | components["schemas"]["KeeperStep"]
@@ -6661,6 +6875,73 @@ export interface operations {
         };
       };
       /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  game_facts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GameFacts"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
       500: {
         headers: {
           [name: string]: unknown;

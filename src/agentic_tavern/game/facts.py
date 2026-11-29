@@ -1,0 +1,510 @@
+"""The fact store (TASK-056, RES-006 §5.2 and §6): what is true now, who holds which version of it, and since when.
+
+The record lane's chronicler reads the accepted events of one span of play (a turn, or with ``[facts] cadence =
+"scene"`` a closed scene), as the ledger holds them after the turn: nothing the adjudicator rejected and nothing the
+continuity review struck reaches it (TASK-026, TASK-060). The request numbers the entities and the events, and gives
+the facts now held about those entities; the model answers with numbers and labels only (EXP-091's prompt v3, 0.892
+judged precision on DeepSeek Flash per turn, EXP-091.F3).
+
+Code decides the rest (RES-006 rule 3). Numbers are mapped to ids and checked, and what does not hold is refused and
+shown to one retry (rule 4); a fact still refused is logged with the reason. A new established fact on a
+single-valued predicate closes the open one with the same subject and predicate; an ``ends`` fact closes the open ones
+it names. Who holds a fact is never written by a model: it is whoever knows its establishing event
+(``game.knowledge``), so a character who missed the event that replaced it still holds the old version. A claim is
+held as a claim, with its speaker, by those who heard it.
+
+The store changes no prompt of the turn; the views (``facts_now``, ``held_facts``, ``outdated_holders``) are for the
+side panel and for the later readers of held facts (RES-006 §6).
+"""
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import Field
+
+from agentic_tavern.models import PLAYER_ID, BaseModel
+
+from . import entities as E
+from .enums import EntityKind, EventSource, StepKind
+from .ids import resolve_one
+from .llm_schemas import ChronicleFact, ChronicleFacts
+from .state import EventRecord, FactRecord, RefusedFact
+from .steps import ChronicleStep
+from .transcript import step
+
+if TYPE_CHECKING:
+    from .context import TurnContext
+    from .state import GameState
+
+
+# --- the closed predicate list (EXP-091 stage 0, accepted by Tomas 2026-11-29) -------------------------------------
+
+
+@dataclass(frozen=True)
+class Predicate:
+    name: str
+    # single: a new established fact replaces the open one; multi: they add up
+    arity: Literal["single", "multi"]
+    subject: str  # the argument kinds: person, place, thing, faction, any ('|' for either)
+    object: str  # '' when it takes none; a trailing '?' when it may
+    value: str
+    gloss: str
+
+
+PREDICATES: dict[str, Predicate] = {
+    p.name: p
+    for p in (
+        Predicate("name", "single", "any", "", "the name", "what the subject is called (a name revealed, given or changed)"),
+        Predicate("alias", "multi", "any", "", "another name or title", "a cover name, nickname or title the subject goes by"),
+        Predicate("is_a", "multi", "any", "", "role, trade or kind", "what the subject is: a trade, a role, a kind of thing ('a cartographer', 'a transmitter')"),
+        Predicate("from", "single", "person", "place?", "where", "where someone comes from or grew up"),
+        Predicate("history", "multi", "any", "", "what happened, before or offstage", "a past event told or shown, not played on stage ('trained as a dancer in Leningrad, dismissed at nineteen')"),
+        Predicate("related_to", "multi", "person", "person", "the relation word", "kin or partner ('sister', 'husband')"),
+        Predicate("works_for", "single", "person", "person|faction", "as what", "employer, master or handler"),
+        Predicate("member_of", "multi", "person", "faction", "", "belongs to a group or organisation"),
+        Predicate("status", "single", "person", "", "alive | dead | missing | captive | free | injured | other words", "the condition someone is in, offscreen or on"),
+        Predicate("ability", "multi", "any", "", "what it can or cannot do", "a capability or a limit ('understands English', 'cannot pass the boundary wall')"),
+        Predicate("goal", "multi", "person", "", "what they mean to do or get", "an aim the subject states or shows ('means to find her mentor')"),
+        Predicate("owes", "multi", "person", "person", "what is owed", "a debt of money or a favour"),
+        Predicate("promised", "multi", "person", "person", "what was promised", "an undertaking given; ends when kept, broken or released"),
+        Predicate("agreed", "multi", "person", "person", "the terms", "a deal, contract or clause both sides accepted"),
+        Predicate("held_by", "single", "thing", "person", "", "who has the thing on them or in hand"),
+        Predicate("owned_by", "single", "thing|place", "person|faction", "", "whose it is, whoever holds it"),
+        Predicate("located_at", "single", "thing|person", "place", "where in it", "where a thing is left or hidden, or where someone offstage is; not for who is in the scene"),
+        Predicate("state", "single", "thing|place", "", "its condition", "a lasting condition ('sealed', 'broken', 'switched off'), not a passing pose"),
+        Predicate("value", "single", "thing", "", "a price or amount", "what something costs or is worth, a quantity or reading ('₩120,000', 'seven coppers')"),
+        Predicate("due", "single", "any", "", "when", "a deadline or set time ('the answer by eleven tonight')"),
+        Predicate("rule", "multi", "person|place|faction", "", "the rule", "a standing rule, condition or law ('no fae dealings under his roof')"),
+        Predicate("looks", "multi", "any", "", "what it looks like", "a lasting description ('soft-spoken, hat and gloves on indoors')"),
+        Predicate("other", "multi", "any", "any?", "the fact", "a lasting fact no entry fits; never supersedes anything"),
+    )
+}  # fmt: skip
+
+
+def supersedes(p: Predicate) -> bool:
+    return p.arity == "single" and p.name != "other"
+
+
+# --- the prompt (EXP-091 prompt v3; its JSON line is the client's schema hint here) -----------------------------------
+
+SYSTEM = """You keep the record of facts for an interactive story. You read the events of one stretch of play and \
+write down the lasting facts they establish: things that will still be true, or still matter, in a later scene.
+
+Leave out gestures, poses, movements within the scene, tones of voice and passing remarks. Leave out what the \
+entities' notes already say, and facts already recorded (listed before the events): write one again only when an \
+event changes it. Write each fact once. Write a fact only if an event says it; never guess or add detail.
+
+Each fact uses one predicate from the list, a subject and, where the predicate has one, an object, both given by \
+their number in the entity list. Things with similar names are different entities: use the one the event names. In \
+promised, owes and agreed, the subject is the one who gives the promise or owes the debt. If the subject is not in \
+the list, give its name in subject_new instead. Put the detail in value: names, numbers, sums, codes and times \
+exactly as the event has them.
+
+kind: "established" when the narration or a GM event shows it, when a reveal event states it (a reveal is a true \
+secret told), or when the player's character says something about themselves. Whatever any other character says \
+(about themselves, their past or habits, other people or the world) is a "claim" with that speaker, unless the \
+narration or a reveal confirms it. A claim gives the speaker's number. "claim" is a kind, never a predicate.
+
+ends: true when an event shows that an earlier fact (from the facts already recorded, or one of yours) stops being \
+true: a debt paid, a promise kept or broken, a deal called off, a thing no longer held. Give the same subject, \
+predicate and object as that fact.
+
+event: the number of the earliest event that says it.
+
+Predicates (single: a new one replaces the old; multi: they add up):
+{predicates}
+
+An empty list is a good answer when nothing lasting happened."""
+
+
+def predicate_list() -> str:
+    rows = []
+    for p in PREDICATES.values():
+        obj = f" -> {p.object}" if p.object else ""
+        rows.append(f"- {p.name} ({p.arity}; {p.subject}{obj}): {p.gloss}")
+    return "\n".join(rows)
+
+
+def system_prompt() -> str:
+    return SYSTEM.format(predicates=predicate_list())
+
+
+# --- a span of play -----------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Unit:
+    """The accepted events of one turn ('t12') or one closed scene ('s3'), in ledger order (seed events are none)."""
+
+    key: str
+    events: list[EventRecord]
+
+    @property
+    def start_turn(self) -> int:
+        return min(e.turn for e in self.events)
+
+    @property
+    def end_turn(self) -> int:
+        return max(e.turn for e in self.events)
+
+
+def turn_unit(game: GameState, turn: int) -> Unit:
+    return Unit(
+        f"t{turn}", [e for e in game.ledger if e.turn == turn and e.source != EventSource.SEED]
+    )
+
+
+def scene_unit(game: GameState, scene: int) -> Unit:
+    return Unit(
+        f"s{scene}", [e for e in game.ledger if e.scene == scene and e.source != EventSource.SEED]
+    )
+
+
+@dataclass
+class Ref:
+    id: str
+    kind: str  # person, place, thing, faction
+    name: str
+    note: str
+
+
+def people(game: GameState) -> list[Ref]:
+    """The player, the card's characters and the people introduced in play, with the ids the ledger uses."""
+    out = [Ref(PLAYER_ID, "person", game.player.name, "the player's character")]
+    out += [Ref(c.id, "person", c.name or c.id, c.summary[:120]) for c in game.base.characters]
+    seen = {r.id for r in out}
+    out += [Ref(c.id, "person", c.name, c.summary[:120]) for c in game.extras if c.id not in seen]
+    return out
+
+
+_KIND = {EntityKind.ITEM: "thing", EntityKind.PLACE: "place", EntityKind.FACTION: "faction"}
+
+
+def entities(game: GameState, unit: Unit) -> list[Ref]:
+    """People, every place and faction, and the things in play during the unit, as the registry stands now (the lane
+    runs right after the unit's last turn, so never a name a thing took later)."""
+    merged = set(game.entity_merges)
+    out = people(game)
+    for e in game.entities:
+        if e.id in merged or e.kind not in _KIND:
+            continue
+        if e.kind == EntityKind.ITEM and not (
+            e.first_turn <= unit.end_turn and e.last_turn >= unit.start_turn
+        ):
+            continue
+        out.append(Ref(e.id, _KIND[e.kind], e.name, e.description[:100]))
+    return out
+
+
+def open_facts(game: GameState) -> list[FactRecord]:
+    return [f for f in game.facts if f.valid_to is None and f.kind != "ends"]
+
+
+def held_about(game: GameState, ids: set[str]) -> list[FactRecord]:
+    """The open facts about these entities (and those about a subject the registry does not have)."""
+    return [
+        f for f in open_facts(game) if f.subject_id in ids or f.object_id in ids or f.subject_name
+    ]
+
+
+@dataclass
+class Request:
+    unit: Unit
+    refs: list[Ref]  # numbered from 1
+    system: str
+    user: str
+
+
+def build(game: GameState, unit: Unit) -> Request:
+    refs = entities(game, unit)
+    num = {r.id: i for i, r in enumerate(refs, 1)}
+    lines = ["Entities:"]
+    lines += [
+        f"{i}. [{r.kind}] {r.name}" + (f" ({r.note})" if r.note else "")
+        for i, r in enumerate(refs, 1)
+    ]
+    held = held_about(game, set(num))
+    if held:
+        names = {e.id: e.name for e in game.entities}
+
+        def ref(
+            i: str,
+        ) -> (
+            str
+        ):  # an entity out of play in this unit (a thing not seen in it) is named, not numbered
+            return str(num[i]) if i in num else f'"{names.get(i, i)}"'
+
+        lines += ["", "Facts already recorded about them:"]
+        for f in held:
+            subj = ref(f.subject_id) if f.subject_id else f'"{f.subject_name or "?"}"'
+            obj = f" -> {ref(f.object_id)}" if f.object_id else ""
+            lines.append(f"- {subj} {f.predicate}{obj}: {f.value}")
+    span = "scene" if unit.key[0] == "s" else "turn"
+    lines += ["", f"Events ({span} {unit.key[1:]}, turns {unit.start_turn} to {unit.end_turn}):"]
+    by_id = {r.id: r.name for r in refs}
+    for i, e in enumerate(unit.events, 1):
+        who = ", ".join(by_id.get(a, a) for a in e.actor_ids)
+        lines.append(
+            f"{i}. [turn {e.turn}, {e.source}{', by ' + who if who else ''}] {e.description}"
+        )
+    return Request(unit=unit, refs=refs, system=system_prompt(), user="\n".join(lines))
+
+
+# --- code decides -------------------------------------------------------------------------------------------------
+
+
+def _key(f: FactRecord) -> tuple[str, str]:
+    return (f.subject_id or f.subject_name.lower(), f.predicate)
+
+
+def _name(game: GameState, req: Request, eid: str) -> str:
+    return next((r.name for r in req.refs if r.id == eid), None) or next(
+        (e.name for e in game.entities if e.id == eid), eid
+    )
+
+
+def _text(game: GameState, req: Request, f: FactRecord) -> str:
+    subj = _name(game, req, f.subject_id) if f.subject_id else f.subject_name
+    obj = f" {_name(game, req, f.object_id)}" if f.object_id else ""
+    end = "no longer: " if f.kind == "ends" else ""
+    return f"{end}{subj} {f.predicate}{obj}" + (f": {f.value}" if f.value else "")
+
+
+def _named(game: GameState, name: str) -> str:
+    """The id of the one person, place, thing or faction ``name`` names exactly (a thing out of play in the span is
+    not numbered, and the request names it in quotes); '' if none does, or more than one."""
+    if cid := resolve_one(game, name):
+        return cid
+    k = E.key(name)
+    hits = {
+        e.id for e in game.entities if e.id not in game.entity_merges and k and k in E.keys_of(e)
+    }
+    return hits.pop() if len(hits) == 1 else ""
+
+
+def _subject(game: GameState, req: Request, raw: ChronicleFact) -> tuple[str, str]:
+    """(the subject's id, its name when the registry has no such entity)."""
+    if raw.subject is not None:
+        return req.refs[raw.subject - 1].id, ""
+    name = raw.subject_new.strip()
+    return (cid, "") if (cid := _named(game, name)) else ("", name)
+
+
+def _refusal(game: GameState, req: Request, raw: ChronicleFact) -> str:
+    """Why a fact of the answer cannot be stored ('' when it can), against the log as it stands."""
+    n = len(req.refs)
+    p = PREDICATES.get(raw.predicate)
+    if p is None:
+        return f"predicate “{raw.predicate}” is not in the list"
+    if not 1 <= raw.event <= len(req.unit.events):
+        return f"event {raw.event} is not in the list"
+    if raw.subject is None and not raw.subject_new.strip():
+        return "no subject"
+    if raw.subject is not None and not 1 <= raw.subject <= n:
+        return f"subject {raw.subject} is not in the entity list"
+    if raw.object is not None and not 1 <= raw.object <= n:
+        return f"object {raw.object} is not in the entity list"
+    if raw.kind == "claim" and not (raw.speaker is not None and 1 <= raw.speaker <= n):
+        return "a claim without a speaker from the entity list"
+    if raw.ends:
+        subj, name = _subject(game, req, raw)
+        obj = req.refs[raw.object - 1].id if raw.object is not None else ""
+        key = (subj or name.lower(), p.name)
+        if not any(_key(f) == key and (not obj or f.object_id == obj) for f in open_facts(game)):
+            return "ends: no fact recorded with that subject, predicate and object is open"
+    return ""
+
+
+def apply(
+    game: GameState, req: Request, ans: ChronicleFacts
+) -> tuple[list[FactRecord], list[RefusedFact]]:
+    """Add the answer's facts to ``game.facts`` in order, closing what they replace or end; returns (the facts added,
+    the ones refused)."""
+    added: list[FactRecord] = []
+    refused: list[RefusedFact] = []
+    for raw in ans.facts:
+        why = _refusal(game, req, raw)
+        if why:
+            refused.append(
+                RefusedFact(turn=game.turn, unit=req.unit.key, raw=raw.model_dump(), reason=why)
+            )
+            continue
+        p = PREDICATES[raw.predicate]
+        e = req.unit.events[raw.event - 1]
+        subj, name = _subject(game, req, raw)
+        kind: Literal["established", "claim", "ends"] = "ends" if raw.ends else raw.kind
+        n = 1 + sum(1 for f in game.facts if f.id.startswith(f"F{e.turn}."))
+        fact = FactRecord(
+            id=f"F{e.turn}.{n}",
+            subject_id=subj,
+            subject_name=name,
+            predicate=p.name,
+            object_id=req.refs[raw.object - 1].id if raw.object is not None else "",
+            value=raw.value.strip(),
+            valid_from=e.turn,
+            event_id=e.id,
+            kind=kind,
+            speaker=req.refs[raw.speaker - 1].id if raw.kind == "claim" and raw.speaker else "",
+            provenance="told_by"
+            if raw.kind == "claim" or e.source == EventSource.REVEAL
+            else "saw",
+        )
+        fact.text = _text(game, req, fact)
+        if fact.kind == "ends":
+            fact.valid_to = e.turn
+            for f in open_facts(game):
+                if _key(f) == _key(fact) and (not fact.object_id or f.object_id == fact.object_id):
+                    f.valid_to, f.closed_by = e.turn, fact.id
+        elif fact.kind == "established" and supersedes(p):
+            for f in open_facts(game):
+                if _key(f) == _key(fact) and f.kind == "established":
+                    f.valid_to, f.closed_by = e.turn, fact.id
+        game.facts.append(fact)
+        added.append(fact)
+    return added, refused
+
+
+def problems(game: GameState, req: Request, ans: ChronicleFacts) -> list[str]:
+    """The refusals the answer would meet, for the retry (applied to a copy of the log, in order)."""
+    probe = game.model_copy(update={"facts": [f.model_copy() for f in game.facts]})
+    _, refused = apply(probe, req, ans)
+    return [f"Refused {r.raw}: {r.reason}." for r in refused]
+
+
+# --- the record lane's call ------------------------------------------------------------------------------------------
+
+
+def done(game: GameState, unit: Unit) -> bool:
+    """The unit's facts are already in the log (a lane cut short and run again does not write them twice)."""
+    ids = {e.id for e in unit.events}
+    return any(f.event_id in ids for f in game.facts) or any(
+        r.unit == unit.key for r in game.refused_facts
+    )
+
+
+async def chronicle(game: GameState, ctx: TurnContext, unit: Unit) -> None:
+    """The facts of one span of play, added to the log. A failed call shows in its step and adds nothing (rule 8)."""
+    if not unit.events or done(game, unit):
+        return
+    span = f"scene {int(unit.key[1:]) + 1}" if unit.key[0] == "s" else f"turn {unit.key[1:]}"
+    async with step(game, f"{StepKind.CHRONICLE}:{unit.key}", title=f"Facts · {span}") as st:
+        req = build(game, unit)
+        data = ChronicleStep(unit=unit.key, events=[e.id for e in unit.events])
+        st.data = data.model_dump()
+        try:
+            ans = await ctx.planner.structured(
+                stage="chronicler",
+                label=f"facts: {span}",
+                system=req.system,
+                user=req.user,
+                output=ChronicleFacts,
+                trace=st.calls,
+                temperature=0.2,
+                check=lambda a: problems(game, req, a),
+                session=game.game_id,
+            )
+        except Exception as exc:  # recorded in the step, then raised to the lane, which goes on
+            data.error = f"{type(exc).__name__}: {exc}"[:500]
+            st.data = data.model_dump()
+            raise
+        data.facts, data.refused = apply(game, req, ans)
+        game.refused_facts += data.refused
+        st.data = data.model_dump()
+        st.summary = f"{span}: {len(data.facts)} fact(s)" + (
+            f" · {len(data.refused)} refused" if data.refused else ""
+        )
+    game.touch()
+
+
+# --- the views ---------------------------------------------------------------------------------------------------------
+
+
+def holders(game: GameState, f: FactRecord) -> list[str]:
+    """Who holds the fact: whoever knows the event that established it (the player included)."""
+    return sorted(cid for cid, ids in game.knowledge.items() if f.event_id in ids)
+
+
+def _closer(game: GameState, f: FactRecord) -> FactRecord | None:
+    return next((x for x in game.facts if x.id == f.closed_by), None) if f.closed_by else None
+
+
+class FactView(BaseModel):
+    fact: FactRecord
+    holders: list[str] = Field(default_factory=list)
+
+
+class HeldFact(BaseModel):
+    """A fact as one character holds it: ``current`` (it holds), ``outdated`` (replaced or ended by an event the
+    character does not know: it still believes it) or ``past`` (it knows the fact no longer holds)."""
+
+    fact: FactRecord
+    status: Literal["current", "outdated", "past"]
+    closed_by: FactRecord | None = None
+
+
+class OutdatedFact(BaseModel):
+    """A replaced or ended fact, the fact that closed it, and who still holds the old version (dramatic material for
+    the director, RES-006 §6)."""
+
+    fact: FactRecord
+    closed_by: FactRecord
+    holders: list[str]
+
+
+def facts_now(game: GameState) -> list[FactView]:
+    """What holds now, omnisciently, with who holds each."""
+    return [FactView(fact=f, holders=holders(game, f)) for f in open_facts(game)]
+
+
+def held_facts(game: GameState, cid: str) -> list[HeldFact]:
+    """What one character holds: every fact whose event it knows, stale versions included, with provenance."""
+    known = set(game.knowledge.get(cid, []))
+    out = []
+    for f in game.facts:
+        if f.kind == "ends" or f.event_id not in known:
+            continue
+        closer = _closer(game, f)
+        status: Literal["current", "outdated", "past"] = (
+            "current" if closer is None else "past" if closer.event_id in known else "outdated"
+        )
+        out.append(HeldFact(fact=f, status=status, closed_by=closer if status == "past" else None))
+    return out
+
+
+def outdated_holders(game: GameState) -> list[OutdatedFact]:
+    """Who holds an old version: the holders of each closed fact who do not know the event that closed it."""
+    out = []
+    for f in game.facts:
+        closer = _closer(game, f)
+        if f.kind == "ends" or closer is None:
+            continue
+        stale = [
+            c for c in holders(game, f) if closer.event_id not in set(game.knowledge.get(c, []))
+        ]
+        if stale:
+            out.append(OutdatedFact(fact=f, closed_by=closer, holders=stale))
+    return out
+
+
+class GameFacts(BaseModel):
+    """The fact store's views for the side panel: what holds now, what each character holds, who holds an old
+    version, and what the checks refused."""
+
+    now: list[FactView] = Field(default_factory=list)
+    held: dict[str, list[HeldFact]] = Field(default_factory=dict)
+    outdated: list[OutdatedFact] = Field(default_factory=list)
+    refused: list[RefusedFact] = Field(default_factory=list)
+
+
+def views(game: GameState) -> GameFacts:
+    who = [
+        cid
+        for cid in game.knowledge
+        if any(f.event_id in set(game.knowledge[cid]) for f in game.facts)
+    ]
+    return GameFacts(
+        now=facts_now(game),
+        held={cid: held_facts(game, cid) for cid in who},
+        outdated=outdated_holders(game),
+        refused=list(game.refused_facts),
+    )

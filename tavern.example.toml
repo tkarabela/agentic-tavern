@@ -31,7 +31,7 @@ use = "cloud"
 
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
-# arc_planner, outcome, promote, asks, and the ingestion stages analyze, characters, player, director.
+# arc_planner, outcome, promote, asks, consolidate, chronicler, and the ingestion stages analyze, characters, player, director.
 # Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]), and use = "<name>" to run the stage on
 # another model. A stage on another model takes that model's settings, then its own table's; the [planner] settings
 # are for the planner's model and do not reach it. A profile that is local except for the director:
@@ -61,6 +61,11 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
+[planner.roles.chronicler]       # the fact store's reader ([facts]): use a cloud model. Measured on DeepSeek Flash
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+# at low effort, per turn: 0.89 of its facts right, 0.83 of the facts found (EXP-091). Gemma 4 31B, local, per
+# scene: 0.78 right, 0.44 found, and the wrong source event (so the wrong holders) for a sixth of its facts. On a
+# local planner, route this stage to a cloud model (use = "<name>") or leave [facts] off.
 
 # The artistic model: writes the story prose as plain text (streamed).
 [writer]
@@ -214,6 +219,18 @@ threads = 0
 # place of that many raw events. Off by default until it is measured against raw events (E10).
 [memory]
 consolidation = false
+
+# The fact store (TASK-056). enabled = true: after each turn (cadence = "turn") the chronicler, one planner call
+# (stage "chronicler", see [planner.roles.chronicler]), reads that turn's accepted events and records the lasting
+# facts they establish: a debt, a promise, a name, who has a thing. Code checks each against the events and the
+# registry, replaces the old version of a single-valued fact, and works out who holds each version from who knew its
+# event, so a character who missed the change still holds the old one. It runs after the prose, while the player
+# reads; the next turn waits for it if it has not finished. cadence = "scene": one call when a scene closes, over the
+# scene's events, for a slow local model (about a sixth of the tokens, but a third of the facts lost). The Facts tab
+# shows them; no prompt of the turn reads them yet.
+[facts]
+enabled = false
+cadence = "turn"
 
 # Where `agentic-tavern` listens (read at startup).
 [server]
