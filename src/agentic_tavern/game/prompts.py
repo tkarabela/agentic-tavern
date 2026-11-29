@@ -1939,14 +1939,17 @@ meeting, a deadline) has not come yet: never say that it came, passed or was mis
 
 TIME_AWAY_SYSTEM = """You keep the things of an interactive story's places true to time. The scene has just come \
 back to a place it left a while ago, and WHAT WAS LEFT HERE lists its things as they were left. Say what the time \
-away did to them, before the scene is written. Only decay and clearing: what time does by itself, and what the \
+away did to them, before the scene is written. Judge by TIME AWAY, exactly as given: it is how long the place was \
+left; THE TIME NOW is only the time of day, and never a measure of the time away. Only decay and clearing: what \
+time does by itself, and what the \
 place's own routine does (a waitress clears tables, a fire burns down). Never a new event, a visit, a search, or \
 anything the story should play.
 
 - What changes, judged by how long it was and what the place is: food goes stale, is eaten or is cleared away (a \
 diner's tables are cleared within the hour; a farmhouse kitchen keeps a loaf for a day); a drink goes flat or cold, \
 or is drunk or cleared; a candle, lamp or fire burns down or out; ice melts; wet things dry; a warm kettle, engine or \
-animal goes cold or is tended; dishes are washed and put away.
+animal goes cold or is tended where it stands; dishes are washed and put away. A thing is cleared away or left \
+where it was: never moved to another spot.
 - What never changes: papers, letters, photographs, books, notebooks, maps, keys, tools, weapons, clothing, bags and \
 anything else a person owns and would come back for, even where tidying them away is likely: they stay exactly as \
 they were left. Nor furniture, fixtures, walls, a door or window as it was set, the lie of the land, or anything the \
@@ -1987,7 +1990,7 @@ def time_away_user(game: GameState) -> str:
         f"THE PLACE: {E.label(game, p.id)}"
         + (f", in {E.label(game, up.id)}" if up is not None else "")
         + (f"\nNote (private): {p.note}" if p.note else "")
-        + f"\nLEFT: {T.span_words(p.away_minutes)} ago (last played at turn {p.previous_visit})"
+        + f"\nTIME AWAY: {T.span_words(p.away_minutes)} (the scene left it at turn {p.previous_visit})"
         + (f"; what happened there last: {last}" if last else "")
         + f"\nTHE TIME NOW: {SC.label(game)}"
         + f"\nWHAT WAS LEFT HERE:\n{things}"
