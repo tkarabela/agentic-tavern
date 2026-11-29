@@ -2305,9 +2305,10 @@ def asks_user(game: GameState, budget: int = 0) -> str:
 
 CONSOLIDATE_SYSTEM = """You keep the memory of {name}, a character in an interactive story. A scene has just ended. \
 From what {name} knows of it (the numbered events, which are all {name} knows), write the one to five things {name} \
-will carry from it: what was promised, owed, agreed or refused; what someone revealed, admitted or lied about; what \
-{player} (the player) said about themselves; what changed between {name} and the others; what {name} learnt or now \
-means to do. Leave out gestures, poses and small talk, and what {name}'s earlier memories already hold.
+will carry from it: who the others are, when {name} learns it (a name, where they come from, what they do), and \
+above all what {player} (the player) said about themselves; what was promised, owed, agreed or refused; what someone \
+revealed, admitted or lied about; what changed between {name} and the others; what {name} learnt or now means to do. \
+Leave out gestures, poses and small talk, and what {name}'s earlier memories already hold.
 
 - Write each memory as {name} would carry it, in the third person, in one or two sentences, with the names, numbers, \
 sums, codes and times exactly as the events have them.
