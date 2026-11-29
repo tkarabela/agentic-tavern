@@ -36,6 +36,7 @@ class StepKind(StrEnum):
     EPILOGUE = "epilogue"
     ARC_PLANNER = "arc_planner"
     OUTCOME = "outcome"  # 0.4.2: how the chapter ended, written from its record when it ends
+    TIME_AWAY = "time_away"  # TASK-040.2: what the time away did to a place's things, on a return
     INTERPRETER = "interpreter"
     DIRECTOR = "director"
     SCHEDULER = "scheduler"

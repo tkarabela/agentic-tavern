@@ -62,6 +62,10 @@ test("scene update lines", () => {
         { id: "i2", name: "a phone", state: "in hand", concealed: false, assumed: false },
       ],
       player_loses: ["i1"],
+      time_changes: [
+        { id: "i3", now: "", reason: "dropped to climb out", to: "" },
+        { id: "i4", now: "a cold kettle", reason: "four hours", to: "" },
+      ],
     },
     (id) => id.toUpperCase(),
   );
@@ -74,6 +78,8 @@ test("scene update lines", () => {
     "+ carried: a shard (hidden)",
     "~ carried: [i2] a phone (in hand)",
     "− carried: i1",
+    "by time: [i3] gone (dropped to climb out)",
+    "by time: [i4] a cold kettle (four hours)",
   ]);
   // a record from before TASK-042: the adjudicator's own time
   const old = { ...emptyUpdate(), time: "Dawn" } as Parameters<typeof sceneUpdateLines>[0];
@@ -93,6 +99,7 @@ const emptyUpdate = (): Parameters<typeof sceneUpdateLines>[0] => ({
   ways: [],
   player_gains: [],
   player_loses: [],
+  time_changes: [],
 });
 
 test("places as a tree by parent, the chain of a place, clock minutes and spans (TASK-051)", () => {

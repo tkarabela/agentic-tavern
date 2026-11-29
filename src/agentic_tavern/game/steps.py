@@ -57,6 +57,15 @@ class OutcomeStep(BaseModel):
     provisional: str = ""  # what the adjudicator noted on the turn the climax was settled
 
 
+class TimeAwayStep(BaseModel):
+    """TASK-040.2: what the time away did to the things of the place the scene came back to, before the prose."""
+
+    kind: Literal[StepKind.TIME_AWAY] = StepKind.TIME_AWAY
+    place: str = ""  # the place's id
+    away_minutes: int = 0
+    changes: list[str] = []  # the change notes, as the commit's (taken, and not taken with why)
+
+
 class InterpreterStep(PlayerAction):
     kind: Literal[StepKind.INTERPRETER] = StepKind.INTERPRETER
 
@@ -293,6 +302,7 @@ StepData = Annotated[
     | NarrationStep
     | ArcPlannerStep
     | OutcomeStep
+    | TimeAwayStep
     | InterpreterStep
     | DirectorStep
     | SchedulerStep

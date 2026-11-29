@@ -16,6 +16,7 @@ import OutcomeStep from "./steps/OutcomeStep.vue";
 import PromoteStep from "./steps/PromoteStep.vue";
 import SchedulerStep from "./steps/SchedulerStep.vue";
 import SeedStep from "./steps/SeedStep.vue";
+import TimeAwayStep from "./steps/TimeAwayStep.vue";
 import ValidateStep from "./steps/ValidateStep.vue";
 import WriterStep from "./steps/WriterStep.vue";
 
@@ -30,6 +31,7 @@ defineProps<{ data: StepData }>();
   />
   <ArcPlannerStep v-else-if="data.kind === 'arc_planner'" :data="data" />
   <OutcomeStep v-else-if="data.kind === 'outcome'" :data="data" />
+  <TimeAwayStep v-else-if="data.kind === 'time_away'" :data="data" />
   <InterpreterStep v-else-if="data.kind === 'interpreter'" :data="data" />
   <DirectorStep v-else-if="data.kind === 'director'" :data="data" />
   <SchedulerStep v-else-if="data.kind === 'scheduler'" :data="data" />

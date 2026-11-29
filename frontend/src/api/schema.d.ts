@@ -2512,6 +2512,16 @@ export interface components {
        */
       aliases: string[];
       /**
+       * Arrived Turn
+       * @default -1
+       */
+      arrived_turn: number;
+      /**
+       * Away Minutes
+       * @default -1
+       */
+      away_minutes: number;
+      /**
        * Description
        * @default
        */
@@ -2535,10 +2545,20 @@ export interface components {
        */
       last_turn: number;
       /**
+       * Left Minute
+       * @default -1
+       */
+      left_minute: number;
+      /**
        * Links
        * @default []
        */
       links: components["schemas"]["PlaceLink"][];
+      /**
+       * Listed Ids
+       * @default []
+       */
+      listed_ids: string[];
       /** Name */
       name: string;
       /**
@@ -5002,6 +5022,11 @@ export interface components {
        */
       remove_present_ids: string[];
       /**
+       * Time Changes
+       * @description Only what time or the player's action did to a thing the player carries that the beat's own events do not: on a beat of an_hour or more, what that time did to it; on any beat, a thing they hold that their stated action cannot be done holding (a full cup, a plate, a lit candle). Each by its id, with a reason. Empty = nothing changed.
+       */
+      time_changes: components["schemas"]["TimeChange"][];
+      /**
        * Until
        * @description Only with elapsed until: the time the player waits for, or the time the beat goes on at, as said in the story ('dawn', 'the next morning', '8 a.m. the next morning', '6 p.m.', 'when the bell rings at nine'); else empty
        * @default
@@ -5244,6 +5269,7 @@ export interface components {
         | components["schemas"]["NarrationStep"]
         | components["schemas"]["ArcPlannerStep"]
         | components["schemas"]["OutcomeStep"]
+        | components["schemas"]["TimeAwayStep"]
         | components["schemas"]["InterpreterStep"]
         | components["schemas"]["DirectorStep"]
         | components["schemas"]["SchedulerStep"]
@@ -5387,6 +5413,62 @@ export interface components {
        * @default
        */
       thread_id: string;
+    };
+    /**
+     * TimeAwayStep
+     * @description TASK-040.2: what the time away did to the things of the place the scene came back to, before the prose.
+     */
+    TimeAwayStep: {
+      /**
+       * Away Minutes
+       * @default 0
+       */
+      away_minutes: number;
+      /**
+       * Changes
+       * @default []
+       */
+      changes: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "time_away";
+      /**
+       * Place
+       * @default
+       */
+      place: string;
+    };
+    /**
+     * TimeChange
+     * @description TASK-040: what time or the player's action did to one thing, by its id, with a reason.
+     */
+    TimeChange: {
+      /**
+       * Id
+       * @description The thing's id as listed (e.g. 'i4'): a thing here or a thing the player carries
+       * @default
+       */
+      id: string;
+      /**
+       * Now
+       * @description The thing as it is now: its name with how it is now ('the apple, bruised and soft', 'an empty paper cup', 'a lantern, burned out'); words such as lit, hot, full, fresh say how it is, so say how it is now. Empty if it is gone (eaten, drunk, burned away, taken, dropped)
+       * @default
+       */
+      now: string;
+      /**
+       * Reason
+       * @description Why, in a few words: what the time, the place or the player's action did to it ('fifteen hours on a warm counter', 'dropped to climb out of the window')
+       * @default
+       */
+      reason: string;
+      /**
+       * To
+       * @description Only if it was taken somewhere listed under PLACES (a lost property office, a guard's room): that place's id; else empty
+       * @default
+       */
+      to: string;
     };
     /**
      * TimeSet
