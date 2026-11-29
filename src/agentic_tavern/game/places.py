@@ -229,14 +229,42 @@ def head(name: str) -> list[str]:
     ]
 
 
+def _plain(word: str) -> str:
+    """A head's word as two heads compare it: a possessive without its 's (TASK-061.1: 'the Hollow Court's writ' is
+    'the Hollow Court writ')."""
+    return word.removesuffix("'s")
+
+
+def owner(name: str) -> str:
+    """Whose a thing is by its head: the last word of its last possessive ('Choi Dabin's selfie stick' is 'dabin'),
+    '' for none."""
+    owned = [w for w in head(name) if w.endswith("'s")]
+    return _plain(owned[-1]) if owned else ""
+
+
 def same_thing(a: str, b: str) -> tuple[float, int]:
     """How alike two things' heads are: the share of their words (0 unless both end on the same word, and 0 when one
-    says it is another of its kind), and the words of the shorter head."""
-    x, y = head(a), head(b)
+    says it is another of its kind), and the words of the shorter head. A possessive is the same word with or without
+    its 's (TASK-061.1)."""
+    x, y = [_plain(w) for w in head(a)], [_plain(w) for w in head(b)]
     if not x or not y or x[-1] != y[-1] or bool(_ANOTHER & set(x)) != bool(_ANOTHER & set(y)):
         return 0.0, 0
     sx, sy = set(x), set(y)
     return len(sx & sy) / len(sx | sy), min(len(sx), len(sy))
+
+
+def far_alike(a: str, b: str, *, left_out: bool) -> bool:
+    """TASK-061.2: a line names a thing far away, beyond the same head, when both heads end on the same word
+    (``same_thing``) and name the same owner ('Dabin's selfie stick', 'Choi Dabin's selfie stick'); and, for a thing a
+    list left out (``left_out``), when one head's words are all in the other's, two words or more ('Thistle's tiny
+    ledger', 'Thistle's ledger'). Never for a thing in another place by its words alone: 'the deck plate' is not the
+    other corridor's 'right-hand branch's deck plates' (TASK-061 step 0)."""
+    if not same_thing(a, b)[0]:
+        return False
+    if (o := owner(a)) and o == owner(b):
+        return True
+    x, y = {_plain(w) for w in head(a)}, {_plain(w) for w in head(b)}
+    return left_out and min(len(x), len(y)) >= HEAD_WORDS and (x <= y or y <= x)
 
 
 def named(
@@ -249,8 +277,9 @@ def named(
 ) -> Entity | None:
     """TASK-044.1: the one thing the id-less line ``text`` names, for the list of the place ``pid``, wherever it is:
     near (in ``pid``, carried, in the place ``left``, or a thing the card names that is nowhere yet) by ``NEAR_ALIKE``,
-    far (in another place, or left out of a list) by the same head of ``HEAD_WORDS`` words or more. None when no
-    thing or two do (no wrong merge: a new thing). ``taken``: the things another line of the same list named."""
+    far (in another place, or left out of a list) by the same head of ``HEAD_WORDS`` words or more, or the same owner,
+    or for a thing left out the words of one head inside the other's (``far_alike``, TASK-061.2). None when no thing or
+    two do (no wrong merge: a new thing). ``taken``: the things another line of the same list named."""
     found: list[Entity] = []
     for t in E.of_kind(game, EntityKind.ITEM):
         if t.id in taken:
@@ -262,12 +291,24 @@ def named(
         if w in (pid, CARRIED) or (left and w == left) or (w == GONE and not t.gone):
             if score >= NEAR_ALIKE and (words >= HEAD_WORDS or score >= 1.0):
                 found.append(t)
-        elif score >= 1.0 and words >= HEAD_WORDS and (w != GONE or t.gone.startswith(_TAKEN_BACK)):
-            found.append(t)
+        elif w != GONE or t.gone.startswith(_TAKEN_BACK):
+            names = (t.name, *t.aliases)
+            if (score >= 1.0 and words >= HEAD_WORDS) or any(
+                far_alike(n, text, left_out=w == GONE) for n in names
+            ):
+                found.append(t)
     return found[0] if len(found) == 1 else None
 
 
-def _merged(game: GameState, text: str, found: Entity) -> Entity:
+def in_play(game: GameState, t: Entity) -> bool:
+    """TASK-061.3: the thing ``t`` is in a place, or gone only because a list left it out or the cap dropped it: one a
+    reworded name may take back. Not one the player carries, and not one the story ended or the player parted with
+    (a coin spent is not the next coin)."""
+    w = where(game, t.id)
+    return w not in (CARRIED, GONE, "") or t.gone.startswith(_TAKEN_BACK)
+
+
+def joined(game: GameState, text: str, found: Entity) -> Entity:
     """The thing ``found`` that the line ``text`` names, the line registered first and merged into it at once: the id
     the line would have had resolves to ``found`` (a recorded game's later ids hold, as for TASK-043.1's places)."""
     E.merge(game, E.add(game, EntityKind.ITEM, text).id, found.id, keep_older=True)
@@ -566,7 +607,7 @@ def set_things(
             # TASK-044.1: else the one thing it names wherever it is (reworded, or moved), else a new one
             t = match or _free(game, text)
             if t is None and (found := named(game, text, p.id, left=left, taken=set(kept))):
-                t = _merged(game, text, found)
+                t = joined(game, text, found)
             t = t or E.add(game, EntityKind.ITEM, text)
             tid = t.id
             if t.gone:
@@ -731,13 +772,13 @@ def add_things(game: GameState, pid: str, lines: list[str]) -> None:
         if t is None and any(E.key(x.name) == E.key(text) for x in things(game, pid)):
             continue
         if t is not None and text and not _here_or_carried(game, t.id, pid):
-            t = _merged(
+            t = joined(
                 game, text, t
             )  # a line that made a new thing before TASK-044.3: its id holds
         if t is None:
             t = _free(game, text)
             if t is None and (found := named(game, text, pid, taken=listed)):
-                t = _merged(game, text, found)
+                t = joined(game, text, found)
         if t is None:
             t = E.add(game, EntityKind.ITEM, text)
             p.thing_ids.append(t.id)
