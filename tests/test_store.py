@@ -649,3 +649,94 @@ def test_a_game_s_token_usage_is_totalled_per_stage_and_per_model(client, servic
         ("flash @ cloud.test", 1, ["director"]),
     ]
     assert client.get("/api/games/20200101-000000-dead/usage").status_code == 404
+
+
+# --- undo, swipes and forks cut the log (through the API) ---------------------------------------------------------
+
+
+def lane_turns(monkeypatch):
+    """A turn that closes a scene and queues it; a lane that writes one memory per queued scene, after a pause."""
+    from agentic_tavern.game import record_lane
+    from agentic_tavern.game.state import MemoryRecord
+
+    async def fake_turn(game, text, ctx):
+        game.turn += 1
+        transcript.add(game, EntryKind.PLAYER, text=text)
+        transcript.add(game, EntryKind.PROSE, text=f"prose {game.turn}")
+        game.record_due.append(game.scene_index)
+        game.scene_index += 1
+
+    async def fake_lane(game, ctx):
+        while game.record_due:
+            await asyncio.sleep(0.05)
+            s = game.record_due.pop(0)
+            game.memories.append(
+                MemoryRecord(
+                    id=f"M{s}.lucy.1",
+                    character_id="lucy",
+                    scene=s,
+                    turn=game.turn,
+                    text=f"scene {s}",
+                )
+            )
+            game.touch()
+
+    monkeypatch.setattr(sessions, "run_turn", fake_turn)
+    monkeypatch.setattr(record_lane, "run_pending", fake_lane)
+
+
+def mems(services, gid) -> list[str]:
+    return [m.text for m in services.storage.games.load(gid).memories]
+
+
+def settle(services, gid, n):
+    import time
+
+    for _ in range(200):
+        if len(mems(services, gid)) >= n:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the lane did not finish")
+
+
+def test_the_next_turn_waits_for_the_lane_and_undo_cuts_its_log(
+    client, services, base_state, monkeypatch
+):
+    lane_turns(monkeypatch)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")
+    play(client, gid, "two")  # its snapshot is taken after the first lane finished
+    settle(services, gid, 2)
+    assert mems(services, gid) == ["scene 0", "scene 1"]
+    assert client.post(f"/api/games/{gid}/undo").json() == {"turn": 1}
+    assert mems(services, gid) == ["scene 0"]
+
+
+def test_a_reroll_and_a_fork_cut_the_log(client, services, base_state, monkeypatch):
+    lane_turns(monkeypatch)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")
+    play(client, gid, "two")
+    settle(services, gid, 2)
+    fork = client.post(f"/api/games/{gid}/fork", json={"turn": 1}).json()["game_id"]
+    assert mems(services, fork) == ["scene 0"]
+    assert client.post(f"/api/games/{gid}/reroll").status_code == 202
+    settle(services, gid, 2)
+    assert mems(services, gid) == [
+        "scene 0",
+        "scene 1",
+    ]  # the rerun turn's lane, not the old one's as well
+
+
+def test_an_undo_while_the_lane_runs_cancels_it(client, services, base_state, monkeypatch):
+    lane_turns(monkeypatch)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")
+    settle(services, gid, 1)
+    play(client, gid, "two")
+    client.post(f"/api/games/{gid}/undo")  # the lane of turn two is still sleeping
+    import time
+
+    time.sleep(0.15)
+    assert mems(services, gid) == ["scene 0"]
+    assert services.storage.games.load(gid).turn == 1

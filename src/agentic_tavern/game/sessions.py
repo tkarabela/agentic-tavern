@@ -6,6 +6,8 @@ Clients follow a game's changes through ``changes`` (the engine reports them via
 """
 
 import asyncio
+import logging
+import time
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
@@ -13,6 +15,7 @@ from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundEr
 from agentic_tavern.models import SessionState
 
 from . import gauges as G
+from . import record_lane as R
 from .chat import edit_book, edit_message, editable, new_chat_game, run_chat_turn, start_chat
 from .context import TurnContext
 from .enums import ActionKind, ArcState, ChapterChoice, EntryKind, GameMode, StepStatus
@@ -25,7 +28,7 @@ from .turn import run_turn
 from .world import chapter_end_offered
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine, Mapping
+    from collections.abc import Callable, Coroutine, Mapping
 
     from agentic_tavern.cards import CardLibrary
     from agentic_tavern.chat.book import Book, BookEntry
@@ -35,6 +38,8 @@ if TYPE_CHECKING:
 
 
 MAX_BRIEF = 4000  # characters in a "Make actor" brief
+
+log = logging.getLogger(__name__)
 
 
 class GameSessions:
@@ -52,6 +57,9 @@ class GameSessions:
         self.models = models
         self._games: dict[str, GameState] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._lanes: dict[
+            str, asyncio.Task
+        ] = {}  # per game: its record lane, running after a turn (TASK-055)
         self._changes: dict[str, asyncio.Event] = {}  # per game: set at its next change
         self.closing = False  # the server is stopping: followers should stop following
 
@@ -116,10 +124,24 @@ class GameSessions:
         return game
 
     def _spawn(
-        self, game: GameState, coro: Coroutine[object, object, None], *, variant: bool = False
+        self,
+        game: GameState,
+        coro: Coroutine[object, object, None],
+        *,
+        variant: bool = False,
+        begin: Callable[[], None] | None = None,
     ) -> None:
+        """Run ``coro`` in the background, the game busy meanwhile. First the record lane's work is settled (TASK-055):
+        the lane still running after the last turn is waited for, and a queue left without one (a fork, a server
+        restart) is run; then ``begin`` (a new turn's snapshot for undo, which must hold what the lane wrote). After
+        it, the lane starts on what ``coro`` queued."""
+        lane = self._lanes.get(game.game_id)
+
         async def run() -> None:
             try:
+                await self._settle(game, lane)
+                if begin is not None:
+                    begin()
                 await coro
             except Exception as exc:  # noqa: BLE001 - background task: report any failure in the transcript
                 add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
@@ -130,10 +152,63 @@ class GameSessions:
                 self.store.save(game)
                 if variant:
                     self.store.save_variant(game)
+                self._start_lane(game)
 
         game.busy = True
         self._notify(game.game_id)
         task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _settle(self, game: GameState, lane: asyncio.Task | None) -> None:
+        """Wait for ``lane``, then run whatever record work is still queued (``record_lane``; it never raises)."""
+        started = time.perf_counter()
+        if lane is not None and not lane.done():
+            with suppress(asyncio.CancelledError):
+                await lane
+            log.info(
+                "%s: the next action waited %.1f s for the record lane",
+                game.game_id,
+                time.perf_counter() - started,
+            )
+        if R.pending(game):
+            await R.run_pending(game, self._context(game))
+            log.info(
+                "%s: ran the queued record work first, %.1f s",
+                game.game_id,
+                time.perf_counter() - started,
+            )
+
+    def _start_lane(self, game: GameState) -> None:
+        """Start the record lane on ``game``'s queue in the background, once its turn is over (TASK-055)."""
+        game_id = game.game_id
+        if not R.pending(game) or self._games.get(game_id) is not game or game_id in self._lanes:
+            return
+        try:
+            ctx = self._context(game)
+        except Exception:  # noqa: BLE001 - unusable settings: the queue waits for the next action, which reports them
+            return
+
+        async def lane() -> None:
+            started = time.perf_counter()
+            try:
+                await R.run_pending(game, ctx)
+            finally:
+                log.info(
+                    "%s: the record lane ran %.1f s after turn %d",
+                    game_id,
+                    time.perf_counter() - started,
+                    game.turn,
+                )
+                if self._lanes.get(game_id) is task:
+                    del self._lanes[game_id]
+                if self._games.get(game_id) is game and not game.busy:
+                    game.current_step = ""
+                    game.touch()
+                    self.store.save(game)
+
+        task = asyncio.create_task(lane())
+        self._lanes[game_id] = task
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -145,7 +220,10 @@ class GameSessions:
         game.last_action, game.swipe_index, game.swipe_count = action, 0, 1
 
     def _replace(self, game_id: str, old: GameState, new: GameState) -> GameState:
-        """Make ``new`` the live state; the epoch bump makes clients reload everything."""
+        """Make ``new`` the live state; the epoch bump makes clients reload everything. A record lane still running
+        on ``old`` is cancelled: what it would write belongs to the state left (``new`` has its own queue)."""
+        if (lane := self._lanes.pop(game_id, None)) is not None:
+            lane.cancel()
         # seq: past both histories, so entries added from now on never reuse a number either state handed out
         new.game_id, new.epoch, new.seq, new.busy = (
             game_id,
@@ -343,9 +421,9 @@ class GameSessions:
         if not text:
             raise InvalidRequestError("empty input")
         ctx = self._context(game)
-        self._begin(game, ctx, LastAction(kind=ActionKind.TURN, text=text))
         play = run_chat_turn if game.mode == GameMode.CHAT else run_turn
-        self._spawn(game, play(game, text, ctx))
+        action = LastAction(kind=ActionKind.TURN, text=text)
+        self._spawn(game, play(game, text, ctx), begin=lambda: self._begin(game, ctx, action))
         return game.turn + 1
 
     def choose_chapter(self, game_id: str, choice: ChapterChoice) -> None:
@@ -357,8 +435,12 @@ class GameSessions:
         if game.arc_state != ArcState.AWAITING_CHOICE and not chapter_end_offered(game):
             raise ConflictError("the chapter has not ended")
         ctx = self._context(game)
-        self._begin(game, ctx, LastAction(kind=ActionKind.CHAPTER, choice=choice))
-        self._spawn(game, self._replay(game, ctx))
+        action = LastAction(kind=ActionKind.CHAPTER, choice=choice)
+
+        async def work() -> None:  # the replay reads the action _begin sets, so it is made after it
+            await self._replay(game, ctx)
+
+        self._spawn(game, work(), begin=lambda: self._begin(game, ctx, action))
 
     def make_actor(self, game_id: str, character_id: str, brief: str = "") -> None:
         """Give a person introduced in play an actor of their own now, in the background; ``brief`` (the player's

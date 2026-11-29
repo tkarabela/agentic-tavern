@@ -42,6 +42,7 @@ from agentic_tavern.game.chat import (
 from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.enums import ActionKind, ChapterChoice, EntryKind, GameMode, StepKind
 from agentic_tavern.game.migrations import load_game
+from agentic_tavern.game.record_lane import run_pending
 from agentic_tavern.game.stages.promote import promote_character
 from agentic_tavern.game.state import GameState, LastAction
 from agentic_tavern.game.story import continue_story, end_story, new_game, start_game
@@ -232,6 +233,8 @@ async def _play(game: GameState, ctx: TurnContext, action: Action) -> None:
     finally:
         game.busy, game.current_step = False, ""
         game.touch()
+    # TASK-055: the record lane, which sessions run after the action (its calls are in the same turn's steps)
+    await run_pending(game, ctx)
 
 
 async def replay(

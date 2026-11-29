@@ -7,6 +7,7 @@ import AdjudicatorStep from "./steps/AdjudicatorStep.vue";
 import ArcPlannerStep from "./steps/ArcPlannerStep.vue";
 import AsksStep from "./steps/AsksStep.vue";
 import CommitStep from "./steps/CommitStep.vue";
+import ConsolidateStep from "./steps/ConsolidateStep.vue";
 import ContinuityStep from "./steps/ContinuityStep.vue";
 import DirectorStep from "./steps/DirectorStep.vue";
 import InterpreterStep from "./steps/InterpreterStep.vue";
@@ -43,6 +44,7 @@ defineProps<{ data: StepData }>();
   <ValidateStep v-else-if="data.kind === 'validate'" :data="data" />
   <PromoteStep v-else-if="data.kind === 'promote'" :data="data" />
   <AsksStep v-else-if="data.kind === 'asks'" :data="data" />
+  <ConsolidateStep v-else-if="data.kind === 'consolidate'" :data="data" />
   <KeeperStep v-else-if="data.kind === 'keeper'" :data="data" />
   <pre v-else-if="data.kind === 'raw'">{{ JSON.stringify(data.data, null, 2) }}</pre>
 </template>

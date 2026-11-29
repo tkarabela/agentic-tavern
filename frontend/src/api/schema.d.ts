@@ -2152,6 +2152,48 @@ export interface components {
        */
       unknown_ids: string[];
     };
+    /**
+     * ConsolidateStep
+     * @description TASK-055: one character's memories of a closed scene, from the record lane: the events it was given, the
+     *     memories kept and those the checks dropped (with why), or the call's ``error`` (it keeps its raw events).
+     */
+    ConsolidateStep: {
+      /**
+       * Character Id
+       * @default
+       */
+      character_id: string;
+      /**
+       * Dropped
+       * @default []
+       */
+      dropped: components["schemas"]["DroppedMemory"][];
+      /**
+       * Error
+       * @default
+       */
+      error: string;
+      /**
+       * Events
+       * @default []
+       */
+      events: string[];
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "consolidate";
+      /**
+       * Memories
+       * @default []
+       */
+      memories: components["schemas"]["MemoryRecord"][];
+      /**
+       * Scene
+       * @default 0
+       */
+      scene: number;
+    };
     /** ContinuityIssue */
     ContinuityIssue: {
       /**
@@ -2413,6 +2455,30 @@ export interface components {
        * @default []
        */
       urgent_character_ids: string[];
+    };
+    /**
+     * DroppedMemory
+     * @description TASK-055: a memory the lane's checks refused after the repair, kept with the reasons (never shown to a role).
+     */
+    DroppedMemory: {
+      /** Character Id */
+      character_id: string;
+      /**
+       * Reasons
+       * @default []
+       */
+      reasons: string[];
+      /** Scene */
+      scene: number;
+      /**
+       * Source Event Ids
+       * @default []
+       */
+      source_event_ids: string[];
+      /** Text */
+      text: string;
+      /** Turn */
+      turn: number;
     };
     /** EditRequest */
     EditRequest: {
@@ -2987,6 +3053,11 @@ export interface components {
        */
       current_step: string;
       /**
+       * Dropped Memories
+       * @default []
+       */
+      dropped_memories: components["schemas"]["DroppedMemory"][];
+      /**
        * Entities
        * @default []
        */
@@ -3099,6 +3170,11 @@ export interface components {
        */
       ledger: components["schemas"]["EventRecord"][];
       /**
+       * Memories
+       * @default []
+       */
+      memories: components["schemas"]["MemoryRecord"][];
+      /**
        * Milestone Active Since
        * @default {}
        */
@@ -3157,6 +3233,11 @@ export interface components {
        * @default []
        */
       pressure_history: components["schemas"]["Pressure"][];
+      /**
+       * Record Due
+       * @default []
+       */
+      record_due: number[];
       /** Run Id */
       run_id: string;
       scene: components["schemas"]["SceneSnapshot"];
@@ -3967,6 +4048,43 @@ export interface components {
      * @enum {string}
      */
     Materiality: "minor" | "material" | "scene_change";
+    /**
+     * MemoryRecord
+     * @description TASK-055: what a character carries from a closed scene, written by the record lane from the events it knew of
+     *     that scene and checked in code (``memory``). Keyed by the scene and its source events, in the save's memory log.
+     */
+    MemoryRecord: {
+      /**
+       * About
+       * @default []
+       */
+      about: string[];
+      /** Character Id */
+      character_id: string;
+      /**
+       * Claim By
+       * @default
+       */
+      claim_by: string;
+      /** Id */
+      id: string;
+      /**
+       * Importance
+       * @default 5
+       */
+      importance: number;
+      /** Scene */
+      scene: number;
+      /**
+       * Source Event Ids
+       * @default []
+       */
+      source_event_ids: string[];
+      /** Text */
+      text: string;
+      /** Turn */
+      turn: number;
+    };
     /**
      * MemoryTrace
      * @description [nlp] memory: the older events recalled for an actor.
@@ -5291,6 +5409,7 @@ export interface components {
         | components["schemas"]["ValidateStep"]
         | components["schemas"]["PromoteStep"]
         | components["schemas"]["AsksStep"]
+        | components["schemas"]["ConsolidateStep"]
         | components["schemas"]["ChatStep"]
         | components["schemas"]["EditStep"]
         | components["schemas"]["KeeperStep"]

@@ -206,6 +206,15 @@ nli_int8 = true
 moment_threshold = 0.8
 threads = 0
 
+# Consolidation at scene close (TASK-055). consolidation = true: when a scene closes, each character who witnessed
+# any of it gets one to five memories of it, written by one planner call each (stage "consolidate", which
+# [planner.roles.consolidate] can route) after the closing prose, while the player reads; the next turn waits for it
+# if it has not finished. Checked in code: every memory cites events its character knows, and holds no name, number
+# or code that only events it does not know have. The actors are then shown their memories of earlier scenes in
+# place of that many raw events. Off by default until it is measured against raw events (E10).
+[memory]
+consolidation = false
+
 # Where `agentic-tavern` listens (read at startup).
 [server]
 host = "127.0.0.1"
