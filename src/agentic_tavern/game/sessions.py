@@ -6,6 +6,8 @@ Clients follow a game's changes through ``changes`` (the engine reports them via
 """
 
 import asyncio
+import logging
+import time
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
@@ -36,6 +38,8 @@ if TYPE_CHECKING:
 
 
 MAX_BRIEF = 4000  # characters in a "Make actor" brief
+
+log = logging.getLogger(__name__)
 
 
 class GameSessions:
@@ -158,11 +162,22 @@ class GameSessions:
 
     async def _settle(self, game: GameState, lane: asyncio.Task | None) -> None:
         """Wait for ``lane``, then run whatever record work is still queued (``record_lane``; it never raises)."""
+        started = time.perf_counter()
         if lane is not None and not lane.done():
             with suppress(asyncio.CancelledError):
                 await lane
+            log.info(
+                "%s: the next action waited %.1f s for the record lane",
+                game.game_id,
+                time.perf_counter() - started,
+            )
         if R.pending(game):
             await R.run_pending(game, self._context(game))
+            log.info(
+                "%s: ran the queued record work first, %.1f s",
+                game.game_id,
+                time.perf_counter() - started,
+            )
 
     def _start_lane(self, game: GameState) -> None:
         """Start the record lane on ``game``'s queue in the background, once its turn is over (TASK-055)."""
@@ -175,9 +190,16 @@ class GameSessions:
             return
 
         async def lane() -> None:
+            started = time.perf_counter()
             try:
                 await R.run_pending(game, ctx)
             finally:
+                log.info(
+                    "%s: the record lane ran %.1f s after turn %d",
+                    game_id,
+                    time.perf_counter() - started,
+                    game.turn,
+                )
                 if self._lanes.get(game_id) is task:
                     del self._lanes[game_id]
                 if self._games.get(game_id) is game and not game.busy:
