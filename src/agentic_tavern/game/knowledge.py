@@ -411,7 +411,40 @@ def tokens(text: str) -> set[str]:
     }
     words |= {p for w in words for p in w.split("-") if p}
     words |= {re.sub(r"[^a-z]", "", m.group()) for m in _SPELLED.finditer(low)}
-    return words | {t.strip(".:/-") for t in _CODE.findall(low)}
+    return words | {t.strip(".:/-") for t in _CODE.findall(low)} | _numbers(low)
+
+
+_UNITS = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+]  # fmt: skip
+_TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_NUM = {w: i for i, w in enumerate(_UNITS)} | {w: 10 * i for i, w in enumerate(_TENS, 2)}
+_SCALES = {"hundred": 100, "thousand": 1000}
+_NUM_WORD = "|".join(sorted([*_NUM, *_SCALES], key=len, reverse=True))
+_NUMBER = re.compile(rf"\b(?:{_NUM_WORD})\b(?:[\s-]+(?:and\s+)?(?:{_NUM_WORD})\b)*")
+
+
+def _numbers(low: str) -> set[str]:
+    """The numbers ``low`` writes in words, as digits (EXP-096: the event's 'ninety-four' is the memory's '94').
+    'forty-five and forty-seven' is two numbers, 'one hundred and twelve' one."""
+    out = set()
+    for m in _NUMBER.finditer(low):
+        total = cur = 0
+        last = ""
+        for w in re.findall(rf"\b(?:{_NUM_WORD})\b", m.group()):
+            if w == "hundred":
+                cur, last = (cur or 1) * _SCALES[w], "scale"
+            elif w in _SCALES:
+                total, cur, last = total + (cur or 1) * _SCALES[w], 0, "scale"
+            else:
+                kind = "tens" if w in _TENS else "unit"
+                if last == "unit" or (last == "tens" and kind == "tens"):
+                    out.add(str(total + cur))
+                    total = cur = 0
+                cur, last = cur + _NUM[w], kind
+        out.add(str(total + cur))
+    return out
 
 
 def viewer_text(game: GameState, viewer: str) -> str:

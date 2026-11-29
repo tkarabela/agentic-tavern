@@ -352,6 +352,18 @@ def test_the_token_rules_take_possessives_spelled_words_and_compatibility_forms(
     assert K.distinctive("She said, “Well, I'm here and I'd stay.”") == set()
 
 
+def test_numbers_written_in_words_count_as_their_digits():
+    """EXP-096 (Gemma): the event's 'ninety-four' is the memory's '94'."""
+    t = K.tokens(
+        "Ninety-four when we came aboard; forty-one, forty-five and forty-seven per cent; one day, four days"
+    )
+    assert {"94", "41", "45", "47", "1", "4"} <= t
+    assert "92" not in t  # 'forty-five and forty-seven' is two numbers
+    assert {"112", "2300", "19", "84"} <= K.tokens(
+        "one hundred and twelve crew; two thousand three hundred; nineteen eighty-four"
+    )
+
+
 def test_a_name_may_come_from_what_the_character_knows_a_number_only_from_its_sources(game):
     g = hidden_game(game)
     g.ledger.append(
