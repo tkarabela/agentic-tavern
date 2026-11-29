@@ -33,6 +33,8 @@ export const useGameStore = defineStore("game", () => {
   const playerPortrait = ref(false); // GET /api/games/{id}/portrait serves the player's image
   const connectionError = ref<string | null>(null);
   const notices = ref<string[]>([]); // failed actions, shown below the transcript until the next full reload
+  /** A message taken back by Undo, for the reply box to pick up (and clear). */
+  const draft = ref<string | null>(null);
   let source: EventSource | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let applied = 0; // views taken in so far
@@ -64,6 +66,7 @@ export const useGameStore = defineStore("game", () => {
     world.value = base.value = modelsInfo.value = readout.value = null;
     busy.value = openingMissing.value = playerPortrait.value = false;
     currentStep.value = "";
+    draft.value = null;
     notices.value = [];
     connectionError.value = null;
     if (gameId) connect();
@@ -163,7 +166,14 @@ export const useGameStore = defineStore("game", () => {
     act(() => call(client.POST("/api/games/{game_id}/turn", { params: path(), body: { text } })), true);
   const choose = (choice: "end" | "continue") =>
     act(() => call(client.POST("/api/games/{game_id}/chapter", { params: path(), body: { choice } })), true);
-  const undo = () => act(() => call(client.POST("/api/games/{game_id}/undo", { params: path() })), false);
+  /** Roll back the last turn; the player's message of it goes to `draft`, to be edited and sent again. */
+  async function undo(): Promise<boolean> {
+    const turn = world.value?.turn;
+    const said = entries.value.filter((e) => e.kind === "player" && e.turn === turn).at(-1)?.text;
+    const done = await act(() => call(client.POST("/api/games/{game_id}/undo", { params: path() })), false);
+    if (done && said) draft.value = said;
+    return done;
+  }
   const reroll = () => act(() => call(client.POST("/api/games/{game_id}/reroll", { params: path() })), true);
   const retryStart = () =>
     act(() => call(client.POST("/api/games/{game_id}/retry-start", { params: path() })), true);
@@ -237,6 +247,7 @@ export const useGameStore = defineStore("game", () => {
     playerPortrait,
     connectionError,
     notices,
+    draft,
     streaming,
     isChat,
     book,

@@ -1,15 +1,28 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 
 import { useGameStore } from "@/stores/game";
 
 const game = useGameStore();
 const text = ref("");
+const box = ref<HTMLTextAreaElement>();
 
 const closed = computed(
   () => game.world?.arc_state === "awaiting_choice" || game.world?.arc_state === "ended",
 );
 const canSend = computed(() => !!game.world && !game.busy && !closed.value && !game.openingMissing);
+
+/** Undo hands back the message it rolled back: into the box, in front of anything already typed. */
+watch(
+  () => game.draft,
+  async (draft) => {
+    if (draft === null) return;
+    game.draft = null;
+    text.value = text.value.trim() ? `${draft}\n\n${text.value}` : draft;
+    await nextTick();
+    box.value?.focus();
+  },
+);
 
 async function send(): Promise<void> {
   const t = text.value.trim();
@@ -28,6 +41,7 @@ function onKey(ev: KeyboardEvent): void {
 <template>
   <form class="composer" autocomplete="off" @submit.prevent="send">
     <textarea
+      ref="box"
       v-model="text"
       rows="2"
       :disabled="closed"

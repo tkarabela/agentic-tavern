@@ -151,3 +151,28 @@ test("an action is busy until the stream says otherwise, even if it already has"
   expect(await game.send("again")).toBe(true);
   expect(game.busy).toBe(false);
 });
+
+test("undo hands the message of the undone turn back as a draft", async () => {
+  const game = useGameStore();
+  game.open("g");
+  const said = (turn: number, text: string): EntryView => ({ ...entry(turn, text), kind: "player", turn });
+  latest().emit(view({ full: true, entries: [said(1, "first"), said(2, "second")], world: world(2) }));
+  api.POST.mockImplementation(() => ok({ turn: 1 }));
+  expect(await game.undo()).toBe(true);
+  expect(api.POST).toHaveBeenCalledWith("/api/games/{game_id}/undo", { params: { path: { game_id: "g" } } });
+  expect(game.draft).toBe("second");
+});
+
+test("undo with no player message in the turn, or a refused undo, leaves no draft", async () => {
+  const game = useGameStore();
+  game.open("g");
+  latest().emit(view({ full: true, entries: [entry(0, "the opening")], world: world(0) }));
+  api.POST.mockImplementation(() => ok({ turn: 0 }));
+  await game.undo();
+  expect(game.draft).toBeNull();
+
+  latest().emit(view({ seq: 2, entries: [{ ...entry(1, "hi"), kind: "player", turn: 1 }], world: world(1) }));
+  api.POST.mockImplementation(() => Promise.reject(new Error("nope")));
+  expect(await game.undo()).toBe(false);
+  expect(game.draft).toBeNull();
+});
