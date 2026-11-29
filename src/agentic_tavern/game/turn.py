@@ -75,7 +75,12 @@ def _strike_unshown(game: GameState, ctx: TurnContext, unshown: list[UnshownEven
             "Not shown in the prose, kept ([game] strike_unshown_events is off): "
             + "; ".join(f"{u.id} ({u.kind}: “{u.quote[:80]}”)" for u in unshown)
         ]
-    done, kept = K.strike(game, unshown)
+    turn_text = "\n".join(
+        e.text
+        for e in game.transcript
+        if e.turn == game.turn and e.kind in (EntryKind.PLAYER, EntryKind.PROSE)
+    )
+    done, kept = K.strike(game, unshown, turn_text)
     fixed = [s for s in done if s.shown]
     struck = [s for s in done if not s.shown]
     out = []

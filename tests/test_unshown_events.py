@@ -272,3 +272,13 @@ def test_correction_ok_needs_the_event_cut_down_without_the_quote():
         u("Lucy gives the player a gold watch and a pistol"), LINE
     )  # new words
     assert not correction_ok(u(""), LINE)
+
+
+def test_a_correction_may_take_the_proses_words():
+    from agentic_tavern.game.knowledge import correction_ok
+
+    u = UnshownEvent(
+        id="T1.1", quote="stamped with a heron", shown="Lucy hands the player a brass key"
+    )
+    assert not correction_ok(u, LINE)  # "hands" is not the event's word
+    assert correction_ok(u, LINE, context='Lucy hands Kael a brass key. "Keep it."')
