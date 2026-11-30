@@ -606,7 +606,7 @@ export interface components {
        */
       public: boolean;
       /**
-       * @description Why only some know it (read when public is false, and for an answer to the player's private_speech): confidential when the actor chose who would know (a whisper, a word aside, a note shown to one person, an answer given quietly to someone who whispered); physical when the others simply could not perceive it (out of sight or hearing)
+       * @description Why only some know it (read when public is false, and for an answer to the player's private_speech): confidential when the actor chose who would know (a lowered voice, a word aside or into one ear, something shown to one person only, asked to be kept between them, hidden from the others, an answer given quietly to someone who whispered); physical when no one chose but the others could not perceive it (out of sight or earshot, something one person noticed, words said aloud to no one)
        * @default physical
        */
       scope: components["schemas"]["EventScope"];
@@ -718,7 +718,7 @@ export interface components {
       beat_status: components["schemas"]["BeatStatus"];
       /**
        * Confidential Reveals
-       * @description the facts of the NPC reveals you keep that were told in confidence (said aside or quietly, the NPC choosing who would hear), each copied verbatim from the proposal; a secret said openly before whoever was there is not listed; empty when none
+       * @description the facts of the NPC reveals you keep that were told in confidence (said aside or quietly, the NPC choosing who would hear), each copied verbatim from the proposal; a secret said openly before whoever was there, or aloud to no one, is not listed; empty when none
        */
       confidential_reveals: string[];
       /**
