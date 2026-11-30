@@ -3238,7 +3238,7 @@ export interface components {
        * Facts Due
        * @default []
        */
-      facts_due: number[];
+      facts_due: string[];
       /**
        * Finale Ending
        * @default
@@ -3421,6 +3421,11 @@ export interface components {
        * @default []
        */
       scene_summaries: string[];
+      /**
+       * Seed Facts Queued
+       * @default false
+       */
+      seed_facts_queued: boolean;
       /**
        * Seq
        * @default 0

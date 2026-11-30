@@ -17,6 +17,7 @@ The store changes no prompt of the turn; the views (``facts_now``, ``held_facts`
 side panel and for the later readers of held facts (RES-006 §6).
 """
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -25,6 +26,7 @@ from pydantic import Field
 from agentic_tavern.models import PLAYER_ID, BaseModel
 
 from . import entities as E
+from . import prompts as P
 from .enums import EntityKind, EventSource, StepKind
 from .ids import resolve_one
 from .llm_schemas import ChronicleFact, ChronicleFacts
@@ -134,7 +136,8 @@ def system_prompt() -> str:
 
 @dataclass
 class Unit:
-    """The accepted events of one turn ('t12') or one closed scene ('s3'), in ledger order (seed events are none)."""
+    """The accepted events of one turn ('t12') or one closed scene ('s3'), in ledger order (seed events are none); or
+    the seed events of the card's opening ('o0') or of one promoted character's backstory ('b:<cid>') (TASK-062)."""
 
     key: str
     events: list[EventRecord]
@@ -160,6 +163,55 @@ def scene_unit(game: GameState, scene: int) -> Unit:
     )
 
 
+OPENING = "o0"
+_BACKSTORY = re.compile(r"^(?P<cid>.+)\.b\d+'*$")  # ``promote.add_backstory``'s ids: <cid>.b<i>
+
+
+def backstory_of(e: EventRecord) -> str:
+    """The promoted character whose backstory this seed event is ('' for one of the card's)."""
+    m = _BACKSTORY.match(e.id) if e.source == EventSource.SEED else None
+    return m["cid"] if m else ""
+
+
+def seed_unit(game: GameState) -> Unit:
+    """The card's seed events, copied into the ledger at the opening (``story.apply_base``)."""
+    return Unit(
+        OPENING, [e for e in game.ledger if e.source == EventSource.SEED and not backstory_of(e)]
+    )
+
+
+def backstory_unit(game: GameState, cid: str) -> Unit:
+    """The seed events a promotion added for ``cid`` (``promote.add_backstory``)."""
+    return Unit(f"b:{cid}", [e for e in game.ledger if backstory_of(e) == cid])
+
+
+def promoted(game: GameState) -> list[str]:
+    """The promoted characters that have backstory events, in ledger order."""
+    return list(dict.fromkeys(c for e in game.ledger if (c := backstory_of(e))))
+
+
+def is_seed(unit: Unit) -> bool:
+    return unit.key == OPENING or unit.key.startswith("b:")
+
+
+def unit_for(game: GameState, key: str) -> Unit:
+    """The unit a ``facts_due`` key names."""
+    if key == OPENING:
+        return seed_unit(game)
+    if key.startswith("b:"):
+        return backstory_unit(game, key[2:])
+    return scene_unit(game, int(key[1:])) if key[0] == "s" else turn_unit(game, int(key[1:]))
+
+
+def span(game: GameState, unit: Unit) -> str:
+    """The unit as the step's title and the call's label name it (stable for the replay cassette)."""
+    if unit.key == OPENING:
+        return "the card's backstory"
+    if unit.key.startswith("b:"):
+        return f"{P.name_of(game, unit.key[2:])}'s backstory"
+    return f"scene {int(unit.key[1:]) + 1}" if unit.key[0] == "s" else f"turn {unit.key[1:]}"
+
+
 @dataclass
 class Ref:
     id: str
@@ -182,14 +234,17 @@ _KIND = {EntityKind.ITEM: "thing", EntityKind.PLACE: "place", EntityKind.FACTION
 
 def entities(game: GameState, unit: Unit) -> list[Ref]:
     """People, every place and faction, and the things in play during the unit, as the registry stands now (the lane
-    runs right after the unit's last turn, so never a name a thing took later)."""
+    runs right after the unit's last turn, so never a name a thing took later). For a seed unit, the things the
+    registry has at the call that are not gone: its events are dated turn 0, not when they are read."""
     merged = set(game.entity_merges)
     out = people(game)
     for e in game.entities:
         if e.id in merged or e.kind not in _KIND:
             continue
-        if e.kind == EntityKind.ITEM and not (
-            e.first_turn <= unit.end_turn and e.last_turn >= unit.start_turn
+        if e.kind == EntityKind.ITEM and (
+            bool(e.gone)
+            if is_seed(unit)
+            else not (e.first_turn <= unit.end_turn and e.last_turn >= unit.start_turn)
         ):
             continue
         out.append(Ref(e.id, _KIND[e.kind], e.name, e.description[:100]))
@@ -239,8 +294,14 @@ def build(game: GameState, unit: Unit) -> Request:
             subj = ref(f.subject_id) if f.subject_id else f'"{f.subject_name or "?"}"'
             obj = f" -> {ref(f.object_id)}" if f.object_id else ""
             lines.append(f"- {subj} {f.predicate}{obj}: {f.value}")
-    span = "scene" if unit.key[0] == "s" else "turn"
-    lines += ["", f"Events ({span} {unit.key[1:]}, turns {unit.start_turn} to {unit.end_turn}):"]
+    if is_seed(unit):
+        lines += ["", "Events (the story's background, before play):"]
+    else:
+        kind = "scene" if unit.key[0] == "s" else "turn"
+        lines += [
+            "",
+            f"Events ({kind} {unit.key[1:]}, turns {unit.start_turn} to {unit.end_turn}):",
+        ]
     by_id = {r.id: r.name for r in refs}
     for i, e in enumerate(unit.events, 1):
         who = ", ".join(by_id.get(a, a) for a in e.actor_ids)
@@ -386,15 +447,15 @@ async def chronicle(game: GameState, ctx: TurnContext, unit: Unit) -> None:
     """The facts of one span of play, added to the log. A failed call shows in its step and adds nothing (rule 8)."""
     if not unit.events or done(game, unit):
         return
-    span = f"scene {int(unit.key[1:]) + 1}" if unit.key[0] == "s" else f"turn {unit.key[1:]}"
-    async with step(game, f"{StepKind.CHRONICLE}:{unit.key}", title=f"Facts · {span}") as st:
+    label = span(game, unit)
+    async with step(game, f"{StepKind.CHRONICLE}:{unit.key}", title=f"Facts · {label}") as st:
         req = build(game, unit)
         data = ChronicleStep(unit=unit.key, events=[e.id for e in unit.events])
         st.data = data.model_dump()
         try:
             ans = await ctx.planner.structured(
                 stage="chronicler",
-                label=f"facts: {span}",
+                label=f"facts: {label}",
                 system=req.system,
                 user=req.user,
                 output=ChronicleFacts,
@@ -410,7 +471,7 @@ async def chronicle(game: GameState, ctx: TurnContext, unit: Unit) -> None:
         data.facts, data.refused = apply(game, req, ans)
         game.refused_facts += data.refused
         st.data = data.model_dump()
-        st.summary = f"{span}: {len(data.facts)} fact(s)" + (
+        st.summary = f"{label}: {len(data.facts)} fact(s)" + (
             f" · {len(data.refused)} refused" if data.refused else ""
         )
     game.touch()

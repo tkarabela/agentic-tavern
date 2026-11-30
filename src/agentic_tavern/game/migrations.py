@@ -124,6 +124,12 @@ UPGRADES: list[tuple[str, Callable[[Raw], None]]] = [
 ]
 
 
+def _facts_due_keys(data: Raw) -> None:
+    """TASK-056 queued turn numbers; TASK-062 queues unit keys, a turn's being 't<n>'. Needs no version: a key that
+    is already a string is left as it is."""
+    data["facts_due"] = [f"t{k}" if isinstance(k, int) else k for k in data.get("facts_due") or []]
+
+
 def upgrade_game(data: Raw) -> Raw:
     """A saved game's raw JSON in the current shape (modified in place)."""
     data.setdefault("version", "0.1.0")  # 0.1.0 saved none
@@ -131,6 +137,7 @@ def upgrade_game(data: Raw) -> Raw:
     for version, upgrade in UPGRADES:
         if saved < _version(version):
             upgrade(data)
+    _facts_due_keys(data)
     return data
 
 

@@ -2,7 +2,8 @@
 
 When a commit closes a scene with ``[memory] consolidation`` on (or ``[facts]`` on at scene cadence), the scene is
 queued in ``game.record_due``; with ``[facts]`` on at turn cadence, every commit queues its turn in
-``game.facts_due`` (TASK-056). After the turn is over (its prose shown, the continuity review's strikes made, the game
+``game.facts_due`` (TASK-056), and with ``[facts]`` on the opening and each promotion queue their seed events there
+(TASK-062). After the turn is over (its prose shown, the continuity review's strikes made, the game
 no longer busy) ``sessions`` runs the queues in the background, while the player reads; the next action waits for
 them (``GameSessions._spawn``), so the next turn's first call never runs beside them. An engine replay runs them at
 the same point, after each action. Their calls are traced in steps of the turn, like any call, and what they write is
@@ -40,9 +41,31 @@ def queue_scene(game: GameState, ctx: TurnContext, scene: int) -> None:
 
 
 def queue_turn(game: GameState, ctx: TurnContext) -> None:
-    """At a turn's commit: queue its facts (``[facts] cadence = "turn"``)."""
-    if ctx.facts.enabled and ctx.facts.cadence == "turn" and game.turn not in game.facts_due:
-        game.facts_due.append(game.turn)
+    """At a turn's commit: queue its facts (``[facts] cadence = "turn"``), ahead of the backstory of a character
+    promoted during the turn, whose seed events the ledger has after the turn's. A game whose seed events were never
+    queued (a save from before TASK-062, or one played with facts off until now) gets them first, once."""
+    if not ctx.facts.enabled:
+        return
+    due = game.facts_due
+    key = f"t{game.turn}"
+    if ctx.facts.cadence == "turn" and key not in due:
+        at = len(due)
+        while at and due[at - 1].startswith("b:"):
+            at -= 1
+        due.insert(at, key)
+    if not game.seed_facts_queued:
+        due[:0] = [k for k in (F.OPENING, *(f"b:{c}" for c in F.promoted(game))) if k not in due]
+        game.seed_facts_queued = True
+
+
+def queue_seed(game: GameState, ctx: TurnContext, key: str) -> None:
+    """At the opening (``facts.OPENING``) or a promotion (``b:<cid>``): queue the seed events' facts (TASK-062)."""
+    if not ctx.facts.enabled:
+        return
+    if key not in game.facts_due:
+        game.facts_due.append(key)
+    if key == F.OPENING:
+        game.seed_facts_queued = True
 
 
 def pending(game: GameState) -> bool:
@@ -57,9 +80,9 @@ async def _quiet(work: Awaitable[None]) -> None:
 
 async def _turns(game: GameState, ctx: TurnContext) -> None:
     while game.facts_due:
-        turn = game.facts_due[0]
+        key = game.facts_due[0]
         if ctx.facts.enabled:
-            await _quiet(F.chronicle(game, ctx, F.turn_unit(game, turn)))
+            await _quiet(F.chronicle(game, ctx, F.unit_for(game, key)))
         game.facts_due.pop(0)
 
 

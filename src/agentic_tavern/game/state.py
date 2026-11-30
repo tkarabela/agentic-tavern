@@ -518,8 +518,11 @@ class GameWorld(BaseModel):
     memories: list[MemoryRecord] = []
     dropped_memories: list[DroppedMemory] = []
     # --- TASK-056: the fact store (``facts``): the turns whose facts are still to read (``[facts] cadence = "turn"``;
-    # a scene's go in ``record_due``), the fact log and what its checks refused; empty in older saves ---
-    facts_due: list[int] = []
+    # a scene's go in ``record_due``), the fact log and what its checks refused; empty in older saves. TASK-062: the
+    # queue holds unit keys ('t12', the opening's 'o0', a promotion's 'b:<cid>'; an older save's turn numbers are read
+    # as 't<n>'), and ``seed_facts_queued`` says the seed events' facts have been queued (False in an older save) ---
+    facts_due: list[str] = []
+    seed_facts_queued: bool = False
     facts: list[FactRecord] = []
     refused_facts: list[RefusedFact] = []
 

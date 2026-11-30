@@ -9,9 +9,11 @@ from agentic_tavern.util import local_time
 
 from . import card_calendar as cal
 from . import entities as E
+from . import facts as F
 from . import gauges as G
 from . import places as PL
 from . import prompts as P
+from . import record_lane as R
 from . import scene_clock as SC
 from .entities import place_of, seed, set_place
 from .enums import (
@@ -183,6 +185,8 @@ async def start_game(game: GameState, ctx: TurnContext, card: NormalizedCard | N
         ).model_dump()
     plan = await plan_narration(game, ctx, Purpose.OPENING, P.opening_user(game), StepKind.OPENING)
     await write_prose(game, ctx, plan.beat_sheet, purpose=Purpose.OPENING)
+    # TASK-062: the seed events' facts, read by the record lane once the opening's prose is shown
+    R.queue_seed(game, ctx, F.OPENING)
     game.current_step = ""
 
 
