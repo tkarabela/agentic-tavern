@@ -35,6 +35,7 @@ from .enums import (
     STORY_KINDS,
     ArcState,
     EntryKind,
+    EventScope,
     EventSource,
     FinaleAnswer,
     MilestoneStatus,
@@ -482,8 +483,15 @@ def history_section(game: GameState, head: str = "EARLIER:\n") -> B.Section:
 
 
 def who_knows_items(game: GameState) -> list[str]:
+    """TASK-058: a confidence says who told it: passing it on to someone else breaks it (a sighting may be repeated)."""
     return [
-        f"- [{e.id}] {e.description} — known only by: "
+        f"- [{e.id}] {e.description} — "
+        + (
+            f"told in confidence by {', '.join(name_of(game, a) for a in e.actor_ids)}; "
+            if e.scope == EventScope.CONFIDENTIAL and e.actor_ids
+            else ""
+        )
+        + "known only by: "
         + ", ".join(name_of(game, c) for c in K.knowers(e))
         for e in K.private_events(game)
     ]
@@ -1241,11 +1249,15 @@ conflict? Resolve once, fairly.
 that rests on what this beat does not make true, above all on a proposal or an attempt you rejected (an object that \
 never appeared, an act that failed), or that contradicts established state: copy its fact verbatim into \
 rejected_reveals. Rejecting another proposal of the NPC's does not reject their reveals: a reveal not listed in \
-rejected_reveals is kept.
+rejected_reveals is kept. A reveal you keep that the NPC told in confidence (aside or quietly, choosing who heard) \
+goes in confidential_reveals too; a secret said openly before whoever was there does not.
 - An NPC can only use what they know: modify or reject a proposal or moment in which an NPC uses a private event \
 they did not witness (WHO KNOWS WHAT) or the player's private_speech without being in private_to_ids.
 - accepted_events: what actually happened, with witness_ids = everyone present who could perceive it (include \
-'{PLAYER_ID}' when the player did). Whispered/hidden things have narrow witness lists and public=false.
+'{PLAYER_ID}' when the player did). Whispered/hidden things have narrow witness lists and public=false, and say \
+why in scope: confidential when the actor chose who would know (a whisper, a word aside, a note shown to one), \
+physical when the others simply could not perceive it (out of sight or hearing). An answer given quietly to the \
+player's private_speech is confidential too, with the same narrow witness list.
 - Record what the player establishes: a fact they state that is not a bluff (about themselves, their past, a person, a place), \
 something they give, a promise or deal they make. Each is an accepted event with actor_ids ['{PLAYER_ID}'] that \
 keeps their names, titles and key terms verbatim (e.g. "the player says her mentor is Ottoline Vask of \

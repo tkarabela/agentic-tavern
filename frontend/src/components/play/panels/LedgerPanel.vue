@@ -38,6 +38,12 @@ const where = (placeId: string, location: string): string =>
       <td>
         <span class="chip">{{ e.source }}</span>
         <span v-if="!e.public" class="chip inferred" title="known only to its witnesses">private</span>
+        <span
+          v-if="e.scope === 'confidential'"
+          class="chip inferred"
+          title="told in confidence: the actor chose who would know (TASK-058)"
+          >in confidence</span
+        >
       </td>
       <td><NameChips :ids="e.witness_ids" /></td>
     </tr>

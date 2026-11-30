@@ -34,6 +34,7 @@ from .enums import (
     EntityKind,
     EntitySource,
     EntryKind,
+    EventScope,
     EventSource,
     GameMode,
     GaugeDirection,
@@ -158,6 +159,9 @@ class EventRecord(BaseModel):
     witness_ids: list[str] = []
     public: bool = True
     source: EventSource = EventSource.GM
+    # TASK-058: physical (the others could not perceive it) or confidential (the actor chose who would know); a public
+    # event is always physical. Saves from before carry only the player's whispers as confidential (migrations.py)
+    scope: EventScope = EventScope.PHYSICAL
 
 
 class StruckEvent(BaseModel):

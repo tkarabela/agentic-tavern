@@ -130,6 +130,27 @@ def _facts_due_keys(data: Raw) -> None:
     data["facts_due"] = [f"t{k}" if isinstance(k, int) else k for k in data.get("facts_due") or []]
 
 
+def _event_scopes(data: Raw) -> None:
+    """TASK-058: events saved before have no scope (physical by default). The player's whispers are found again from
+    the turn's interpreter step: a player event known only to the player and those the whisper was for is
+    confidential. The others stay physical, so an older save is under-labelled: its NPCs' confidences, which only the
+    adjudicator could label, read as physical. Needs no version: an event with a scope is left as it is."""
+    events = [e for e in data.get("ledger") or [] if isinstance(e, dict) and "scope" not in e]
+    if not events:
+        return
+    hearers: dict[int, set[str]] = {}
+    for entry in data.get("transcript") or []:
+        step = (entry or {}).get("step") or {}
+        sd = step.get("data") or {}
+        if step.get("name") == "interpreter" and str(sd.get("private_speech") or "").strip():
+            hearers[entry.get("turn", 0)] = {*(sd.get("private_to_ids") or []), "player"}
+    for e in events:
+        heard = hearers.get(e.get("turn", 0))
+        knowers = {*(e.get("actor_ids") or []), *(e.get("witness_ids") or [])}
+        mine = e.get("source") == "player" and not e.get("public", True)
+        e["scope"] = "confidential" if mine and heard and knowers <= heard else "physical"
+
+
 def upgrade_game(data: Raw) -> Raw:
     """A saved game's raw JSON in the current shape (modified in place)."""
     data.setdefault("version", "0.1.0")  # 0.1.0 saved none
@@ -138,6 +159,7 @@ def upgrade_game(data: Raw) -> Raw:
         if saved < _version(version):
             upgrade(data)
     _facts_due_keys(data)
+    _event_scopes(data)
     return data
 
 

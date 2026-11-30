@@ -38,6 +38,11 @@
             "title": "Public",
             "type": "boolean"
           },
+          "scope": {
+            "$ref": "#/components/schemas/EventScope",
+            "default": "physical",
+            "description": "Why only some know it (read when public is false, and for an answer to the player's private_speech): confidential when the actor chose who would know (a whisper, a word aside, a note shown to one person, an answer given quietly to someone who whispered); physical when the others simply could not perceive it (out of sight or hearing)"
+          },
           "witness_ids": {
             "description": "ids who perceived it first-hand (include 'player' if the player did)",
             "items": {
@@ -51,7 +56,8 @@
           "description",
           "actor_ids",
           "witness_ids",
-          "public"
+          "public",
+          "scope"
         ],
         "title": "AcceptedEvent",
         "type": "object"
@@ -204,6 +210,14 @@
             "default": "in_progress",
             "description": "landed = the director's current beat has played out; blocked = events made it impossible or irrelevant; else in_progress"
           },
+          "confidential_reveals": {
+            "description": "the facts of the NPC reveals you keep that were told in confidence (said aside or quietly, the NPC choosing who would hear), each copied verbatim from the proposal; a secret said openly before whoever was there is not listed; empty when none",
+            "items": {
+              "type": "string"
+            },
+            "title": "Confidential Reveals",
+            "type": "array"
+          },
           "finale_answer": {
             "$ref": "#/components/schemas/FinaleAnswer",
             "default": "none",
@@ -341,6 +355,7 @@
           "accepted_events",
           "rejected",
           "rejected_reveals",
+          "confidential_reveals",
           "scene_update",
           "same_as",
           "times_set",
@@ -3656,6 +3671,10 @@
             "title": "Scene",
             "type": "integer"
           },
+          "scope": {
+            "$ref": "#/components/schemas/EventScope",
+            "default": "physical"
+          },
           "source": {
             "$ref": "#/components/schemas/EventSource",
             "default": "gm"
@@ -3684,10 +3703,20 @@
           "description",
           "witness_ids",
           "public",
-          "source"
+          "source",
+          "scope"
         ],
         "title": "EventRecord",
         "type": "object"
+      },
+      "EventScope": {
+        "description": "TASK-058: why an event is known only to some (RES-008 §3.2). A public event is always physical.",
+        "enum": [
+          "physical",
+          "confidential"
+        ],
+        "title": "EventScope",
+        "type": "string"
       },
       "EventSource": {
         "description": "Who put an event in the ledger.",

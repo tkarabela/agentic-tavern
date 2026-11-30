@@ -101,6 +101,13 @@ class EventSource(StrEnum):
     REVEAL = "reveal"  # an NPC told someone a secret
 
 
+class EventScope(StrEnum):
+    """TASK-058: why an event is known only to some (RES-008 §3.2). A public event is always physical."""
+
+    PHYSICAL = "physical"  # the others could not perceive it (out of sight or hearing), or no one chose: said openly
+    CONFIDENTIAL = "confidential"  # the actor chose who would know: a whisper, a word aside, a note shown to one
+
+
 # --- the story's arc --------------------------------------------------------------------------------------------
 
 
