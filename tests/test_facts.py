@@ -240,7 +240,13 @@ def a_turn(*, close: bool) -> dict[str, list]:
 
 
 def play(
-    game, tmp_path, turns: list[dict], chronicler: list[str], facts: FactsSettings = ON
+    game,
+    tmp_path,
+    turns: list[dict],
+    chronicler: list[str],
+    facts: FactsSettings = ON,
+    *,
+    seed: bool = True,
 ) -> Settings:
     settings = Settings(paths=Paths.under(tmp_path), planner=PLANNER, writer=WRITER, facts=facts)
     script: dict[str, list] = {"chronicler": list(chronicler)}
@@ -251,6 +257,7 @@ def play(
     writer = Scripted(WRITER, {"writer": ['Lucy smiles. "By midnight."'] * len(turns)})
     ctx = TurnContext(Models(planner, writer), settings)
     transcript.add(game, EntryKind.NARRATION, text="the opening")
+    game.seed_facts_queued = seed  # False: the seed events' facts are read first (TASK-062)
     for _ in turns:
         game.force_director = True
         game.last_action = LastAction(text="Deal?")
@@ -345,6 +352,7 @@ def test_scene_cadence_and_consolidation_share_the_scene_queue(game, tmp_path):
         memory=MemorySettings(consolidation=True),
     )
     ctx = TurnContext(Models(Scripted(PLANNER, {}), Scripted(WRITER, {})), settings)
+    game.seed_facts_queued = True  # the opening's seed events were queued (TASK-062)
     record_lane.queue_scene(game, ctx, 0)
     record_lane.queue_scene(game, ctx, 0)
     record_lane.queue_turn(game, ctx)
@@ -356,7 +364,11 @@ def test_a_game_with_its_facts_replays_identically(game, tmp_path):
 
     settings = play(game, tmp_path, [a_turn(close=False)], _json(PROMISED))
     recorded, calls = saved(game, tmp_path)
-    result = asyncio.run(R.replay(recorded, calls, settings, start=story_start(recorded)))
+    start = story_start(recorded)
+    start.seed_facts_queued = (
+        True  # as recorded: play() starts with the seed events read (TASK-062)
+    )
+    result = asyncio.run(R.replay(recorded, calls, settings, start=start))
     assert result.divergences == []
     assert [f.text for f in result.game.facts] == [f.text for f in recorded.facts]
 

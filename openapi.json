@@ -4456,7 +4456,7 @@
           "facts_due": {
             "default": [],
             "items": {
-              "type": "integer"
+              "type": "string"
             },
             "title": "Facts Due",
             "type": "array"
@@ -4716,6 +4716,11 @@
             "title": "Scene Summaries",
             "type": "array"
           },
+          "seed_facts_queued": {
+            "default": false,
+            "title": "Seed Facts Queued",
+            "type": "boolean"
+          },
           "seq": {
             "default": 0,
             "title": "Seq",
@@ -4876,6 +4881,7 @@
           "memories",
           "dropped_memories",
           "facts_due",
+          "seed_facts_queued",
           "facts",
           "refused_facts"
         ],

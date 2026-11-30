@@ -15,6 +15,7 @@ from agentic_tavern.game.enums import EventSource, StepKind
 from agentic_tavern.game.ids import is_adhoc, resolve
 from agentic_tavern.game.knowledge import known, mentioning
 from agentic_tavern.game.llm_schemas import Promotion
+from agentic_tavern.game.record_lane import queue_seed
 from agentic_tavern.game.state import EventRecord
 from agentic_tavern.game.steps import PromoteStep
 from agentic_tavern.game.transcript import step
@@ -135,6 +136,8 @@ async def promote_character(
         if not rt.current_intent and record.goals.immediate:
             rt.current_intent = record.goals.immediate[0]
         backstory = add_backstory(game, cid, p)
+        if backstory:  # TASK-062: their facts, read by the record lane after the turn's own
+            queue_seed(game, ctx, f"b:{cid}")
         data.character = record
         data.backstory = [
             f"{e.id} {e.description} — known by {', '.join(P.name_of(game, k) for k in sorted({*e.actor_ids, *e.witness_ids}))}"
