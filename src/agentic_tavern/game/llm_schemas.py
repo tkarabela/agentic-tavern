@@ -27,6 +27,7 @@ from .enums import (
     BeatKind,
     BeatStatus,
     Elapsed,
+    EventScope,
     Feasibility,
     FinaleAnswer,
     FinaleMove,
@@ -351,6 +352,14 @@ class AcceptedEvent(BaseModel):
         "ids who perceived it first-hand (include 'player' if the player did)", []
     )
     public: bool = _f("true if everyone present could perceive it", default=True)
+    scope: EventScope = _f(
+        "Why only some know it (read when public is false, and for an answer to the player's private_speech): "
+        "confidential when the actor chose who would know (a lowered voice, a word aside or into one ear, something "
+        "shown to one person only, asked to be kept between them, hidden from the others, an answer given quietly "
+        "to someone who whispered); physical when no one chose but the others could not perceive it (out of sight "
+        "or earshot, something one person noticed, words said aloud to no one)",
+        EventScope.PHYSICAL,
+    )
 
 
 class Rejection(BaseModel):
@@ -588,6 +597,12 @@ class Adjudication(BaseModel):
     rejected: list[Rejection] = []
     rejected_reveals: list[str] = _f(
         "the facts of the NPC reveals you reject, each copied verbatim from the proposal; empty when you reject none",
+        [],
+    )
+    confidential_reveals: list[str] = _f(
+        "the facts of the NPC reveals you keep that were told in confidence (said aside or quietly, the NPC choosing "
+        "who would hear), each copied verbatim from the proposal; a secret said openly before whoever was there, or "
+        "aloud to no one, is not listed; empty when none",
         [],
     )
     scene_update: SceneUpdate = Field(default_factory=SceneUpdate)

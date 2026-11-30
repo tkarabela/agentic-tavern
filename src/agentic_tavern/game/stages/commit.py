@@ -18,6 +18,7 @@ from agentic_tavern.game.enums import (
     BeatStatus,
     Elapsed,
     EntityKind,
+    EventScope,
     EventSource,
     MilestoneStatus,
     OOCRequest,
@@ -144,6 +145,7 @@ def commit(
         *,
         public: bool,
         source: EventSource,
+        scope: EventScope = EventScope.PHYSICAL,
     ) -> None:
         nonlocal counter
         counter += 1
@@ -158,12 +160,16 @@ def commit(
             witness_ids=witnesses,
             public=public,
             source=source,
+            scope=EventScope.PHYSICAL
+            if public
+            else scope,  # no one chooses the audience of a public event
         )
         game.ledger.append(rec)
         for cid in {*witnesses, *actors}:
             game.knowledge.setdefault(cid, []).append(rec.id)
+        conf = ", in confidence" if rec.scope == EventScope.CONFIDENTIAL else ""
         added.append(
-            f"{rec.id} [{source}] {description} — known by {', '.join(P.name_of(game, w) for w in sorted({*witnesses, *actors}))}"
+            f"{rec.id} [{source}{conf}] {description} — known by {', '.join(P.name_of(game, w) for w in sorted({*witnesses, *actors}))}"
         )
 
     # ids a planner named that nothing resolves: refused at the check and retried (planner_checks.unknown_id_problems);
@@ -179,10 +185,17 @@ def commit(
         )
         return out
 
+    # TASK-058: who heard the player's whisper this turn (empty: no whisper). Its exchange is confidential in code
+    hearers = (
+        {*resolve(game, action.private_to_ids), PLAYER_ID}
+        if action and action.private_speech.strip()
+        else set()
+    )
     for ev in res.accepted_events:
         actors = known(ev.actor_ids)
         witnesses = known(ev.witness_ids)
-        if ev.public and not witnesses:  # explicit witness lists win: people may have left mid-beat
+        public = ev.public
+        if public and not witnesses:  # explicit witness lists win: people may have left mid-beat
             witnesses = sorted(present)
         if actors == [PLAYER_ID]:
             source = EventSource.PLAYER
@@ -190,13 +203,19 @@ def commit(
             source = EventSource.NPC
         else:
             source = EventSource.GM
-        add_event(ev.description, actors, witnesses, public=ev.public, source=source)
+        scope = ev.scope
+        if hearers and PLAYER_ID in actors and {*actors, *witnesses} == hearers:
+            scope = (
+                EventScope.CONFIDENTIAL
+            )  # the player's whisper, to those the interpreter says heard it
+        add_event(ev.description, actors, witnesses, public=public, source=source, scope=scope)
 
     # TASK-036: the gauges this beat moves, each caused by one of the accepted events just recorded (T<turn>.<n>)
     # TASK-045: first the floors this beat played (the floor that stood while it was played), then the changes
     gauges = G.apply_played(game, res.floor_played, res.accepted_events)
     gauges += G.apply(game, res.gauge_changes, res.accepted_events)
 
+    whisper = action.private_speech.strip() if action else ""
     for words, heard in _unrecorded_speech(game, action, res, names) if action else []:
         add_event(
             f'{game.player.name} said: "{words}"',
@@ -204,9 +223,11 @@ def commit(
             heard,
             public=heard == audience(game),
             source=EventSource.PLAYER,
+            scope=EventScope.CONFIDENTIAL if words == whisper else EventScope.PHYSICAL,
         )
 
     rejected_reveals = {_fact_key(f) for f in res.rejected_reveals if f.strip()}
+    confidential_reveals = {_fact_key(f) for f in res.confidential_reveals if f.strip()}
     reveals = []
     for cid, p in proposals.items():
         for rv in p.reveals:
@@ -220,6 +241,10 @@ def commit(
                     recipients,
                     public=False,
                     source=EventSource.REVEAL,
+                    # TASK-058: most reveals are said openly to the room (step 0: 10 of 46 in confidence)
+                    scope=EventScope.CONFIDENTIAL
+                    if _fact_key(rv.fact) in confidential_reveals
+                    else EventScope.PHYSICAL,
                 )
                 reveals.append(rv.fact)
 
