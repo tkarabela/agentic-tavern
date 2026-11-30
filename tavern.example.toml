@@ -226,8 +226,10 @@ consolidation = false
 # registry, replaces the old version of a single-valued fact, and works out who holds each version from who knew its
 # event, so a character who missed the change still holds the old one. It runs after the prose, while the player
 # reads; the next turn waits for it if it has not finished. cadence = "scene": one call when a scene closes, over the
-# scene's events, for a slow local model (about a sixth of the tokens, but a third of the facts lost). The Facts tab
-# shows them; no prompt of the turn reads them yet.
+# scene's events, for a slow local model (about a sixth of the tokens, but a third of the facts lost). The same
+# stage also reads the story's background (TASK-062): one call over the card's backstory after the opening, and one
+# over a promoted character's backstory after that turn, at either cadence; a game saved before it gets them once at
+# its next turn. The Facts tab shows them; no prompt of the turn reads them yet.
 [facts]
 enabled = false
 cadence = "turn"
