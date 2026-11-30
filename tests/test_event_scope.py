@@ -1,6 +1,6 @@
 """TASK-058: a private event records why it is private. Code types the player's whisper as confidential; the adjudicator
-labels the rest (a private event, a reveal kept in confidence); an answer to the player's whisper given in confidence
-stays within its hearers; a public event is always physical; WHO KNOWS WHAT says who told a confidence."""
+labels the rest (a private event, a reveal kept in confidence); the label never narrows who knows (rung 2: Tomas
+chose the label without TASK-058.4's override); a public event is always physical; WHO KNOWS WHAT says who told a confidence."""
 
 from agentic_tavern.game import migrations
 from agentic_tavern.game import prompts as P
@@ -107,27 +107,20 @@ def test_a_reveal_is_confidential_only_when_the_adjudicator_says_so(game):
     assert by_text(game, "safe is empty").scope == PHYS
 
 
-def test_an_answer_to_the_whisper_given_in_confidence_stays_within_its_hearers(game):
+def test_the_label_never_narrows_who_knows(game):
     game.turn = 1
     res = Adjudication(
         accepted_events=[
-            # recorded public, as step 0's five leaks were: the label holds it to the whisper's hearers
+            # an answer to the whisper recorded public, labelled confidential: it stays public (no override)
             ev("Lucy murmurs that it goes no further", ["lucy"], public=True, scope=CONF),
-            # an answer said openly stays as recorded
-            ev("Lucy announces she is going for a walk", ["lucy"], public=True),
             # someone the player did not whisper to: the label of a public event is ignored
             ev("Maine mutters to himself", ["maine"], public=True, scope=CONF),
         ]
     )
     commit(game, {}, res, WHISPER)
-    held = by_text(game, "goes no further")
-    assert not held.public and held.scope == CONF
-    assert sorted({*held.actor_ids, *held.witness_ids}) == ["lucy", "player"]
-    assert "T1" in held.id and held.id not in game.knowledge.get("maine", [])
-    walk = by_text(game, "going for a walk")
-    assert walk.public and walk.scope == PHYS and "maine" in walk.witness_ids
-    mutter = by_text(game, "mutters")
-    assert mutter.public and mutter.scope == PHYS
+    for text in ("goes no further", "mutters"):
+        e = by_text(game, text)
+        assert e.public and e.scope == PHYS and "maine" in {*e.actor_ids, *e.witness_ids}
 
 
 def test_who_knows_what_says_who_told_a_confidence(game):

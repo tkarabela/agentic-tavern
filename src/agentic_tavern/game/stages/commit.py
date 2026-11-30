@@ -107,17 +107,6 @@ def _unrecorded_speech(
     return out
 
 
-def _answers_whisper(actors: list[str], witnesses: list[str], hearers: set[str]) -> bool:
-    """An event by someone the player whispered to this turn, which the player knows of: what may be an answer to the
-    whisper (TASK-058.4). ``hearers``: the whisper's (empty: no whisper this turn)."""
-    return (
-        bool(hearers)
-        and bool(actors)
-        and actors[0] in hearers - {PLAYER_ID}
-        and PLAYER_ID in {*actors, *witnesses}
-    )
-
-
 def _fact_key(text: str) -> str:
     """A reveal's fact as the adjudicator's rejection of it is matched: case, spacing and punctuation aside."""
     return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
@@ -219,10 +208,6 @@ def commit(
             scope = (
                 EventScope.CONFIDENTIAL
             )  # the player's whisper, to those the interpreter says heard it
-        elif _answers_whisper(actors, witnesses, hearers) and scope == EventScope.CONFIDENTIAL:
-            # TASK-058.4: an answer to the player's whisper, given in confidence, stays within the whisper's hearers
-            # even where the event was recorded wider (step 0: five such answers recorded public)
-            witnesses, public = sorted(hearers), False
         add_event(ev.description, actors, witnesses, public=public, source=source, scope=scope)
 
     # TASK-036: the gauges this beat moves, each caused by one of the accepted events just recorded (T<turn>.<n>)
