@@ -4,8 +4,9 @@ NPCs in short games kept putting demands that had already been answered or refus
 nothing. Shown its own list and ``prompts.ACTOR_NO_REPEAT`` on every turn, an actor repeated about half as often in
 an offline replay (EXP-045); the director is shown every character's list too.
 
-One planner call every ``ASKS_EVERY`` turns rebuilds the list from the turn log (the player's inputs and the ledger's
-events), after the turn's prose, so it never delays it. A failed call shows in its step, keeps the list there is and
+One planner call every ``ASKS_EVERY`` turns brings the lists up to date, after the turn's prose, so it never delays
+it. It is given the lists as last built and the turn log (the player's inputs and the ledger's events) of the turns
+since, so its prompt does not grow with the game (TASK-064); the first build reads the whole log. A failed call shows in its step, keeps the list there is and
 never fails the turn; the next try waits ``RETRY_AFTER`` turns."""
 
 import contextlib
@@ -58,9 +59,10 @@ def kept(game: GameState, res: AsksList) -> tuple[dict[str, list[AskItem]], list
 
 
 async def build(game: GameState, ctx: TurnContext) -> None:
-    """Rebuild ``game.asks``. Raises if the call fails (after recording it in the step)."""
+    """Bring ``game.asks`` up to date from the lists and the turns since ``game.asks_turn``. Raises if the call fails
+    (after recording it in the step); a failed build leaves ``asks_turn``, so its turns are read at the next one."""
     async with step(game, StepKind.ASKS) as st:
-        data = AsksStep(upto=game.turn)
+        data = AsksStep(upto=game.turn, since=game.asks_turn)
         st.data = data.model_dump()
         system = P.system(game, P.ASKS_SYSTEM)
         try:

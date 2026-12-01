@@ -236,11 +236,14 @@ class PromoteStep(BaseModel):
 
 
 class AsksStep(BaseModel):
-    """TASK-022: the list of what each NPC has asked for, and what came of it, rebuilt from the turn log (or not,
-    ``error``: the list built before stays)."""
+    """TASK-022: the list of what each NPC has asked for, and what came of it, brought up to date from the lists as
+    built at ``since`` and the turn log after it (TASK-064), or not (``error``: the list built before stays)."""
 
     kind: Literal[StepKind.ASKS] = StepKind.ASKS
     upto: int = 0  # the last turn of the log it was built from
+    since: int = (
+        -1
+    )  # the turn of the lists it was given (its log starts after it); -1: none, the whole log
     asks: dict[str, list[AskItem]] = {}  # the new list (empty if the call failed)
     dropped_ids: list[str] = []  # ids in the answer that are no known character
     error: str = ""
