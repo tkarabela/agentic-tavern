@@ -58,6 +58,7 @@ function view(over: Partial<GameView> = {}): GameView {
     world: null,
     base: null,
     player_portrait: null,
+    fork_turns: null,
     readout: null,
     ...over,
   };
@@ -97,6 +98,16 @@ test("the player portrait flag comes with a full view and stays until the next o
   expect(game.playerPortrait).toBe(true);
   game.open("h");
   expect(game.playerPortrait).toBe(false);
+});
+
+test("the turns a fork can start from come with the world and stay while an event leaves them out", () => {
+  const game = useGameStore();
+  game.open("g");
+  latest().emit(view({ full: true, world: world(3), fork_turns: [0, 2, 3] }));
+  latest().emit(view({ seq: 2, entries: [entry(1, "hello")] }));
+  expect(game.forkTurns).toEqual([0, 2, 3]);
+  game.open("h");
+  expect(game.forkTurns).toEqual([]);
 });
 
 test("a dropped stream resyncs with a GET, then follows again from where it was", async () => {

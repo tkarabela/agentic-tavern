@@ -4,12 +4,16 @@ games/<game_id>/
     state.json              the current (canonical) state
     turn-N.json.gz          snapshot of the state *before* turn N (undo, swipes, forks), gzip-compressed; only the
                             latest turns keep theirs (``[game] undo_turns``) ...
-    turn-N.keep.json.gz     ... except the snapshots taken at the start of a scene or a chapter, kept for good
-                            (saves from before 0.4.2 have them as plain ``turn-N.json`` / ``turn-N.keep.json``, still
-                            read; a 100-turn game's snapshots took 74 MB plain, devel/docs/experiments/
-                            0.4.x-phase0-final-run.md)
+    turn-N.keep.json.gz     ... except the snapshots taken at the start of the game or of a chapter, kept for good
+                            (TASK-066; older saves kept one at every scene start too, still read; saves from before
+                            0.4.2 have them as plain ``turn-N.json`` / ``turn-N.keep.json``, still read)
     swipes/turn-N/vK.json   swipe variants: alternative states *after* turn N (only for the latest turn)
-    traces/turn-N.jsonl     the LLM calls of the steps of turn N (``traces``); the state files leave them out
+    traces/turn-N.jsonl.gz  the LLM calls and the whole records of the steps of turn N (``traces``); the state files
+                            leave the calls out and keep only what the engine reads back of each record
+                            (``state.kept_data``; TASK-066, EXP-098.F5: half of a state was step records)
+
+A turn whose state is no longer kept can be rebuilt with the engine's replay (``python -m agentic_tavern.replay
+GAME_DIR --until N --save DIR``) and forked there.
     portrait.png            the player's portrait (or .jpg / .webp) as it was when the game started, if any
 """
 
@@ -17,13 +21,13 @@ import gzip
 import json
 import re
 import shutil
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from agentic_tavern.game.migrations import load_game
 from agentic_tavern.util import local_time
 
 from . import portraits, traces
-from .files import checked_id, timestamp_id, write_atomic_bytes, write_model
+from .files import checked_id, timestamp_id, write_atomic_bytes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,6 +48,9 @@ def _read(path: Path) -> GameState | None:
 
 
 PORTRAIT = "portrait"
+SAVE: dict[str, Any] = {
+    "save": True
+}  # the serialization context of a state file (``StepInfo.data``)
 GZ = ".gz"
 GZ_LEVEL = 6  # a 4.7 MB state compresses to 0.86 MB (5.5x) in about 0.1 s
 _SNAPSHOT = re.compile(r"turn-(\d+)(\.keep)?\.json(\.gz)?")
@@ -72,6 +79,7 @@ class GameListing(TypedDict):
 class GameStore:
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._compressed: set[str] = set()
 
     @staticmethod
     def new_id() -> str:
@@ -81,18 +89,21 @@ class GameStore:
         return self.root / checked_id(game_id)
 
     def _write(self, path: Path, game: GameState) -> None:
-        """Write a state file of ``game`` (state, snapshot, variant): its new LLM calls go to the trace files. A path
-        ending in ``.gz`` is written gzip-compressed."""
+        """Write a state file of ``game`` (state, snapshot, variant): its new LLM calls and step records go to the
+        trace files, and the file keeps only part of each record. A path ending in ``.gz`` is written
+        gzip-compressed."""
         traces.flush(self._dir(game.game_id), game)
-        if path.suffix == GZ:
-            write_atomic_bytes(
-                path, gzip.compress(game.model_dump_json().encode("utf-8"), GZ_LEVEL)
-            )
-        else:
-            write_model(path, game)
+        data = game.model_dump_json(context=SAVE).encode("utf-8")
+        write_atomic_bytes(path, gzip.compress(data, GZ_LEVEL) if path.suffix == GZ else data)
 
     def save(self, game: GameState) -> None:
-        self._write(self._dir(game.game_id) / "state.json", game)
+        d = self._dir(game.game_id)
+        if (
+            game.game_id not in self._compressed
+        ):  # an older save's plain trace files, once a process
+            traces.compress_plain(d)
+            self._compressed.add(game.game_id)
+        self._write(d / "state.json", game)
 
     def load(self, game_id: str) -> GameState:
         """FileNotFoundError for an unknown game."""
@@ -108,6 +119,14 @@ class GameStore:
     def game_calls(self, game: GameState) -> list[LLMCall]:
         """Every call of the game's steps, without prompts and answers (``traces.game_calls``)."""
         return traces.game_calls(self._dir(game.game_id), game)
+
+    def with_data(self, game: GameState) -> GameState:
+        """``game`` (read from this store) with its steps' whole records back in ``data`` (``traces.with_data``)."""
+        return traces.with_data(self._dir(game.game_id), game)
+
+    def step_data(self, game_id: str, entry: Entry) -> dict:
+        """A step entry's whole record (a state read from a save keeps only part of it, ``traces.data``)."""
+        return traces.data(self._dir(game_id), entry)
 
     # --- the player's portrait -------------------------------------------------------------------------------
 
@@ -137,15 +156,17 @@ class GameStore:
     def snapshot(self, game: GameState, undo_turns: int = 0) -> None:
         """Save the state as it is *before* turn ``game.turn + 1`` runs.
 
-        Only the snapshots of the latest ``undo_turns`` turns are kept (0: all), and those taken at the start of a
-        scene or a chapter (or of the game), so undo goes back that many turns and a fork can start from any of
-        them. The traces of every turn stay.
+        Only the snapshots of the latest ``undo_turns`` turns are kept (0: all), and those taken at the start of the
+        game or of a chapter, so undo goes back that many turns and a fork can start from any of them
+        (``fork_turns``). TASK-066: no longer at every scene start, which made the kept snapshots grow with the
+        square of the game's length (EXP-098.F5); an older turn is rebuilt with the replay. The traces of every turn
+        stay.
         """
         turn = game.turn + 1
         d = self._dir(game.game_id)
         keep = (
-            game.turn == game.scene_start_turn
-        )  # a scene or chapter began with the turn just played
+            game.turn == game.chapter_start_turn
+        )  # the game or a chapter began with the turn just played
         kept, _, plain, _ = (d / n for n in _snapshot_names(turn))
         target = kept if keep else plain
         self._write(target, game)
@@ -158,6 +179,12 @@ class GameStore:
             for n, for_good, path in self._snapshots(game.game_id):
                 if not for_good and n <= turn - undo_turns:
                     path.unlink(missing_ok=True)
+
+    def fork_turns(self, game: GameState) -> list[int]:
+        """The turns a fork can start from: those whose state is kept (a snapshot from before the next turn), and the
+        latest."""
+        kept = {n - 1 for n, _, _ in self._snapshots(game.game_id) if 1 <= n <= game.turn}
+        return sorted({*kept, game.turn})
 
     def pop_snapshot(self, game: GameState) -> GameState | None:
         """Return the state from before the latest turn and delete that snapshot."""
@@ -227,7 +254,9 @@ class GameStore:
             source = self.load_snapshot(game, turn + 1)
             if source is None or source.turn != turn:
                 raise FileNotFoundError(
-                    f"the state after turn {turn} is no longer kept: fork from a recent turn or the start of a scene"
+                    f"the state after turn {turn} is no longer kept: fork from a recent turn or the start of a "
+                    f"chapter, or rebuild it with the replay (python -m agentic_tavern.replay GAME_DIR --until {turn} "
+                    "--save DIR)"
                 )
         new_id = self.new_id()
         title = re.sub(r" · fork @ turn \d+$", "", game.title)

@@ -25,7 +25,7 @@ const game = useGameStore();
         <CharAvatar :id="id" size="tiny" />{{ game.nameOf(id) }}
       </span>
       <button
-        v-if="!entry.streaming && !game.busy"
+        v-if="!entry.streaming && !game.busy && game.forkTurns.includes(entry.turn)"
         type="button"
         class="link-btn fork-btn"
         :title="`Copy the game as it stands after turn ${String(entry.turn)} into a new game`"

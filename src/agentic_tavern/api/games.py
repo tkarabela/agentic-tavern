@@ -19,6 +19,7 @@ from agentic_tavern.chat.book import Book, BookEntry
 from agentic_tavern.errors import NotFoundError
 from agentic_tavern.game import facts, readout
 from agentic_tavern.game.state import GameState, GameWorld
+from agentic_tavern.game.steps import step_data
 from agentic_tavern.game.story import opening_missing
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.llm.usage import GameUsage, tally
@@ -45,6 +46,7 @@ from .schemas import (
     MakeActorRequest,
     NewGame,
     RerollAccepted,
+    StepRecord,
     SwipeRequest,
     SwipeResult,
     TurnAccepted,
@@ -106,6 +108,7 @@ def _view(
         readout=readout.of(game) if world else None,
         base=BaseView.model_validate(game.base, from_attributes=True) if full else None,
         player_portrait=store.portrait(game.game_id) is not None if full else None,
+        fork_turns=store.fork_turns(game) if world else None,
     )
 
 
@@ -191,6 +194,15 @@ async def step_calls(game_id: str, entry_id: int, games: GamesDep) -> list[LLMCa
     if entry is None or entry.step is None:
         raise NotFoundError("no such step")
     return games.store.calls(game_id, entry)
+
+
+@router.get("/{game_id}/entries/{entry_id}/data")
+async def step_record(game_id: str, entry_id: int, games: GamesDep) -> StepRecord:
+    """TASK-066: a step entry's whole record (its ``StepView`` leaves it out once the step is read from a save)."""
+    entry = next((e for e in games.get(game_id).transcript if e.id == entry_id), None)
+    if entry is None or entry.step is None:
+        raise NotFoundError("no such step")
+    return StepRecord(data=step_data(entry.step.name, games.store.step_data(game_id, entry)))
 
 
 @router.get("/{game_id}/facts")
