@@ -935,10 +935,16 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
 
 
 def director_user(
-    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0, budget: int = 0
+    game: GameState,
+    action: PlayerAction,
+    reason: str,
+    chapter_turns: int = 0,
+    budget: int = 0,
+    facts: B.Section | None = None,
 ) -> str:
     """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block.
-    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``facts``: FACTS (``held.planner_block``,
+    TASK-067), after WHO KNOWS WHAT; None: not read."""
     arc = game.arc
     milestones = [
         {
@@ -1004,6 +1010,7 @@ def director_user(
             ),
             history_section(game),
             who_knows_section(game),
+            *([facts] if facts is not None else []),
             # volatile
             B.Section(
                 f"NPC STATE NOW (private):\n{_json(npc_now)}\n\n{asks_note(game)}"
@@ -1054,12 +1061,24 @@ YOUR PRIVATE RECORD:
 {record}"""
 
 
-def actor_system(game: GameState, cid: str) -> str:
+# TASK-067: the actor's rules for WHAT YOU HOLD (``held.actor_block``), after this line of ACTOR_SYSTEM
+ACTOR_FACTS_ANCHOR = "never invent names, details or terms.\n"
+ACTOR_FACTS_RULES = """- WHAT YOU HOLD is what you know about the people and things here, each with where you have \
+it from. What you were there for, you saw; what someone told you or said is their word, yours to believe or not. What \
+you said yourself is what you have told others: keep to it unless you choose to change your story.
+- A note marked not common knowledge is not known to everyone here: saying it in front of others reveals it (list \
+it in reveals).
+"""
+
+
+def actor_system(game: GameState, cid: str, *, facts: bool = False) -> str:
+    """``facts``: the actor reads WHAT YOU HOLD (``[facts] prompts``, TASK-067)."""
     c = characters(game)[cid]
     record = c.model_dump(exclude={"source_card_id", "id"})
-    return system(
-        game, ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record))
-    )
+    text = ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record))
+    if facts:
+        text = text.replace(ACTOR_FACTS_ANCHOR, ACTOR_FACTS_ANCHOR + ACTOR_FACTS_RULES, 1)
+    return system(game, text)
 
 
 # --- promotion of a person introduced in play (0.4.1) -------------------------------------------------------------
@@ -1166,8 +1185,10 @@ def actor_user(
     nlp: NlpSettings = DEFAULT_NLP,
     budget: int = 0,
     consolidation: bool = False,
+    held: B.Section | None = None,
 ) -> str:
-    """``budget``: the prompt's token budget (``budget.fit``; 0: none). ``consolidation``: ``[memory]`` (TASK-055)."""
+    """``budget``: the prompt's token budget (``budget.fit``; 0: none). ``consolidation``: ``[memory]`` (TASK-055).
+    ``held``: WHAT YOU HOLD (``held.actor_block``, TASK-067), after the stable prefix; None: not read."""
     rt = game.npc_state.get(cid)
     direction = game.actor_directions.get(cid, "")
     perceived = K.perceived_by(action, cid) or "(nothing you could make out)"
@@ -1193,6 +1214,7 @@ def actor_user(
                     else ""
                 )
             ),
+            *([held] if held is not None else []),
             B.Section(  # after the stable prefix: this list changes every beat
                 "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n",
                 [f"- [{e.id}] {e.description}" for e in recalled or ()],
@@ -1409,10 +1431,12 @@ def adjudicator_user(
     nlp: NlpSettings = DEFAULT_NLP,
     budget: int = 0,
     read: FinaleRead | None = None,
+    facts: B.Section | None = None,
 ) -> str:
     """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices.
     ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``read``: the player's answer to the finale's
-    open question this turn, read on its own (``answer_read_user``)."""
+    open question this turn, read on its own (``answer_read_user``). ``facts``: FACTS (``held.planner_block``,
+    TASK-067), after WHO KNOWS WHAT; None: not read."""
     props = {
         cid: p.model_dump(
             include={
@@ -1525,6 +1549,7 @@ def adjudicator_user(
             ),
             history_section(game),
             who_knows_section(game),
+            *([facts] if facts is not None else []),
             B.Section(
                 f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
                 f"SCENE:\n{public_scene(game)}\n\n"

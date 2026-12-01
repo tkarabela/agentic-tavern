@@ -106,6 +106,16 @@
             "title": "Exact Words",
             "type": "string"
           },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactsShown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "inner_thought": {
             "default": "",
             "description": "Private thought (never shown to others)",
@@ -187,7 +197,8 @@
           "reveals",
           "mood",
           "kind",
-          "memory"
+          "memory",
+          "facts"
         ],
         "title": "ActorStep",
         "type": "object"
@@ -217,6 +228,16 @@
             },
             "title": "Confidential Reveals",
             "type": "array"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactsShown"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "finale_answer": {
             "$ref": "#/components/schemas/FinaleAnswer",
@@ -373,7 +394,8 @@
           "kind",
           "story_moved_recorded",
           "objects_added",
-          "objects_removed"
+          "objects_removed",
+          "facts"
         ],
         "title": "AdjudicatorStep",
         "type": "object"
@@ -3086,6 +3108,16 @@
             "title": "Exit Character Ids",
             "type": "array"
           },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactsShown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "finale_answers": {
             "default": [],
             "items": {
@@ -3187,7 +3219,8 @@
           "finale_answers",
           "finale_asker_id",
           "finale_ending",
-          "floor_beat"
+          "floor_beat",
+          "facts"
         ],
         "title": "DirectorStep",
         "type": "object"
@@ -3869,6 +3902,51 @@
           "holders"
         ],
         "title": "FactView",
+        "type": "object"
+      },
+      "FactsShown": {
+        "description": "What a role was shown of the fact store on this call (TASK-067), for the trace viewer and E8.",
+        "properties": {
+          "guarded": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LeftOut"
+            },
+            "title": "Guarded",
+            "type": "array"
+          },
+          "outdated": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Outdated",
+            "type": "array"
+          },
+          "over_ceiling": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Over Ceiling",
+            "type": "array"
+          },
+          "shown": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Shown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shown",
+          "over_ceiling",
+          "guarded",
+          "outdated"
+        ],
+        "title": "FactsShown",
         "type": "object"
       },
       "Feasibility": {
@@ -6155,6 +6233,29 @@
           "how"
         ],
         "title": "LayoutWay",
+        "type": "object"
+      },
+      "LeftOut": {
+        "properties": {
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "span": {
+            "title": "Span",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact",
+          "span",
+          "reason"
+        ],
+        "title": "LeftOut",
         "type": "object"
       },
       "LinkState": {

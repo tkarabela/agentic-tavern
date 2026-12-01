@@ -5,9 +5,10 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from agentic_tavern import nlp
+from agentic_tavern.game import held as H
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.budget import planner_budget
-from agentic_tavern.game.knowledge import recall_candidates
+from agentic_tavern.game.knowledge import perceived_by, recall_candidates
 from agentic_tavern.game.llm_schemas import ActorProposal
 from agentic_tavern.game.planner_checks import actor_problems
 from agentic_tavern.game.steps import ActorStep
@@ -57,7 +58,13 @@ async def _act(
     memory: dict | None,
 ) -> None:
     async with step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
-        system = P.actor_system(game, cid)
+        reads = "actor" in ctx.facts.prompts  # TASK-067
+        held = (
+            H.actor_block(game, cid, [perceived_by(turn.action, cid)], cadence=ctx.facts.cadence)
+            if reads
+            else None
+        )
+        system = P.actor_system(game, cid, facts=reads)
         proposal = await ctx.planner.structured(
             stage="actor",
             label=f"actor: {P.name_of(game, cid)}",
@@ -71,6 +78,7 @@ async def _act(
                 nlp=ctx.nlp,
                 budget=planner_budget(ctx, "actor", system, ActorProposal),
                 consolidation=ctx.memory.consolidation,
+                held=held.section if held else None,
             ),
             output=ActorProposal,
             trace=st.calls,
@@ -91,7 +99,9 @@ async def _act(
             )
             if x
         )
-        st.data = ActorStep(**proposal.model_dump(), memory=memory).model_dump()
+        st.data = ActorStep(
+            **proposal.model_dump(), memory=memory, facts=held.data if held else None
+        ).model_dump(exclude=None if held else {"facts"})
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:

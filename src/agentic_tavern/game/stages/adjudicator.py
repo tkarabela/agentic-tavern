@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
+from agentic_tavern.game import held as H
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game.budget import planner_budget
@@ -104,7 +105,21 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         read_fixed = fix_read(read) if read is not None else []
         if read is not None and read.answer != FinaleAnswer.NONE:
             game.finale_reads[game.turn] = read
-        system = P.system(game, P.ADJUDICATOR_SYSTEM)
+        facts = (  # TASK-067
+            H.planner_block(
+                game,
+                [*H.action_texts(turn.action), *H.proposal_texts(turn.proposals)],
+                cadence=ctx.facts.cadence,
+            )
+            if "adjudicator" in ctx.facts.prompts
+            else None
+        )
+        system = P.system(
+            game,
+            H.with_rule(P.ADJUDICATOR_SYSTEM, H.ADJUDICATOR_ANCHOR, H.ADJUDICATOR_RULE)
+            if facts
+            else P.ADJUDICATOR_SYSTEM,
+        )
         output = adjudication_output(  # TASK-034, TASK-036, TASK-045
             dated=cal.active(game) is not None,
             gauged=G.active(game) is not None,
@@ -124,6 +139,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 nlp=ctx.nlp,
                 budget=planner_budget(ctx, "adjudicator", system, output),
                 read=read,
+                facts=facts.section if facts else None,
             ),
             output=output,
             trace=st.calls,
@@ -153,4 +169,6 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         )
         # TASK-045: floor_played only while a floor waits, so the other steps are as before
         st.data = res.model_dump(exclude=None if res.floor_played else {"floor_played"})
+        if facts:
+            st.data["facts"] = facts.data.model_dump()
     turn.res = res
