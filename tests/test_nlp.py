@@ -3,6 +3,8 @@ TAVERN_NLP_TESTS=1 and the nlp extra installed, the real models."""
 
 import asyncio
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -153,3 +155,84 @@ def test_real_models(tmp_path):
         ["Kael says his mentor is Vask", "It rains"],
     )
     assert sims is not None and sims[0] > sims[1]
+
+
+# --- the embeddings cache ------------------------------------------------------------------------
+
+
+def _vectors(n: int) -> dict:
+    np = pytest.importorskip("numpy")
+    return {f"k{i}": np.full(4, i, dtype=np.float32) for i in range(n)}
+
+
+def test_the_embeddings_cache_round_trips_and_leaves_no_temp_file(tmp_path):
+    store = nlp.EmbeddingCache(tmp_path / "embeddings" / "model.npz")
+    assert store.load() == {}
+    assert store.save(_vectors(3))
+    assert sorted(store.load()) == ["k0", "k1", "k2"] and store.load()["k2"][0] == 2
+    assert [p.name for p in store.path.parent.iterdir()] == ["model.npz"]
+
+
+def test_an_unreadable_embeddings_cache_loads_empty(tmp_path):
+    path = tmp_path / "model.npz"
+    path.write_bytes(b"PK\x03\x04 not a zip")
+    assert nlp.EmbeddingCache(path).load() == {}
+
+
+def test_a_contended_rename_is_retried(tmp_path, monkeypatch):
+    store = nlp.EmbeddingCache(tmp_path / "model.npz")
+    monkeypatch.setattr(nlp.EmbeddingCache, "RENAME_WAIT", 0)
+    real, calls = type(tmp_path).replace, []
+
+    def replace(self, target):
+        calls.append(target)
+        if len(calls) < 3:
+            raise PermissionError(13, "the file is open in another process")
+        return real(self, target)
+
+    monkeypatch.setattr(type(tmp_path), "replace", replace)
+    assert store.save(_vectors(2)) and len(calls) == 3
+    assert sorted(store.load()) == ["k0", "k1"]
+
+
+def test_a_cache_write_that_keeps_failing_is_skipped_and_keeps_the_old_cache(
+    tmp_path, monkeypatch, caplog
+):
+    store = nlp.EmbeddingCache(tmp_path / "model.npz")
+    assert store.save(_vectors(1))
+    monkeypatch.setattr(nlp.EmbeddingCache, "RENAME_WAIT", 0)
+
+    def replace(self, target):
+        raise PermissionError(13, "the file is open in another process")
+
+    monkeypatch.setattr(type(tmp_path), "replace", replace)
+    assert not store.save(_vectors(5))
+    assert "was not written" in caplog.text
+    assert sorted(store.load()) == ["k0"]
+    assert [p.name for p in tmp_path.iterdir()] == ["model.npz"]
+
+
+def test_concurrent_writers_of_one_cache_never_raise(tmp_path):
+    """Four processes writing one cache at once (parallel replays of one worktree): TASK-069's reproducer."""
+    pytest.importorskip("numpy")
+    writer = (
+        "import sys, numpy as np\n"
+        "from pathlib import Path\n"
+        "from agentic_tavern.nlp import EmbeddingCache\n"
+        "store = EmbeddingCache(Path(sys.argv[1]))\n"
+        "cache = store.load()\n"
+        "for i in range(25):\n"
+        "    cache[f'{sys.argv[2]}-{i}'] = np.zeros(256, dtype=np.float32)\n"
+        "    store.save(cache)\n"
+    )
+    path = tmp_path / "embeddings" / "model.npz"
+    procs = [
+        subprocess.Popen(  # noqa: S603 - our own interpreter and script
+            [sys.executable, "-c", writer, str(path), f"p{i}"], stderr=subprocess.PIPE, text=True
+        )
+        for i in range(4)
+    ]
+    errors = [p.communicate()[1] for p in procs]
+    assert [p.returncode for p in procs] == [0, 0, 0, 0], errors
+    assert len(nlp.EmbeddingCache(path).load()) >= 25  # the last writer's, with what it loaded
+    assert [p.name for p in path.parent.iterdir()] == ["model.npz"]
