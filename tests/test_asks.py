@@ -138,6 +138,60 @@ def test_the_list_is_built_from_the_turn_log(game):
     assert "Lucy stole the shard" not in user  # the seed events are not turns
 
 
+def test_a_later_build_reads_the_lists_and_the_turns_since(game):
+    """TASK-064: the lists as last built, and the log of the turns after them only."""
+    _played(game, 9)
+    game.asks, game.asks_turn = {"lucy": [SIGN, NAME], "maine": []}, 5
+    planner = _answer(CharacterAsks(id="lucy", items=[AskedPoint(what="thing 7", first_turn=7)]))
+    asyncio.run(asks.run(game, models(planner), _turn(game)))
+    user = game.transcript[-1].step.calls[0].messages[0]["content"]
+    assert (
+        "THE LISTS AS LAST BUILT (at T5):\n"
+        "lucy:\n"
+        "  - sign the contract (first put at T2, put 3 more times) — refused: Kael said no at T4\n"
+        "  - the courier's name (first put at T5) — open: \n\n"
+        "TURN LOG (the turns since, T6 to T9):\n"
+        "T6 player: input 6\nT6 [lucy] Lucy asks for thing 6\n"
+    ) in user
+    assert "T9 [lucy] Lucy asks for thing 9\n" in user
+    assert "T5 player" not in user and "thing 5" not in user and "maine:" not in user
+    assert game.asks == {"lucy": [AskItem(what="thing 7", first_turn=7)]} and game.asks_turn == 9
+    assert _recorded(game).since == 5 and _recorded(game).upto == 9
+
+
+def test_lists_built_empty_say_so(game):
+    _played(game, 6)
+    game.asks, game.asks_turn = {}, 4
+    user = P.asks_user(game)
+    assert (
+        "THE LISTS AS LAST BUILT (at T4):\n(no points yet)\n\nTURN LOG (the turns since, T5 to T6):\n"
+        in user
+    )
+
+
+def test_a_failed_build_leaves_its_turns_for_the_next(game):
+    _played(game, 9)
+    game.asks, game.asks_turn = {"lucy": [NAME]}, 5
+    asyncio.run(asks.run(game, models(Broken({})), _turn(game)))
+    assert game.asks_turn == 5
+    _played(game, 11)
+    user = P.asks_user(game)
+    assert (
+        "TURN LOG (the turns since, T6 to T11):\nT6 player: input 6\n" in user
+        and "T11 player" in user
+    )
+
+
+def test_the_prompt_does_not_grow_with_the_game(game):
+    """The same lists and four turns of log at turn 12 and at turn 100: the same size, give or take the numbers."""
+    sizes = []
+    for t in (12, 100):
+        _played(game, t)
+        game.asks, game.asks_turn = {"lucy": [SIGN, NAME] * 3}, t - 4
+        sizes.append(len(P.asks_user(game)))
+    assert abs(sizes[1] - sizes[0]) <= 12
+
+
 def test_unknown_ids_and_the_player_are_dropped_and_six_items_kept(game):
     game.turn = 1
     many = [AskedPoint(what=f"point {i}", first_turn=1) for i in range(8)]

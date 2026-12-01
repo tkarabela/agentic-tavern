@@ -2235,13 +2235,19 @@ def _chapter_calendar(game: GameState) -> str:
 
 # --- the asks list (TASK-022) --------------------------------------------------------------------------------------
 
-ASKS_SYSTEM = """You keep a ledger for an interactive story engine. From the turn log you are given, list for each \
-non-player character every demand, question, request, offer, condition or procedure that character has put to \
-someone, and what came of it. Merge the same point put several times into one item, with the turn it was first put \
-and how many times since. Status: answered (someone gave the answer or did what was asked), refused (it was \
-declined), done (the character got it or did it), dropped (the character let it go), open (none of these yet). Keep \
-at most six items per character, the most recent or most pressed first. Leave out small talk. Facts only, from the \
-log; never guess."""
+ASKS_SYSTEM = """You keep a ledger for an interactive story engine: for each non-player character, every demand, \
+question, request, offer, condition or procedure that character has put to someone, and what came of it. You are \
+given the lists as last built, if there are any, and the turn log of the turns since. Return every character's list \
+brought up to date:
+- Keep each item of the last lists as it is (its words, its first turn, its count and its status) unless the new \
+turns change it. Status: answered (someone gave the answer or did what was asked), refused (it was declined), done \
+(the character got it or did it), dropped (the character let it go), open (none of these yet). When the new turns \
+decide an item, change its status and give the outcome with the turn.
+- The same point put again is the same item: count one more time, and never add it twice.
+- Add the new points the turns put, with the turn each was first put.
+- Keep at most six items per character, the open and most pressed first; when there are more, leave out settled \
+items before open ones, the oldest first.
+Leave out small talk. Facts only, from the lists and the log; never guess."""
 
 ASKS_KEEP_TURNS = 4  # turns of the log a tight budget still keeps (the oldest go first)
 
@@ -2261,13 +2267,19 @@ def ask_lines(items: Sequence[AskItem]) -> list[str]:
     ]
 
 
-def asks_note(game: GameState) -> str:
-    """The director's view of every character's list; empty when no list has items."""
+def asks_lists(game: GameState) -> str:
+    """Every character's list, under its id; characters with no items are left out."""
     rows = []
     for cid, items in game.asks.items():
         if items:
             rows += [f"{cid}:", *(f"  {x}" for x in ask_lines(items))]
-    return f"{ASKS_DIRECTOR_HEAD}\n" + "\n".join(rows) + "\n\n" if rows else ""
+    return "\n".join(rows)
+
+
+def asks_note(game: GameState) -> str:
+    """The director's view of every character's list; empty when no list has items."""
+    rows = asks_lists(game)
+    return f"{ASKS_DIRECTOR_HEAD}\n{rows}\n\n" if rows else ""
 
 
 def own_asks(game: GameState, cid: str) -> str:
@@ -2278,31 +2290,41 @@ def own_asks(game: GameState, cid: str) -> str:
     return f"{ASKS_ACTOR_HEAD}\n" + ("\n".join(lines) or "(nothing yet)") + "\n\n"
 
 
-def asks_log(game: GameState) -> list[str]:
-    """Every turn so far (this one included), one item each: the player's input and the turn's ledger events."""
+def asks_log(game: GameState, since: int = 0) -> list[str]:
+    """Every turn after ``since`` up to this one, one item each: the player's input and the turn's ledger events."""
     said = {e.turn: " ".join(e.text.split()) for e in game.transcript if e.kind == EntryKind.PLAYER}
     events: dict[int, list[str]] = {}
     for e in game.ledger:
-        if e.source != EventSource.SEED and 0 < e.turn <= game.turn:
+        if e.source != EventSource.SEED and since < e.turn <= game.turn:
             events.setdefault(e.turn, []).append(
                 f"T{e.turn} [{', '.join(e.actor_ids) or 'world'}] {e.description}"
             )
     return [
         "\n".join([f"T{t} player: {said.get(t, '')}", *events.get(t, [])])
-        for t in range(1, game.turn + 1)
+        for t in range(since + 1, game.turn + 1)
         if t in said or t in events
     ]
 
 
 def asks_user(game: GameState, budget: int = 0) -> str:
-    """``budget``: the prompt's token budget (``budget.fit``; 0: none); a long game gives up its oldest turns."""
+    """The cast, the lists as last built and the log of the turns since (TASK-064), so the prompt does not grow with
+    the game; a list never built gets the whole log. ``budget``: the prompt's token budget (``budget.fit``; 0: none);
+    a log over it gives up its oldest turns."""
     people = "\n".join(f"- id={c.id} | {c.name}" for c in cast(game))
+    since = game.asks_turn
+    if since < 0:
+        lists, head = [], f"TURN LOG (turns before T{game.turn + 1}):\n"
+    else:
+        rows = asks_lists(game) or "(no points yet)"
+        lists = [B.Section(f"THE LISTS AS LAST BUILT (at T{since}):\n{rows}\n\n")]
+        head = f"TURN LOG (the turns since, T{since + 1} to T{game.turn}):\n"
     return B.fit(
         [
             B.Section(f"CHARACTERS:\n{people}\n\n"),
+            *lists,
             B.Section(
-                f"TURN LOG (turns before T{game.turn + 1}):\n",
-                asks_log(game),
+                head,
+                asks_log(game, max(since, 0)),
                 "\n",
                 priority=1,
                 keep=ASKS_KEEP_TURNS,

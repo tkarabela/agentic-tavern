@@ -796,7 +796,9 @@ class AskedPoint(BaseModel):
     """TASK-022: one point a character put to someone (kept as ``state.AskItem``)."""
 
     what: str = _f("The point, in a few words")
-    first_turn: int = _f("The turn it was first put (the T number in the log)", 0)
+    first_turn: int = _f(
+        "The turn it was first put (as the last list gives it, or the T number in the log)", 0
+    )
     times_since: int = _f("How many more times it was put since", 0)
     status: AskStatus = _f("What came of it so far", AskStatus.OPEN)
     outcome: str = _f("What came of it, in a few words, with the turn", "")
@@ -804,7 +806,7 @@ class AskedPoint(BaseModel):
 
 class CharacterAsks(BaseModel):
     id: str = _f("The character's id as in the log")
-    items: list[AskedPoint] = _f("At most six, the most recent or most pressed first", [])
+    items: list[AskedPoint] = _f("At most six, the open and most pressed first", [])
 
 
 class AsksList(BaseModel):

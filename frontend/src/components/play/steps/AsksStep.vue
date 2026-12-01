@@ -17,7 +17,14 @@ function line(a: Item): string {
 
 <template>
   <dl class="kv">
-    <KvRow label="Built from" :text="`turns up to T${String(data.upto)}`" />
+    <KvRow
+      label="Built from"
+      :text="
+        data.since < 0
+          ? `turns up to T${String(data.upto)}`
+          : `the lists at T${String(data.since)} and turns T${String(data.since + 1)} to T${String(data.upto)}`
+      "
+    />
     <KvRow v-for="(items, cid) in data.asks" :key="cid" :label="String(cid)"
       ><PlainList :items="items.map(line)"
     /></KvRow>
