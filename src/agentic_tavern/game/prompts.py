@@ -2242,11 +2242,12 @@ brought up to date:
 - Keep each item of the last lists as it is (its words, its first turn, its count and its status) unless the new \
 turns change it. Status: answered (someone gave the answer or did what was asked), refused (it was declined), done \
 (the character got it or did it), dropped (the character let it go), open (none of these yet). When the new turns \
-decide an item, change its status and give the outcome with the turn.
+decide an item, change its status and give the outcome with the turn. Something agreed but not yet carried out (a \
+promise, an offer accepted, a thing to be brought or sent) is still open: say in the outcome that it was agreed.
 - The same point put again is the same item: count one more time, and never add it twice.
-- Add the new points the turns put, with the turn each was first put.
-- Keep at most six items per character, the open and most pressed first; when there are more, leave out settled \
-items before open ones, the oldest first.
+- Add every new point the turns put, with the turn each was first put.
+- Keep at most six items per character, the open and most pressed first. To make room for a new point, leave out \
+the oldest settled items first; never leave out an open item the new turns put or pressed.
 Leave out small talk. Facts only, from the lists and the log; never guess."""
 
 ASKS_KEEP_TURNS = 4  # turns of the log a tight budget still keeps (the oldest go first)
