@@ -31,6 +31,8 @@ export const useGameStore = defineStore("game", () => {
   const currentStep = ref("");
   const openingMissing = ref(false);
   const playerPortrait = ref(false); // GET /api/games/{id}/portrait serves the player's image
+  /** TASK-066: the turns a fork can start from (their state is kept); sent with the world. */
+  const forkTurns = ref<number[]>([]);
   const connectionError = ref<string | null>(null);
   const notices = ref<string[]>([]); // failed actions, shown below the transcript until the next full reload
   /** A message taken back by Undo, for the reply box to pick up (and clear). */
@@ -65,6 +67,7 @@ export const useGameStore = defineStore("game", () => {
     entries.value = [];
     world.value = base.value = modelsInfo.value = readout.value = null;
     busy.value = openingMissing.value = playerPortrait.value = false;
+    forkTurns.value = [];
     currentStep.value = "";
     draft.value = null;
     notices.value = [];
@@ -96,6 +99,7 @@ export const useGameStore = defineStore("game", () => {
       world.value = view.world;
       readout.value = view.readout ?? null;
     }
+    if (view.fork_turns) forkTurns.value = view.fork_turns;
     seq.value = view.seq;
     epoch.value = view.epoch;
     modelsInfo.value = view.models;
@@ -245,6 +249,7 @@ export const useGameStore = defineStore("game", () => {
     currentStep,
     openingMissing,
     playerPortrait,
+    forkTurns,
     connectionError,
     notices,
     draft,

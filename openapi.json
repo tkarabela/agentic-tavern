@@ -4165,6 +4165,20 @@
             "title": "Epoch",
             "type": "integer"
           },
+          "fork_turns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fork Turns"
+          },
           "full": {
             "title": "Full",
             "type": "boolean"
@@ -4229,7 +4243,8 @@
           "world",
           "readout",
           "base",
-          "player_portrait"
+          "player_portrait",
+          "fork_turns"
         ],
         "title": "GameView",
         "type": "object"
@@ -8515,23 +8530,9 @@
         "title": "StageStatus",
         "type": "object"
       },
-      "StepStatus": {
-        "enum": [
-          "running",
-          "done",
-          "skipped",
-          "error"
-        ],
-        "title": "StepStatus",
-        "type": "string"
-      },
-      "StepView": {
-        "description": "A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.\n\nThe calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``.",
+      "StepRecord": {
+        "description": "TASK-066: a step's whole record, read from the game's trace file (``GET .../entries/{id}/data``).",
         "properties": {
-          "call_count": {
-            "title": "Call Count",
-            "type": "integer"
-          },
           "data": {
             "discriminator": {
               "mapping": {
@@ -8636,6 +8637,145 @@
               },
               {
                 "$ref": "#/components/schemas/RawStep"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "StepRecord",
+        "type": "object"
+      },
+      "StepStatus": {
+        "enum": [
+          "running",
+          "done",
+          "skipped",
+          "error"
+        ],
+        "title": "StepStatus",
+        "type": "string"
+      },
+      "StepView": {
+        "description": "A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.\n\nThe calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``. TASK-066:\na step read from a save keeps only part of its record, so ``data`` is None and the record comes from\n``GET .../entries/{id}/data``.",
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "actor": "#/components/schemas/ActorStep",
+                    "adjudicator": "#/components/schemas/AdjudicatorStep",
+                    "arc_planner": "#/components/schemas/ArcPlannerStep",
+                    "asks": "#/components/schemas/AsksStep",
+                    "book": "#/components/schemas/BookStep",
+                    "chapter_opening": "#/components/schemas/NarrationStep",
+                    "chat": "#/components/schemas/ChatStep",
+                    "chronicle": "#/components/schemas/ChronicleStep",
+                    "commit": "#/components/schemas/CommitStep",
+                    "consolidate": "#/components/schemas/ConsolidateStep",
+                    "continuity": "#/components/schemas/ContinuityStep",
+                    "director": "#/components/schemas/DirectorStep",
+                    "edit": "#/components/schemas/EditStep",
+                    "empty": "#/components/schemas/EmptyStep",
+                    "epilogue": "#/components/schemas/NarrationStep",
+                    "interpreter": "#/components/schemas/InterpreterStep",
+                    "keeper": "#/components/schemas/KeeperStep",
+                    "opening": "#/components/schemas/NarrationStep",
+                    "outcome": "#/components/schemas/OutcomeStep",
+                    "promote": "#/components/schemas/PromoteStep",
+                    "raw": "#/components/schemas/RawStep",
+                    "scheduler": "#/components/schemas/SchedulerStep",
+                    "seed": "#/components/schemas/SeedStep",
+                    "time_away": "#/components/schemas/TimeAwayStep",
+                    "validate": "#/components/schemas/ValidateStep",
+                    "writer": "#/components/schemas/WriterStep"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SeedStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NarrationStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArcPlannerStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OutcomeStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TimeAwayStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InterpreterStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectorStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SchedulerStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ActorStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AdjudicatorStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommitStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WriterStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContinuityStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValidateStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PromoteStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AsksStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConsolidateStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChronicleStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChatStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EditStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/KeeperStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BookStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmptyStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RawStep"
+                  }
+                ]
+              },
+              {
+                "type": "null"
               }
             ],
             "title": "Data"
@@ -10183,6 +10323,95 @@
           }
         },
         "summary": "Step Calls"
+      }
+    },
+    "/api/games/{game_id}/entries/{entry_id}/data": {
+      "get": {
+        "description": "TASK-066: a step entry's whole record (its ``StepView`` leaves it out once the step is read from a save).",
+        "operationId": "step_record",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Step Record"
       }
     },
     "/api/games/{game_id}/entries/{entry_id}/edit": {

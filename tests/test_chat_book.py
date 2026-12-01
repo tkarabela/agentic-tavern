@@ -421,7 +421,7 @@ def test_a_chat_game_with_a_book_replays_with_no_divergence(chat_game, tmp_path)
     assert chat_game.chat.book.entries[0].where == "at the gate"
     store = GameStore(tmp_path / "games")
     store.save(chat_game)
-    recorded = store.load(chat_game.game_id)
+    recorded = store.with_data(store.load(chat_game.game_id))
 
     def calls(entry):
         return traces.calls(tmp_path / "games" / chat_game.game_id, entry)

@@ -6,7 +6,7 @@ describe the current one."""
 from collections.abc import Callable
 from typing import Literal
 
-from pydantic import Field, PrivateAttr
+from pydantic import Field, PrivateAttr, SerializationInfo, field_serializer
 
 from agentic_tavern.cards import NormalizedCard
 from agentic_tavern.chat.book import Book
@@ -319,18 +319,68 @@ class PendingRecord(PendingAct):
     turn: int = 0
 
 
+# TASK-066: what a save keeps of a step's record (``StepInfo.data``), by step name; the whole record is in the trace
+# file. These are the parts the engine reads back from a loaded state: the adjudicator's scene_update
+# (``planner_checks._seen_text``) and its beat sheet's closing_hook (``prompts.hook_motifs``; "gm" before 0.2), the
+# seed's models (``replay.recorded_models``). The player's edits, book changes and "Make actor" requests are kept
+# whole (``replay.actions``); they are small. Any other step keeps none of its record.
+_KEPT_PATHS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "adjudicator": (("scene_update",), ("beat_sheet", "closing_hook")),
+    "gm": (("scene_update",), ("beat_sheet", "closing_hook")),
+    "seed": (("models",),),
+}
+_KEPT_WHOLE = frozenset({"edit", "book", "promote"})
+
+
+def kept_data(name: str, data: dict) -> dict:
+    """The part of a step's record a save keeps (see ``_KEPT_PATHS``)."""
+    kind = name.split(":", 1)[0]
+    if kind in _KEPT_WHOLE:
+        return data
+    out: dict = {}
+    for path in _KEPT_PATHS.get(kind, ()):
+        value: object = data
+        for key in path:
+            value = value.get(key) if isinstance(value, dict) else None
+        if value is None:
+            continue
+        into = out
+        for key in path[:-1]:
+            into = into.setdefault(key, {})
+        into[path[-1]] = value
+    return out
+
+
 class StepInfo(BaseModel):
     name: str
     title: str = ""
     status: StepStatus = StepStatus.RUNNING
     summary: str = ""
+    # the step's record. TASK-066: once ``data_in_trace``, the whole record is in the turn's trace file, on the
+    # step's line (``trace``), and saves keep only ``kept_data`` of it; a step read from a save holds only that part
+    # (``data_cut``), and ``storage.traces.data`` reads the whole one. Saves from before keep it whole here.
     data: dict = {}
+    data_in_trace: bool = False
+    # in memory only: a hash of the record as this process last wrote it to the trace file (None: not written here)
+    data_saved: int | None = Field(default=None, exclude=True)
     # the step's LLM calls, in memory only: saves keep them in the game's trace files (``storage.traces``), under
     # the key ``trace``; ``call_count`` says how many there are. Saves from before 0.4.1 have them here instead.
     calls: list[LLMCall] = Field(default=[], exclude=True)
     trace: str = ""
     call_count: int = 0
     seconds: float | None = None
+
+    @property
+    def data_cut(self) -> bool:
+        """Only the kept part of the record is here (the step was read from a save); the whole one is in the trace."""
+        return self.data_in_trace and self.data_saved is None
+
+    @field_serializer("data")
+    def _saved_data(self, data: dict, info: SerializationInfo) -> dict:
+        """A save (``context={"save": True}``) writes only the kept part of a record that is in the trace file."""
+        if self.data_in_trace and isinstance(info.context, dict) and info.context.get("save"):
+            return kept_data(self.name, data)
+        return data
 
 
 class Entry(BaseModel):

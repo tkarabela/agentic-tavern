@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // One pipeline step in the chat: a one-line summary; opened, its record and LLM calls (rendered only when open).
-// The calls (prompts included, the bulk of a game) are fetched when the row opens, and again if the step changes.
+// The calls (prompts included, the bulk of a game) are fetched when the row opens, and again if the step changes;
+// so is the record of a step read from a save (TASK-066: the view leaves it out, `data` null).
 import { ref, watch } from "vue";
 
 import { call, client, errorMessage } from "@/api/client";
-import type { LLMCall, StepView } from "@/api/types";
+import type { LLMCall, StepData as StepRecord, StepView } from "@/api/types";
 import LlmCall from "@/components/common/LlmCall.vue";
 import { useGameStore } from "@/stores/game";
 
@@ -15,7 +16,26 @@ const game = useGameStore();
 const open = ref(false);
 const calls = ref<LLMCall[] | null>(null);
 const callsError = ref<string | null>(null);
+const record = ref<StepRecord | null>(null);
+const recordError = ref<string | null>(null);
 let latest = 0; // the newest request: an older answer that arrives later is dropped
+let latestRecord = 0;
+
+async function loadRecord(): Promise<void> {
+  const gameId = game.id;
+  if (!open.value || props.step.data || !gameId) return;
+  const request = ++latestRecord;
+  try {
+    const got = await call(
+      client.GET("/api/games/{game_id}/entries/{entry_id}/data", {
+        params: { path: { game_id: gameId, entry_id: props.entryId } },
+      }),
+    );
+    if (request === latestRecord) [record.value, recordError.value] = [got.data, null];
+  } catch (e) {
+    if (request === latestRecord) recordError.value = errorMessage(e);
+  }
+}
 
 async function loadCalls(): Promise<void> {
   const gameId = game.id;
@@ -33,7 +53,10 @@ async function loadCalls(): Promise<void> {
   }
 }
 
-watch([open, () => props.step], () => void loadCalls());
+watch([open, () => props.step], () => {
+  void loadCalls();
+  void loadRecord();
+});
 </script>
 
 <template>
@@ -48,7 +71,10 @@ watch([open, () => props.step], () => void loadCalls());
       <div v-else-if="step.status === 'error'" class="error-box">{{ step.summary }}</div>
       <template v-else>
         <span v-if="step.status === 'skipped'" class="muted">{{ step.summary }}</span>
-        <StepData :data="step.data" />
+        <StepData v-if="step.data" :data="step.data" />
+        <div v-else-if="recordError" class="error-box">{{ recordError }}</div>
+        <StepData v-else-if="record" :data="record" />
+        <span v-else class="muted">loading…</span>
       </template>
       <template v-if="step.call_count">
         <h4>LLM calls</h4>

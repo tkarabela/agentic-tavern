@@ -299,7 +299,7 @@ GAME_MASK = frozenset(
     {"seq", "epoch", "created_at", "busy", "current_step", "swipe_index", "swipe_count"}
 )
 ENTRY_MASK = frozenset({"seq", "streaming"})
-STEP_MASK = frozenset({"trace", "call_count", "seconds"})
+STEP_MASK = frozenset({"trace", "call_count", "seconds", "data_in_trace"})
 # a replay serves the recorded latencies too; ``replayed`` is the one field that says a call came from a replay
 CALL_MASK: frozenset[str] = frozenset({"replayed"})
 
@@ -369,8 +369,9 @@ def _short(value: object, width: int = 160) -> str:
 
 
 def _load(game_dir: Path) -> tuple[GameState, Callable[[Entry], list[LLMCall]]]:
+    """A saved game, its steps' whole records read back from its trace files (TASK-066), and where its calls are."""
     game = load_game(json.loads((game_dir / "state.json").read_text(encoding="utf-8")))
-    return game, lambda entry: traces.calls(game_dir, entry)
+    return traces.with_data(game_dir, game), lambda entry: traces.calls(game_dir, entry)
 
 
 def _calls_from(

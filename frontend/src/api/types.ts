@@ -43,7 +43,7 @@ export type ModelsInfo = Schemas["ModelsInfo"];
 export type SceneUpdate = Schemas["SceneUpdate"];
 export type StepView = Schemas["StepView"];
 /** A step's record; `kind` tells which step wrote it. */
-export type StepData = StepView["data"];
+export type StepData = Schemas["StepRecord"]["data"];
 /** The record of the steps of kind `K` (one model may serve several kinds: the narration plans). */
 export type StepOf<K extends StepData["kind"]> = StepData extends infer S
   ? S extends { kind: infer SK }

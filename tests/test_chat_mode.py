@@ -411,7 +411,7 @@ def test_a_chat_game_replays_with_its_edits_and_no_divergence(chat_game, tmp_pat
         )  # the next request carries the new text
     store = GameStore(tmp_path / "games")
     store.save(chat_game)
-    recorded = store.load(chat_game.game_id)
+    recorded = store.with_data(store.load(chat_game.game_id))
 
     def calls(entry):
         return traces.calls(tmp_path / "games" / chat_game.game_id, entry)

@@ -189,6 +189,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/{game_id}/entries/{entry_id}/data": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Step Record
+     * @description TASK-066: a step entry's whole record (its ``StepView`` leaves it out once the step is read from a save).
+     */
+    get: operations["step_record"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}/entries/{entry_id}/edit": {
     parameters: {
       query?: never;
@@ -3067,6 +3087,8 @@ export interface components {
       entries: components["schemas"]["EntryView"][];
       /** Epoch */
       epoch: number;
+      /** Fork Turns */
+      fork_turns: number[] | null;
       /** Full */
       full: boolean;
       /** Game Id */
@@ -5619,19 +5641,10 @@ export interface components {
       status: components["schemas"]["IngestStatus"];
     };
     /**
-     * StepStatus
-     * @enum {string}
+     * StepRecord
+     * @description TASK-066: a step's whole record, read from the game's trace file (``GET .../entries/{id}/data``).
      */
-    StepStatus: "running" | "done" | "skipped" | "error";
-    /**
-     * StepView
-     * @description A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.
-     *
-     *     The calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``.
-     */
-    StepView: {
-      /** Call Count */
-      call_count: number;
+    StepRecord: {
       /** Data */
       data:
         | components["schemas"]["SeedStep"]
@@ -5658,6 +5671,52 @@ export interface components {
         | components["schemas"]["BookStep"]
         | components["schemas"]["EmptyStep"]
         | components["schemas"]["RawStep"];
+    };
+    /**
+     * StepStatus
+     * @enum {string}
+     */
+    StepStatus: "running" | "done" | "skipped" | "error";
+    /**
+     * StepView
+     * @description A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.
+     *
+     *     The calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``. TASK-066:
+     *     a step read from a save keeps only part of its record, so ``data`` is None and the record comes from
+     *     ``GET .../entries/{id}/data``.
+     */
+    StepView: {
+      /** Call Count */
+      call_count: number;
+      /** Data */
+      data:
+        | (
+            | components["schemas"]["SeedStep"]
+            | components["schemas"]["NarrationStep"]
+            | components["schemas"]["ArcPlannerStep"]
+            | components["schemas"]["OutcomeStep"]
+            | components["schemas"]["TimeAwayStep"]
+            | components["schemas"]["InterpreterStep"]
+            | components["schemas"]["DirectorStep"]
+            | components["schemas"]["SchedulerStep"]
+            | components["schemas"]["ActorStep"]
+            | components["schemas"]["AdjudicatorStep"]
+            | components["schemas"]["CommitStep"]
+            | components["schemas"]["WriterStep"]
+            | components["schemas"]["ContinuityStep"]
+            | components["schemas"]["ValidateStep"]
+            | components["schemas"]["PromoteStep"]
+            | components["schemas"]["AsksStep"]
+            | components["schemas"]["ConsolidateStep"]
+            | components["schemas"]["ChronicleStep"]
+            | components["schemas"]["ChatStep"]
+            | components["schemas"]["EditStep"]
+            | components["schemas"]["KeeperStep"]
+            | components["schemas"]["BookStep"]
+            | components["schemas"]["EmptyStep"]
+            | components["schemas"]["RawStep"]
+          )
+        | null;
       /** Name */
       name: string;
       /** Seconds */
@@ -6722,6 +6781,74 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["LLMCall"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  step_record: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+        entry_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StepRecord"];
         };
       };
       /** @description Bad Request */

@@ -246,7 +246,9 @@ class BaseView(BaseModel):
 class StepView(BaseModel):
     """A pipeline step's row: its typed record (``data.kind`` tells which) and how many LLM calls it made.
 
-    The calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``.
+    The calls themselves (prompts included, the bulk of a game) come from ``GET .../entries/{id}/calls``. TASK-066:
+    a step read from a save keeps only part of its record, so ``data`` is None and the record comes from
+    ``GET .../entries/{id}/data``.
     """
 
     name: str  # "director", "actor:<id>", ...
@@ -254,7 +256,7 @@ class StepView(BaseModel):
     status: StepStatus
     summary: str
     seconds: float | None
-    data: StepData
+    data: StepData | None
     call_count: int
 
     @classmethod
@@ -265,9 +267,15 @@ class StepView(BaseModel):
             status=step.status,
             summary=step.summary,
             seconds=step.seconds,
-            data=step_data(step.name, step.data),
+            data=None if step.data_cut else step_data(step.name, step.data),
             call_count=len(step.calls) or step.call_count,
         )
+
+
+class StepRecord(BaseModel):
+    """TASK-066: a step's whole record, read from the game's trace file (``GET .../entries/{id}/data``)."""
+
+    data: StepData
 
 
 # What clients see of an entry's kind: 0.1.0's narration and dialogue entries come as prose.
@@ -337,3 +345,5 @@ class GameView(BaseModel):
     base: BaseView | None = None  # only when full
     # only when full: the game has a player portrait, served at GET /api/games/{id}/portrait
     player_portrait: bool | None = None
+    # TASK-066: the turns a fork can start from (those whose state is kept, and the latest); sent with ``world``
+    fork_turns: list[int] | None = None

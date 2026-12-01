@@ -213,10 +213,11 @@ def play(game, tmp_path, planner_config: LLMConfig = PLANNER) -> Settings:
 
 
 def saved(game, tmp_path):
-    """``game`` saved and read back, as the replay command reads it (calls in the trace files)."""
+    """``game`` saved and read back, as the replay command reads it (calls and whole step records in the trace
+    files)."""
     store = GameStore(tmp_path / "games")
     store.save(game)
-    loaded = store.load(game.game_id)
+    loaded = store.with_data(store.load(game.game_id))
     return loaded, lambda entry: traces.calls(tmp_path / "games" / game.game_id, entry)
 
 
@@ -444,7 +445,7 @@ def test_the_command_replays_from_a_saved_state(game, tmp_path, monkeypatch, cap
     # the save of such a replay holds the whole game: the turns before the start keep their calls
     again = tmp_path / "again"
     assert R.main([str(game_dir), "--from", str(fork_dir), "--save", str(again)]) == 0
-    resaved = GameStore(again).load(game.game_id)
+    resaved = GameStore(again).with_data(GameStore(again).load(game.game_id))
     assert (
         R.differences(
             R.normalized(recorded, calls),

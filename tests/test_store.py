@@ -419,6 +419,20 @@ def test_step_calls_come_on_their_own(client, services, base_state):
     assert [c["messages"] for c in got] == [[{"role": "user", "content": "x"}]]
 
 
+def test_a_step_record_read_from_a_save_comes_on_its_own(client, services, base_state):
+    """TASK-066: the view of a step read from a save leaves its record out; it comes from .../data."""
+    game = story.new_game(base_state, "")
+    step = transcript.add(game, EntryKind.STEP, step=StepInfo(name="validate", status="done"))
+    step.step.data = {"warnings": ["a warning"]}  # pyrefly: ignore[missing-attribute]
+    services.storage.games.save(game)
+    g = client.get(f"/api/games/{game.game_id}").json()  # read from the save
+    assert g["fork_turns"] == [0]
+    assert next(e["step"] for e in g["entries"] if e["kind"] == "step")["data"] is None
+    got = client.get(f"/api/games/{game.game_id}/entries/{step.id}/data").json()
+    assert got == {"data": {"kind": "validate", "warnings": ["a warning"]}}
+    assert client.get(f"/api/games/{game.game_id}/entries/99/data").status_code == 404
+
+
 def test_the_chapter_choice_ends_the_story_or_plans_the_next_chapter(
     client, services, base_state, monkeypatch
 ):
