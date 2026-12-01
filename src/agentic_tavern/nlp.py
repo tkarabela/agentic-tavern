@@ -16,12 +16,16 @@ heuristics.
 """
 
 import asyncio
+import contextlib
 import functools
 import hashlib
 import logging
+import os
 import re
 import threading
 import time
+import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
@@ -132,6 +136,64 @@ def _quoted_spans(sentence: str) -> list[tuple[int, int]]:
 # --- memory: embeddings --------------------------------------------------------------------------
 
 
+class EmbeddingCache:
+    """The document embeddings kept between runs, in one ``.npz`` file that several processes may share (parallel
+    replays of one worktree). It is only a cache: a file that cannot be read loads as empty, and a write that fails is
+    skipped with a warning (the next write carries the vectors), never failing the caller. Each write goes to a temp
+    file of its own and is renamed over the cache; on Windows a rename fails while another process has the file
+    open, so it is retried briefly before it is given up. Writers do not merge: the last rename wins, and the vectors
+    only the other process had are computed again when next needed."""
+
+    RENAME_TRIES = 5
+    RENAME_WAIT = 0.05  # seconds, times the attempt
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> dict[str, Any]:
+        import numpy as np  # noqa: PLC0415 - optional dependency
+
+        if not self.path.exists():
+            return {}
+        try:
+            with np.load(self.path) as data:
+                return {k: data[k] for k in data.files}
+        except (OSError, ValueError, EOFError, zipfile.BadZipFile) as e:
+            log.warning(
+                "nlp: the embeddings cache %s cannot be read (%s); starting it empty", self.path, e
+            )
+            return {}
+
+    def save(self, vectors: dict[str, Any]) -> bool:
+        """Write ``vectors`` over the cache; False (and a warning) if it could not be written."""
+        import numpy as np  # noqa: PLC0415 - optional dependency
+
+        tmp = self.path.with_name(f"{self.path.stem}.{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp.npz")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with tmp.open("wb") as f:
+                np.savez(f, **vectors)
+            for attempt in range(1, self.RENAME_TRIES + 1):
+                try:
+                    tmp.replace(self.path)
+                    break
+                except PermissionError:
+                    if attempt == self.RENAME_TRIES:
+                        raise
+                    time.sleep(self.RENAME_WAIT * attempt)
+        except OSError as e:
+            log.warning(
+                "nlp: the embeddings cache %s was not written (%s); the next write carries it",
+                self.path,
+                e,
+            )
+            return False
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+        return True
+
+
 class _Embedder:
     def __init__(self, model_id: str, cache: Path) -> None:
         import numpy as np  # noqa: PLC0415 - optional dependency
@@ -141,11 +203,8 @@ class _Embedder:
         self.np = np
         self.m = SentenceTransformer(model_id, device="cpu", model_kwargs={"dtype": torch.float32})
         slug = re.sub(r"\W+", "-", model_id).strip("-")
-        self.path = cache / "embeddings" / f"{slug}.npz"
-        self.cache: dict[str, Any] = {}
-        if self.path.exists():
-            with np.load(self.path) as data:
-                self.cache = {k: data[k] for k in data.files}
+        self.store = EmbeddingCache(cache / "embeddings" / f"{slug}.npz")
+        self.cache: dict[str, Any] = self.store.load()
 
     def _encode(self, texts: list[str], prompt: str = "") -> Any:  # noqa: ANN401 - a numpy array
         return self.m.encode(
@@ -162,11 +221,7 @@ class _Embedder:
             vecs = self._encode([t for _, t in missing])
             for (k, _), v in zip(missing, vecs, strict=True):
                 self.cache[k] = v
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp.npz")
-            with tmp.open("wb") as f:
-                self.np.savez(f, **self.cache)
-            tmp.replace(self.path)
+            self.store.save(self.cache)
         return self.np.stack([self.cache[k] for k in keys])
 
     def query(self, text: str) -> Any:  # noqa: ANN401 - a numpy array
