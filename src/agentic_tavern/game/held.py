@@ -473,11 +473,11 @@ def planner_block(
         ("What holds:", [x for x in lines if x[2] >= 0 and id(x) in shown]),
     ]
     items: list[str] = []
-    for head, rows in groups:
+    for group, rows in groups:
         if not rows:
             continue
-        ordered = sorted(rows, key=lambda x: _turn_key(x[0])) if head == "What holds:" else rows
-        items.append(head)
+        ordered = sorted(rows, key=lambda x: _turn_key(x[0])) if group == "What holds:" else rows
+        items.append(group)
         items += [line for _, line, _ in ordered]
         data.shown += [f.id for f, _, _ in ordered]
     data.outdated = [

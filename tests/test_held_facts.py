@@ -198,6 +198,9 @@ def test_the_omniscient_block_lists_who_still_holds_an_old_version(game):
     g.turn = 3
     block = H.planner_block(g)
     text = block.section.render()
+    assert text.startswith(
+        "FACTS (the record, up to turn 2, about who and what is here):\nWho still holds an old version:\n"
+    )
     assert (
         "Who still holds an old version:\n- Kiwi still believes [F1.1] Lucy Kushinada has the brass key [i9] "
         "(turn 1); since turn 2: [F2.1]" in text
