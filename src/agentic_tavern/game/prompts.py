@@ -393,7 +393,7 @@ def known_events(
 # --- trimmable sections of the actor, director and adjudicator prompts (``budget.fit``) ---------------------------
 # Over a role's budget, the lowest priority gives way first, oldest items first, down to its ``keep``.
 ACTOR_KEEP_EVENTS = (
-    20  # recent known events an actor keeps (its seed events and reveals always stay)
+    20  # recent known events an actor keeps (its seed events and newest reveals always stay)
 )
 ACTOR_KEEP_RECALLED = 10  # [nlp] memory: recalled older events kept
 KEEP_TRANSCRIPT = 4  # lines of the scene so far
@@ -410,7 +410,7 @@ def known_events_section(
     nlp: NlpSettings = DEFAULT_NLP,
 ) -> B.Section:
     """EVENTS YOU KNOW ABOUT (``known_events``): over budget the oldest events give way first, 10 at a time, but
-    for the character's seed events and the reveals made to it."""
+    for the character's seed events and the newest reveals made to it (``K.known``)."""
     return memory_sections(game, cid, settings, recalled, nlp=nlp)[-1]
 
 
@@ -1808,7 +1808,8 @@ def introduced_memory(
     """Per present voiced newcomer, the events they know as an actor would see them (``K.listed_events``, plus the
     older events [nlp] memory recalled for them), in ledger order.
 
-    TASK-065.2: of those, the seed events and the reveals made to them, and the ``INTRODUCED_ITEMS`` newest of the
+    TASK-065.2: of those, the seed events and the newest reveals made to them (``K.known``), and the
+    ``INTRODUCED_ITEMS`` newest of the
     rest; and only for the ``INTRODUCED_PEOPLE`` most recently active, the others by name."""
     people = voiced_present(game)
     order = {cid: i for i, cid in enumerate(people)}

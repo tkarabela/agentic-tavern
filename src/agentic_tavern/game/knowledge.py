@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from .state import Entry, EventRecord, GameState, MemoryRecord, StruckEvent
 
 WHO_KNOWS_EVENTS = 15  # private events listed for the director and adjudicator
+# TASK-071: the reveals made to a character that its actor prompt always lists, the newest; older ones are known like
+# any other event (the recent window, the recall)
+ALWAYS_REVEALS = 20
 EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events shown to the adjudicator
 # Summed idf of the words a proposal shares with an event: at least this much (a few rare words), and at least this
 # share of the best event's score. A recalled fact stands well above the rest (0.3.1 + NLP games: 35 vs 17).
@@ -190,7 +193,8 @@ def memory_denial(e: EventRecord) -> bool:
 
 
 def known(game: GameState, cid: str) -> tuple[list[EventRecord], set[str], list[EventRecord]]:
-    """(the events ``cid`` knows in ledger order, the ids always listed: seed events and reveals, the rest).
+    """(the events ``cid`` knows in ledger order, the ids always listed: seed events and the ``ALWAYS_REVEALS``
+    newest reveals made to it, the rest).
 
     Memory denials from earlier scenes are left out: within its scene a denial is part of the conversation; carried
     on, it makes the character keep denying what it was told.
@@ -201,7 +205,9 @@ def known(game: GameState, cid: str) -> tuple[list[EventRecord], set[str], list[
         for e in game.ledger
         if e.id in ids and (e.scene == game.scene_index or not memory_denial(e))
     ]
-    always = {e.id for e in events if e.source in (EventSource.SEED, EventSource.REVEAL)}
+    reveals = [e.id for e in events if e.source == EventSource.REVEAL]
+    always = {e.id for e in events if e.source == EventSource.SEED}
+    always |= set(reveals[-ALWAYS_REVEALS:])
     return events, always, [e for e in events if e.id not in always]
 
 
@@ -284,10 +290,10 @@ def listed_events(
 ) -> tuple[list[EventRecord], int]:
     """The events a character's actor prompt lists as known, in ledger order, and how many it leaves out.
 
-    Always kept: seed events (backstory knowledge) and reveals made to the character. Of the rest, the recent ones
-    (between actor_recent_events - actor_event_chunk + 1 and actor_recent_events of them: older events are dropped a
-    whole chunk at a time, so the list only grows at its end between drops and a server's prefix cache keeps
-    matching), plus the actor_own_events most recent dropped ones the character acted in itself (``[game]``).
+    Always kept: seed events (backstory knowledge) and the newest reveals made to the character (``known``). Of the
+    rest, the recent ones (between actor_recent_events - actor_event_chunk + 1 and actor_recent_events of them: older
+    events are dropped a whole chunk at a time, so the list only grows at its end between drops and a server's prefix
+    cache keeps matching), plus the actor_own_events most recent dropped ones the character acted in itself (``[game]``).
 
     ``recalled`` (``[nlp] memory``; None: off): the recent window is ``memory_recent`` events instead; the recalled
     older events are listed apart (and counted as left out here, so the count does not change the cached prefix).
