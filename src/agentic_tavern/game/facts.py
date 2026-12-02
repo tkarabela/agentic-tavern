@@ -11,7 +11,9 @@ shown to one retry (rule 4); a fact still refused is logged with the reason. A n
 single-valued predicate closes the open one with the same subject and predicate; an ``ends`` fact closes the open ones
 it names. Who holds a fact is never written by a model: it is whoever knows its establishing event
 (``game.knowledge``), so a character who missed the event that replaced it still holds the old version. A claim is
-held as a claim, with its speaker, by those who heard it.
+held as a claim, with its speaker, by those who heard it. What the player's character says of their own (themselves,
+their past, family, home and belongings) is established even when said in passing; their guess or report about anyone
+else, the people of their past included, is their claim; an undertaking given in passing is a promise, with its condition (TASK-073).
 
 A fact can end with no event that says so: a plan carried out, a deadline passed, a thing seen back with its owner
 (EXP-100.F4). With ``[facts] close = "scene"`` (TASK-072), when a scene closes one more call lists the open facts
@@ -104,6 +106,12 @@ Leave out gestures, poses, movements within the scene, tones of voice and passin
 entities' notes already say, and facts already recorded (listed before the events): write one again only when an \
 event changes it. Write each fact once. Write a fact only if an event says it; never guess or add detail.
 
+What the player's character says of their own is never a passing remark: themselves, their past, their family, their \
+home and their belongings, and a deal or debt of their own. Write it down even when it is said in passing. Nor is an undertaking: what any character, the player's included, says they \
+will do or see to themselves is promised, even in passing or in the middle of a longer speech ("I'll tell him \
+myself", "that one is mine to sort out"), with its condition in value ("only if a member asks first"). Terms the \
+other side accepts are agreed.
+
 Each fact uses one predicate from the list, a subject and, where the predicate has one, an object, both given by \
 their number in the entity list. Things with similar names are different entities: use the one the event names. In \
 promised, owes and agreed, the subject is the one who gives the promise or owes the debt. If the subject is not in \
@@ -111,8 +119,12 @@ the list, give its name in subject_new instead. Put the detail in value: names, 
 exactly as the event has them.
 
 kind: "established" when the narration or a GM event shows it, when a reveal event states it (a reveal is a true \
-secret told), or when the player's character says something about themselves. Whatever any other character says \
-(about themselves, their past or habits, other people or the world) is a "claim" with that speaker, unless the \
+secret told), or when the player's character says something of their own (above). What the player's character \
+thinks or reports of anyone else is a "claim" with the player's character as speaker, unless the narration or a \
+reveal confirms it: a guess, an opinion or a report about another person, the people of their own past included \
+(who that person was to them, what they did, what they are like: "he drove for my father and was always a \
+coward"), about what someone is doing or wants, or about how things stand now. So is whatever an event says the \
+player's character "claims". Whatever any other character says (about themselves, their past or habits, other people or the world) is a "claim" with that speaker, unless the \
 narration or a reveal confirms it. A claim gives the speaker's number. "claim" is a kind, never a predicate.
 
 ends: true when an event shows that an earlier fact (from the facts already recorded, or one of yours) stops being \
