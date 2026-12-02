@@ -85,6 +85,35 @@ def test_actor_known_events_are_capped_in_chunks(game):
     assert P.known_events(game, "lucy", row16k).startswith("(…18 older events")
 
 
+def test_only_the_newest_reveals_are_always_listed(game):
+    """TASK-071: of the reveals made to a character, the ``ALWAYS_REVEALS`` newest are always listed; older ones are
+    known like any other event, so the list stays bounded however many reveals a long game makes."""
+    from agentic_tavern.game.enums import EventSource
+
+    def add(n: int) -> None:
+        rec = EventRecord(
+            id=f"r{n}", description=f"told {n}", witness_ids=["lucy"], source=EventSource.REVEAL
+        )
+        game.ledger.append(rec)
+        game.knowledge["lucy"].append(rec.id)
+
+    for n in range(1, 61):
+        add(n)
+    _, always, rest = K.known(game, "lucy")
+    reveals = [f"r{n}" for n in range(1, 61)]
+    assert always == {"e1", *reveals[-K.ALWAYS_REVEALS :]}  # the seed event and the 20 newest
+    assert [e.id for e in rest] == reveals[: -K.ALWAYS_REVEALS]
+    small = GameSettings(actor_recent_events=5, actor_event_chunk=5, actor_own_events=0)
+    text = P.known_events(game, "lucy", small)
+    # the 20 newest (41 to 60), and of the older ones the recent window's 5 (36 to 40), as of any event
+    assert text.startswith("(…35 older events")
+    assert "told 36\n" in text and "told 60" in text and "told 35\n" not in text + "\n"
+    for n in range(61, 161):  # however many more
+        add(n)
+        listed, _ = K.listed_events(game, "lucy", small, P.DEFAULT_NLP)
+        assert len(listed) <= 1 + K.ALWAYS_REVEALS + small.actor_recent_events
+
+
 def test_actor_event_cap_follows_game_settings(game):
     from agentic_tavern.game.state import EventRecord
 
