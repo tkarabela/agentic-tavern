@@ -282,6 +282,9 @@ class Request:
     refs: list[Ref]  # numbered from 1
     system: str
     user: str
+    close: bool = (
+        False  # TASK-072: an end on a multi-valued predicate closes only the fact its value names
+    )
 
 
 def build(game: GameState, unit: Unit, *, close: bool = False) -> Request:
@@ -321,7 +324,9 @@ def build(game: GameState, unit: Unit, *, close: bool = False) -> Request:
             f"Events ({kind} {unit.key[1:]}, turns {unit.start_turn} to {unit.end_turn}):",
         ]
     lines += _event_lines(unit.events, {r.id: r.name for r in refs})
-    return Request(unit=unit, refs=refs, system=system_prompt(close=close), user="\n".join(lines))
+    return Request(
+        unit=unit, refs=refs, system=system_prompt(close=close), user="\n".join(lines), close=close
+    )
 
 
 def _event_lines(events: list[EventRecord], names: dict[str, str]) -> list[str]:
@@ -393,10 +398,38 @@ def _refusal(game: GameState, req: Request, raw: ChronicleFact) -> str:
     if raw.ends:
         subj, name = _subject(game, req, raw)
         obj = req.refs[raw.object - 1].id if raw.object is not None else ""
-        key = (subj or name.lower(), p.name)
-        if not any(_key(f) == key and (not obj or f.object_id == obj) for f in open_facts(game)):
+        found = _ended(game, req, (subj or name.lower(), p.name), obj, raw.value)
+        if found == []:
             return "ends: no fact recorded with that subject, predicate and object is open"
+        if found is None:
+            return (
+                "ends: more than one fact with that subject, predicate and object is open; put the words of the "
+                "one that ended in value"
+            )
     return ""
+
+
+_WORD = re.compile(r"[a-z0-9]{4,}")
+
+
+def _words(text: str) -> set[str]:
+    return set(_WORD.findall(text.lower()))
+
+
+def _ended(
+    game: GameState, req: Request, key: tuple[str, str], obj: str, value: str
+) -> list[FactRecord] | None:
+    """The open facts an end closes. Before TASK-072 (and with ``close`` off): every open fact with its subject,
+    predicate and object, so an end on a multi-valued predicate closed them all (23 ends in EXP-100's six games
+    closed three or more). With it on, of several open facts the one whose value shares the most words with the
+    end's; None when no one does."""
+    found = [f for f in open_facts(game) if _key(f) == key and (not obj or f.object_id == obj)]
+    if not req.close or len(found) <= 1:
+        return found
+    words = _words(value)
+    scores = [len(words & _words(f.value)) for f in found]
+    best = max(scores)
+    return [found[scores.index(best)]] if best and scores.count(best) == 1 else None
 
 
 def apply(
@@ -436,9 +469,8 @@ def apply(
         fact.text = _text(game, req, fact)
         if fact.kind == "ends":
             fact.valid_to = e.turn
-            for f in open_facts(game):
-                if _key(f) == _key(fact) and (not fact.object_id or f.object_id == fact.object_id):
-                    f.valid_to, f.closed_by = e.turn, fact.id
+            for f in _ended(game, req, _key(fact), fact.object_id, fact.value) or []:
+                f.valid_to, f.closed_by = e.turn, fact.id
         elif fact.kind == "established" and supersedes(p):
             for f in open_facts(game):
                 if _key(f) == _key(fact) and f.kind == "established":

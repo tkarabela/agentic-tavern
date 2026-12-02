@@ -209,3 +209,43 @@ def test_the_setting_is_checked():
 
     with pytest.raises(ValueError, match="close must be one of"):
         FactsSettings(enabled=True, close="turn")
+
+
+# --- an end closes the fact it names -----------------------------------------------------------------------------
+
+
+def two_goals(game):
+    g = keyed(game)
+    chronicle(
+        g, 1, fact("goal", LUCY, value="find the brass key"), fact("goal", LUCY, value="leave town")
+    )
+    return g
+
+
+def ends_goal(g, value: str, *, close: bool):
+    req = F.build(g, F.turn_unit(g, 2), close=close)
+    end = fact("goal", LUCY, value=value, ends=True)
+    return F.apply(g, req, ChronicleFacts(facts=[end]))
+
+
+def test_on_an_end_on_a_multi_valued_predicate_closes_only_the_fact_its_value_names(game):
+    g = two_goals(game)
+    [end], refused = ends_goal(g, "has found the brass key", close=True)
+    assert refused == []
+    assert [(f.value, f.closed_by) for f in g.facts[:2]] == [
+        ("find the brass key", end.id),
+        ("leave town", ""),
+    ]
+
+
+def test_on_an_end_that_names_none_of_several_is_refused(game):
+    g = two_goals(game)
+    added, refused = ends_goal(g, "done", close=True)
+    assert added == [] and refused[0].reason.startswith("ends: more than one fact")
+    assert all(f.valid_to is None for f in g.facts)
+
+
+def test_off_an_end_closes_every_open_fact_it_matches_as_before(game):
+    g = two_goals(game)
+    [end], _ = ends_goal(g, "done", close=False)
+    assert [f.closed_by for f in g.facts[:2]] == [end.id, end.id]
