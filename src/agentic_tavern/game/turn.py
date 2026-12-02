@@ -14,6 +14,7 @@ from agentic_tavern.models import PLAYER_ID
 
 from . import knowledge as K
 from . import prompts as P
+from . import threads as TH
 from . import writer as W
 from .enums import ArcState, EntryKind
 from .ids import resolve
@@ -124,8 +125,14 @@ async def _write(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         )
 
 
+async def _threads_named(game: GameState, _ctx: TurnContext, turn: Turn) -> None:
+    """TASK-065.4: before the planners, a shelved thread the turn names is open again."""
+    turn.reopened = TH.reopen_named(game, W.strip_ooc(turn.text))
+
+
 STAGES: tuple[Stage, ...] = (
     interpreter.run,
+    _threads_named,
     director.run,  # records a skipped step when no director is warranted
     scheduler.run,
     actors.run,

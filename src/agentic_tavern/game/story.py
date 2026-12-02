@@ -91,6 +91,8 @@ def apply_base(game: GameState, base: SessionState) -> None:
     game.arc = base.arc.model_copy(deep=True) if base.arc else DirectorArc()
     game.threads = [t.model_copy(deep=True) for t in base.threads]
     game.thread_status = {t.id: ThreadStatus.OPEN for t in base.threads}
+    game.thread_moved = {t.id: game.turn for t in base.threads}
+    game.shelved_threads = []
     game.milestone_status = {
         m.id: MilestoneStatus.PENDING for m in (base.arc.milestones if base.arc else [])
     }

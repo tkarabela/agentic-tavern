@@ -214,15 +214,20 @@ def mentioning(game: GameState, cid: str, name: str) -> list[EventRecord]:
     """The ledger events that name ``name`` (in full or by a part of it) but that ``cid`` does not know: what the
     story says about them behind their back (0.4.1: a person made an actor must fit it)."""
     knows = set(game.knowledge.get(cid, []))
+    pattern = name_pattern(name)
+    return [e for e in game.ledger if e.id not in knows and pattern.search(e.description)]
+
+
+def name_pattern(name: str) -> re.Pattern[str]:
+    """A name in full or by a part of it (``MIN_NAME_PART`` letters or more, not an honorific)."""
     parts = [
         p
         for p in re.findall(r"[\w'-]+", name)
         if len(p) >= MIN_NAME_PART and p.lower() not in _TITLES
     ] or [name]
-    pattern = re.compile(
+    return re.compile(
         "|".join(rf"(?<!\w){re.escape(p)}(?!\w)" for p in [name, *parts]), re.IGNORECASE
     )
-    return [e for e in game.ledger if e.id not in knows and pattern.search(e.description)]
 
 
 def memories_shown(
