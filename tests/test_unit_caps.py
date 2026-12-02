@@ -1,12 +1,13 @@
-"""TASK-076: the chronicler sees only the open facts about the unit's own entities, under a token cap, and the writer
+"""TASK-076: the chronicler lists the open facts within a token cap, the unit's own first, and the writer carries
 only the sheets of the people of the scene (a speaker from outside it gets theirs in the narrator note), so neither
 prompt grows with a long game (EXP-104.F3, F4)."""
 
 from agentic_tavern.game import budget as B
 from agentic_tavern.game import facts as F
 from agentic_tavern.game import writer as W
+from agentic_tavern.game.enums import EntityKind
 from agentic_tavern.game.llm_schemas import BeatSheet, Moment
-from agentic_tavern.game.state import FactRecord
+from agentic_tavern.game.state import Entity, FactRecord
 from agentic_tavern.models import PLAYER_ID
 from tests.test_facts import event
 from tests.test_growing_sections import person
@@ -32,23 +33,37 @@ def section(user: str) -> str:
     return user.split("Facts already recorded about them:\n", 1)[1].split("\n\nEvents (", 1)[0]
 
 
-def test_the_chronicler_lists_the_facts_about_the_units_people_only(game):
-    """Lucy acts, the turn names Maine; Kiwi is out of it: her facts are not listed, nor a stranger's not named."""
-    lucy, maine, kiwi = held(game, 1, "lucy"), held(game, 1, "maine"), held(game, 1, "kiwi")
-    named, unnamed = (
-        FactRecord(id=f"F1.{n}", subject_name=who, predicate="other", value=who, event_id="T1.1")
-        for n, who in ((90, "Old Garlis"), (91, "the Ferryman"))
+def test_under_the_cap_the_chronicler_lists_what_it_did_and_a_thing_the_turn_names_loosely(game):
+    """Under the cap: every open fact about the entity list and about a subject the registry lacks, as before; and a
+    fact about a thing out of play that shares a rare word with the turn's events (the events say "the brass")."""
+    lucy, kiwi = held(game, 1, "lucy"), held(game, 1, "kiwi")
+    stranger = FactRecord(
+        id="F1.90", subject_name="the Ferryman", predicate="other", value="rows", event_id="T1.1"
     )
-    game.facts += [named, unnamed]
-    event(game, "T3.1", "Lucy tells Maine about Old Garlis", ["lucy", PLAYER_ID], turn=3)
-    text = section(F.build(game, F.turn_unit(game, 3)).user)
-    assert lucy[0].value in text and maine[0].value in text and "Old Garlis" in text
-    assert kiwi[0].value not in text and "the Ferryman" not in text
+    key = FactRecord(
+        id="F1.91", subject_id="i9", predicate="state", value="tarnished", event_id="T1.1"
+    )
+    key.text = "the brass key state: tarnished"
+    game.facts += [stranger, key]
+    game.entities.append(
+        Entity(id="i9", kind=EntityKind.ITEM, name="the brass key", first_turn=1, last_turn=1)
+    )
+    event(game, "T3.1", "Lucy polishes the brass until it shines", ["lucy", PLAYER_ID], turn=3)
+    req = F.build(game, F.turn_unit(game, 3))
+    text = section(req.user)
+    assert lucy[0].value in text and kiwi[0].value in text and '"the Ferryman" other: rows' in text
+    assert '- "the brass key" state: tarnished' in text  # out of play: named, not numbered
+    assert "not listed" not in text
+    key.text = (
+        "the iron key state: tarnished"  # no word shared with the events: out of play, left out
+    )
+    assert "tarnished" not in section(F.build(game, F.turn_unit(game, 3)).user)
 
 
-def test_the_chronicler_keeps_the_actors_facts_and_the_newest_under_the_cap(game):
+def test_over_the_cap_the_chronicler_keeps_the_actors_facts_then_the_units_newest(game):
     event(game, "T200.1", "Lucy pours a drink", ["lucy", PLAYER_ID], turn=200)
     lucy = held(game, 20, "lucy", turn=5)
+    kiwi = held(game, 5, "kiwi", turn=199)  # not in the turn, however new
     sizes = []
     for turn in range(10, 200, 10):  # the player's facts pile up, a whole long game of them
         held(game, 20, PLAYER_ID, turn=turn)
@@ -56,9 +71,10 @@ def test_the_chronicler_keeps_the_actors_facts_and_the_newest_under_the_cap(game
     text = section(F.build(game, F.turn_unit(game, 200)).user)
     assert max(sizes) <= F.CHRONICLER_FACTS_TOKENS + 20  # the count line beside the cap
     assert all(f.value in text for f in lucy)  # the actor's first, however old
-    newest, oldest = game.facts[-1], game.facts[len(lucy)]
-    assert newest.value in text and oldest.value not in text
-    assert text.endswith("more facts about them, not listed)")
+    assert not any(f.value in text for f in kiwi)
+    players = [f for f in game.facts if f.subject_id == PLAYER_ID]
+    assert players[-1].value in text and players[0].value not in text
+    assert text.endswith("more, older or about others, not listed)")
     listed = [line for line in text.splitlines() if line.startswith("- ")]
     order = [next(i for i, f in enumerate(game.facts) if line.endswith(f.value)) for line in listed]
     assert order == sorted(order)  # in recording order
