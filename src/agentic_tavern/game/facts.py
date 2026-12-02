@@ -538,9 +538,10 @@ A goal ends when the events show it reached (the answer given, the thing found) 
 
 Some facts are someone's word ("said by"): close one when the events show that what was said, promised or \
 planned is over, the same way. Leave out a fact that still stands, one the events do not touch, and one you are not \
-sure of. What has not happened \
-yet still stands: a promise not yet kept, a plan not yet carried out, a time not yet reached. Judge a set time or a \
-deadline against the time now, which is given. Never guess: an event must show it.
+sure of. What has not happened yet still stands: a promise not yet kept, a plan not yet carried out, a booking or a \
+time not yet reached. What a thing, a place or a person is, looks like or is known for does not end when it moves, \
+changes hands or is left behind; only who has it or where it is ends. Judge a set time or a deadline against the \
+time now, which is given. Never guess: an event must show it.
 
 For each fact that stopped being true: fact, its number in the list; event, the number of the earliest event that \
 shows it; how it ended. An empty list is a good answer when nothing ended."""
