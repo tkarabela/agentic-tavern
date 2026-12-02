@@ -27,12 +27,13 @@ from agentic_tavern.game.llm_schemas import (
     NarrationPlan,
     PlayerAction,
 )
+from agentic_tavern.game.stages.director import apply_director
 from agentic_tavern.game.state import LastAction
 from agentic_tavern.game.turn import run_turn
-from agentic_tavern.llm.client import LLMClient
+from agentic_tavern.llm.client import LLMClient, LLMError
 from agentic_tavern.llm.context import ContextInfo
 from agentic_tavern.llm.models import Models
-from agentic_tavern.llm.replay import Cassette, _raised
+from agentic_tavern.llm.replay import Cassette, ReplayClient, _raised
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.settings import LLMConfig, Paths, Settings
 from agentic_tavern.storage import traces
@@ -361,6 +362,85 @@ def test_cassette_series_and_attempts():
     with pytest.raises(LookupError):
         take(call(1, ""))
     assert [d.kind for d in cassette.divergences] == ["attempt", "missing"]
+
+
+def _structured(client: ReplayClient, stage: str, output: type, trace: list[LLMCall], **kw: Any):
+    return asyncio.run(
+        client.structured(
+            stage=stage,
+            label=f"{stage} turn",
+            system="s",
+            user="u",
+            output=output,
+            trace=trace,
+            **kw,
+        )
+    )
+
+
+def test_a_director_call_the_recording_lacks_is_served_as_no_direction():
+    """TASK-075: an older recording without the director call today's engine makes: the replay serves what the
+    director answers when it has nothing to change, once, without the checks a model's answer must pass, and counts
+    the missing call."""
+    cassette = Cassette([])
+    cassette.bind(lambda: 7)
+    cassette.neutral["director"] = lambda: {"candidates": []}
+    client = ReplayClient(PLANNER, cassette)
+    trace: list[LLMCall] = []
+    d = _structured(
+        client,
+        "director",
+        DirectorTurn,
+        trace,
+        require=("candidates",),
+        check=lambda _: ["a rule a model's answer must keep"],
+    )
+    assert d.candidates == [] and d.enter_character_ids == []
+    (call,) = trace
+    assert (call.stage, call.attempt, call.ok, call.replayed) == ("director", 1, True, True)
+    (div,) = cassette.divergences
+    assert (div.kind, div.turn, div.stage) == ("missing", 7, "director") and "neutral" in div.detail
+
+
+def test_a_recorded_director_call_is_served_as_recorded_and_other_stages_still_raise():
+    recorded = DirectorTurn(candidates=[BeatCandidate(description="Lucy bargains")])
+    cassette = Cassette(
+        [
+            (
+                7,
+                LLMCall(
+                    stage="director",
+                    label="director turn",
+                    role="planner",
+                    ok=True,
+                    raw_response=recorded.model_dump_json(),
+                ),
+            )
+        ]
+    )
+    cassette.bind(lambda: 7)
+    cassette.neutral["director"] = lambda: {"candidates": []}
+    client = ReplayClient(PLANNER, cassette)
+    assert _structured(client, "director", DirectorTurn, []) == recorded
+    trace: list[LLMCall] = []
+    with pytest.raises(LLMError, match="ReplayMissingError"):
+        _structured(client, "adjudicator", Adjudication, trace)
+    assert [c.attempt for c in trace] == [1, 2, 3]
+    assert [(d.kind, d.stage) for d in cassette.divergences] == [("missing", "adjudicator")] * 3
+
+
+def test_no_direction_keeps_the_beat_and_the_directions(game):
+    assert (
+        R.no_direction(game) is None
+    )  # a scene start: no beat to go on, so the call fails as before
+    game.current_beat = BeatCandidate(description="Lucy bargains")
+    game.actor_directions = {"lucy": "name a price"}
+    d = DirectorTurn.model_validate(R.no_direction(game))
+    before = game.model_copy(deep=True)
+    apply_director(game, d)
+    assert game.current_beat == before.current_beat and game.beat_turn == before.beat_turn
+    assert game.actor_directions == before.actor_directions
+    assert game.scene == before.scene and game.beat_history == before.beat_history
 
 
 def test_only_exceptions_are_raised_again():

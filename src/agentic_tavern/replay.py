@@ -171,6 +171,22 @@ def replay_models(settings: Settings, cassette: Cassette, game: GameState) -> Mo
     return Models(client(planner, "planner"), client(writer, "writer"))
 
 
+def no_direction(game: GameState) -> dict[str, object] | None:
+    """TASK-075: what the director answers when it has nothing to change, served where today's engine asks it and an
+    older recording has no answer: no new beat (the current one goes on), the scene's goal and the actors' directions
+    as they stand, nobody entering, leaving or urged, no milestone, arc or thread change. What it leaves in the state:
+    the director counts as having run this turn (``last_director_turn``, the gauges' crossings seen). None at a scene
+    start, where there is no beat to go on (the call then fails, as any call the recording lacks)."""
+    if game.current_beat is None:
+        return None
+    return {
+        "candidates": [],
+        "actor_directions": [
+            {"character_id": cid, "note": note} for cid, note in game.actor_directions.items()
+        ],
+    }
+
+
 @dataclass
 class Replay:
     game: GameState  # the replayed game
@@ -274,6 +290,7 @@ async def replay(
         first, game = start.turn, start
     cassette = Cassette([(t, c) for t, c in recorded_calls(recorded, calls) if t > first])
     cassette.bind(lambda: game.turn)
+    cassette.neutral["director"] = lambda: no_direction(game)
     ctx = TurnContext(replay_models(settings, cassette, recorded), settings)
     todo = [
         a
