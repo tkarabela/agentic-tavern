@@ -670,6 +670,7 @@ export interface components {
        * @default
        */
       exact_words: string;
+      facts: components["schemas"]["FactsShown"] | null;
       /**
        * Inner Thought
        * @description Private thought (never shown to others)
@@ -2943,6 +2944,32 @@ export interface components {
       holders: string[];
     };
     /**
+     * FactsShown
+     * @description What an actor was shown of the fact store on this call (TASK-067), for the trace viewer.
+     */
+    FactsShown: {
+      /**
+       * Guarded
+       * @default []
+       */
+      guarded: components["schemas"]["LeftOut"][];
+      /**
+       * Listed
+       * @default []
+       */
+      listed: string[];
+      /**
+       * Over Ceiling
+       * @default []
+       */
+      over_ceiling: string[];
+      /**
+       * Shown
+       * @default []
+       */
+      shown: string[];
+    };
+    /**
      * Feasibility
      * @enum {string}
      */
@@ -4232,6 +4259,15 @@ export interface components {
        * @default
        */
       to: string;
+    };
+    /** LeftOut */
+    LeftOut: {
+      /** Fact */
+      fact: string;
+      /** Reason */
+      reason: string;
+      /** Span */
+      span: string;
     };
     /**
      * LinkState

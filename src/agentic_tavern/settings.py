@@ -486,6 +486,7 @@ class MemorySettings:
 
 
 FACT_CADENCES = ("turn", "scene")
+FACT_ROLES = ("actor",)
 
 
 @dataclass(frozen=True)
@@ -493,15 +494,25 @@ class FactsSettings:
     """``[facts]`` (TASK-056): the fact store. On, the record lane's chronicler (a planner call, stage ``chronicler``)
     reads the accepted events of each turn (``cadence = "turn"``) or of each closed scene (``"scene"``, one call at
     its close: for a slow local model) and writes the lasting facts they establish; code checks them, supersedes the
-    old versions and derives who holds each. It stores and shows facts and changes no prompt of the turn. Off (the
-    default), no call is made."""
+    old versions and derives who holds each. Off (the default), no call is made.
+
+    ``prompts`` (TASK-067): the roles whose prompts read the facts; ``actor`` is the one role so far. Empty (the
+    default), no prompt changes; a role listed needs ``enabled``."""
 
     enabled: bool = False
     cadence: str = "turn"
+    prompts: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.cadence not in FACT_CADENCES:
             msg = f"cadence must be one of {', '.join(FACT_CADENCES)}, got {self.cadence!r}"
+            raise ValueError(msg)
+        unknown = [r for r in self.prompts if r not in FACT_ROLES]
+        if unknown:
+            msg = f"prompts: unknown role(s) {', '.join(map(repr, unknown))}; known: {', '.join(FACT_ROLES)}"
+            raise ValueError(msg)
+        if self.prompts and not self.enabled:
+            msg = "prompts lists roles but enabled is false: the prompts read the facts the store writes"
             raise ValueError(msg)
 
 
@@ -531,6 +542,8 @@ def _section[T](table: dict, name: str, cls: type[T]) -> T:
     for key, given in values.items():
         want = type(getattr(defaults, key))
         value = given
+        if want is tuple and isinstance(given, list) and all(isinstance(x, str) for x in given):
+            value = values[key] = tuple(given)  # a TOML list of strings
         if want is float and isinstance(given, int) and not isinstance(given, bool):
             value = values[key] = float(given)
         if not isinstance(value, want) or (want is not bool and isinstance(value, bool)):

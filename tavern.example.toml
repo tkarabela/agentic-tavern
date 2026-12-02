@@ -229,10 +229,14 @@ consolidation = false
 # scene's events, for a slow local model (about a sixth of the tokens, but a third of the facts lost). The same
 # stage also reads the story's background (TASK-062): one call over the card's backstory after the opening, and one
 # over a promoted character's backstory after that turn, at either cadence; a game saved before it gets them once at
-# its next turn. The Facts tab shows them; no prompt of the turn reads them yet.
+# its next turn. The Facts tab shows them.
+# prompts (TASK-067): the roles whose prompts read them; "actor" is the one role so far (needs enabled). An actor is
+# shown what it holds about who and what is here, with where it has each from, an old version as it holds it. Empty
+# (the default): no prompt changes.
 [facts]
 enabled = false
 cadence = "turn"
+prompts = []
 
 # Where `agentic-tavern` listens (read at startup).
 [server]

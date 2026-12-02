@@ -98,6 +98,21 @@ class CandidateRecord(BaseModel):
     rationale: str = ""
 
 
+class LeftOut(BaseModel):
+    fact: str
+    span: str
+    reason: str
+
+
+class FactsShown(BaseModel):
+    """What an actor was shown of the fact store on this call (TASK-067), for the trace viewer."""
+
+    shown: list[str] = []  # fact ids, in the order shown
+    listed: list[str] = []  # left out: the prompt lists the fact's event raw
+    over_ceiling: list[str] = []  # selected, and cut by the ceiling
+    guarded: list[LeftOut] = []  # left out by the leak guard
+
+
 class DirectorStep(BaseModel):
     """A director call (``DirectorTurn`` and why it ran); when it was skipped only ``pacing`` is filled."""
 
@@ -150,6 +165,7 @@ class MemoryTrace(BaseModel):
 class ActorStep(ActorProposal):
     kind: Literal[StepKind.ACTOR] = StepKind.ACTOR
     memory: MemoryTrace | None = None
+    facts: FactsShown | None = None  # TASK-067: kept only when the actor reads the facts
 
 
 class AdjudicatorStep(Adjudication):
