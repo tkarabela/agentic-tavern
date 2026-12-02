@@ -126,7 +126,7 @@ def test_a_holder_who_missed_the_ending_event_keeps_its_version(game):
     assert [h.status for h in F.held_facts(g, "maine")] == ["past"]
 
 
-def test_only_open_established_facts_that_can_end_and_touch_the_scene_are_asked(game):
+def test_only_open_facts_that_can_end_and_touch_the_scene_are_asked_claims_as_said(game):
     g = keyed(game)
     chronicle(
         g,
@@ -141,10 +141,13 @@ def test_only_open_established_facts_that_can_end_and_touch_the_scene_are_asked(
         g, 1, fact("goal", 5, value="keep the bar open")
     )  # the bar, a place not in scene 0's events
     asked = F.build_close(g, F.scene_unit(g, 0)).facts
-    assert [(f.predicate, f.subject_id) for f in asked] == [
-        ("promised", "lucy"),
-        ("held_by", "i9"),
+    assert [(f.predicate, f.kind, f.subject_id) for f in asked] == [
+        ("promised", "established", "lucy"),
+        ("goal", "claim", "lucy"),
+        ("held_by", "established", "i9"),
     ]
+    user = F.build_close(g, F.scene_unit(g, 0)).user
+    assert "2. Lucy Kushinada goal: leave town (said by Lucy Kushinada, since turn 1)" in user
 
 
 def test_what_cannot_hold_is_refused(game):

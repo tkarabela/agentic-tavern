@@ -518,6 +518,7 @@ CAN_END = (
     "due",
     "held_by",
     "located_at",
+    "value",
     "state",
     "status",
     "other",
@@ -531,9 +532,13 @@ A fact stops being true when the events show it: a promise kept or broken; a pla
 out, reached or given up; a deal or an agreement concluded or called off; a debt paid; a rule or a permission for a \
 place or an occasion that is now over, or that someone lifts; a set time or a deadline that has passed; a thing \
 given back, handed on, left behind or taken; someone or something gone elsewhere; a state, a condition or a reading \
-that changed.
+that changed. A promise, a plan, a rule or a permission that belongs to an occasion (a performance, a meal, a search, \
+a watch, a game) or to a place ends when that occasion is over or the place is left, kept or not: its end is "over". \
+A goal ends when the events show it reached (the answer given, the thing found) or given up.
 
-Leave out a fact that still stands, one the events do not touch, and one you are not sure of. What has not happened \
+Some facts are someone's word ("said by"): close one when the events show that what was said, promised or \
+planned is over, the same way. Leave out a fact that still stands, one the events do not touch, and one you are not \
+sure of. What has not happened \
 yet still stands: a promise not yet kept, a plan not yet carried out, a time not yet reached. Judge a set time or a \
 deadline against the time now, which is given. Never guess: an event must show it.
 
@@ -560,15 +565,13 @@ def scene_entities(game: GameState, unit: Unit) -> set[str]:
 
 
 def can_end(game: GameState, unit: Unit) -> list[FactRecord]:
-    """The open established facts about the scene's people, places and things whose predicate can end (a claim is
-    someone's word: it is not closed here)."""
+    """The open facts about the scene's people, places and things whose predicate can end, claims included (a promise
+    an NPC made is stored as its claim, EXP-100's l16 and l97)."""
     ids = scene_entities(game, unit)
     return [
         f
         for f in open_facts(game)
-        if f.kind == "established"
-        and f.predicate in CAN_END
-        and (f.subject_id in ids or f.object_id in ids or f.subject_name)
+        if f.predicate in CAN_END and (f.subject_id in ids or f.object_id in ids or f.subject_name)
     ]
 
 
@@ -584,7 +587,12 @@ def build_close(game: GameState, unit: Unit) -> CloseRequest:
     asked = can_end(game, unit)
     names = {r.id: r.name for r in people(game)} | {e.id: e.name for e in game.entities}
     lines = ["Facts still marked as standing:"]
-    lines += [f"{i}. {f.text} (since turn {f.valid_from})" for i, f in enumerate(asked, 1)]
+    lines += [
+        f"{i}. {f.text} ("
+        + (f"said by {names.get(f.speaker, f.speaker)}, " if f.kind == "claim" else "")
+        + f"since turn {f.valid_from})"
+        for i, f in enumerate(asked, 1)
+    ]
     if game.scene.time:
         lines += ["", f"The time now: {game.scene.time}"]
     lines += [
