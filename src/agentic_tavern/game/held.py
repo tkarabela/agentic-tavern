@@ -3,7 +3,8 @@
 ``[facts] prompts`` lists the roles that read it (``actor`` is the one role so far); a role not listed gets today's
 prompt, byte for byte.
 
-An actor gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``), less those it knows to have
+An actor gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``) and those the turn's words ask
+about (``asked``), less those it knows to have
 ended and those whose event its prompt already lists raw. An old version reads as a current one (the actor does not
 know it is old). Each line says where the actor has
 it from (it was there, someone told it, someone said it, it said it) and, when its event was private, that it is not
@@ -38,6 +39,13 @@ HELD_FACTS_TOKENS = 600  # an actor's WHAT YOU HOLD (step 0)
 _DEALS = frozenset({"promised", "owes", "agreed", "due"})
 _NAMES = frozenset({"name", "alias"})
 _PASSING = frozenset({"state", "status", "located_at"})
+ASKED_WORDS = (
+    2  # a fact shares this many content words with the turn's text: the turn asks about it
+)
+ASKED_LINES = (
+    6  # so many of them at most, the rarest words first, stand with the names under the ceiling
+)
+_ASKED = 0  # their keep rank
 
 
 @dataclass
@@ -298,6 +306,47 @@ def is_about(f: FactRecord, about: set[str], keys: Iterable[str] = ()) -> bool:
     return bool(k) and any(f" {k} " in f" {t} " for t in keys)
 
 
+_ENDINGS = ("ing", "ed", "es", "s")
+_STEM = 4  # letters a word keeps when an ending comes off
+
+
+def _stems(text: str, names: set[str]) -> set[str]:
+    """The content words of ``text`` (four letters or more, as the recall's evidence reads them), less ``names``,
+    each without a plural or verb ending so 'designs' meets 'design'."""
+    out = set()
+    for w in K._words(text) - names:  # noqa: SLF001 - the same words the recall's evidence uses
+        end = next((e for e in _ENDINGS if w.endswith(e) and len(w) - len(e) >= _STEM), "")
+        out.add(w.removesuffix(end))
+    return out
+
+
+def asked(game: GameState, facts: list[FactRecord], texts: Iterable[str]) -> set[str]:
+    """The ids of the facts of ``facts`` the turn's ``texts`` ask about: those that share ``ASKED_WORDS`` content words
+    with them, people's names apart (a name is in every fact about its bearer); at most ``ASKED_LINES``, the facts
+    whose shared words are rarest among ``facts`` first. Matching by the words is what brings in a fact whose subject
+    is not in the scene ('what was holding the bulkhead release up?' and the glove wedged into it): of ten built
+    cases, the selection by who is here alone left the asked fact out of four."""
+    names = {
+        w
+        for name in (game.player.name, *(c.name for c in cast(game)))
+        for w in K._words(name)  # noqa: SLF001
+    }
+    want = set().union(*(_stems(t, names) for t in texts)) if texts else set()
+    if not want:
+        return set()
+    words = {f.id: _stems(f.text, names) for f in facts}
+    df: dict[str, int] = {}
+    for ws in words.values():
+        for w in ws:
+            df[w] = df.get(w, 0) + 1
+    score = {
+        i: sum(1 / df[w] for w in ws & want)
+        for i, ws in words.items()
+        if len(ws & want) >= ASKED_WORDS
+    }
+    return set(sorted(score, key=lambda i: -score[i])[:ASKED_LINES])
+
+
 def actor_lines(
     game: GameState, cid: str, texts: Iterable[str] = ()
 ) -> list[tuple[FactRecord, str, int, str]]:
@@ -308,14 +357,22 @@ def actor_lines(
     texts = list(texts)
     about = here(game, texts) - {cid}
     keys = _keys(texts)
+    held = [
+        h
+        for h in F.held_facts(game, cid)
+        if h.status != "past" and h.fact.predicate in F.PREDICATES
+    ]
+    wanted = asked(game, [h.fact for h in held], texts)
     out = []
-    for h in F.held_facts(game, cid):
+    for h in held:
         f = h.fact
-        if h.status == "past" or f.predicate not in F.PREDICATES:
-            continue
         # a fact about the actor alone is left to its record and its events; what was said about it is not (a liar
-        # keeps to its own lie, and hears what others say of it)
-        if not (is_about(f, about, keys) or (f.kind == "claim" and f.subject_id == cid)):
+        # keeps to its own lie, and hears what others say of it); what the turn asks about is in wherever it is
+        if not (
+            f.id in wanted
+            or is_about(f, about, keys)
+            or (f.kind == "claim" and f.subject_id == cid)
+        ):
             continue
         if h.status == "outdated" and _updated(game, f, known):
             continue
@@ -329,7 +386,7 @@ def actor_lines(
         private = e is not None and not e.public
         words = _said(f, who, subj, obj, body) if who else body
         line = f"- {words}{post}" + (" — not common knowledge" if private else "")
-        out.append((f, line, rank(f, e), body))
+        out.append((f, line, _ASKED if f.id in wanted else rank(f, e), body))
     return out
 
 

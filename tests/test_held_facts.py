@@ -211,6 +211,28 @@ def test_a_thing_is_named_by_the_head_of_its_name_and_a_whereabouts_goes_first_u
     assert cut.data.over_ceiling == ["F1.1"]  # the whereabouts, though a single-valued predicate
 
 
+def test_a_fact_the_turn_asks_about_is_in_though_its_subject_is_away_and_first_under_the_ceiling(
+    game,
+):
+    g = present(keyed(game), "maine")
+    chronicle(
+        g,
+        1,
+        fact(
+            "history", LUCY, value="wedged her glove into the jammed cellar hatch to hold it open"
+        ),
+        *(fact("looks", MAINE, value=f"detail number {i} of his coat") for i in range(30)),
+    )
+    g.turn = 3
+    # Lucy is away and nobody names her: nothing of hers
+    assert not any("glove" in x for x in lines(H.actor_block(g, "kiwi")))
+    # the player's words ask about the hatch: the fact is in, and it is kept when the ceiling cuts the rest
+    block = H.actor_block(g, "kiwi", ["What was holding the cellar hatch open?"], ceiling=100)
+    assert any("glove" in x for x in lines(block)) and block.data.over_ceiling
+    # one shared word is not asking
+    assert not any("glove" in x for x in lines(H.actor_block(g, "kiwi", ["Is the hatch new?"])))
+
+
 def test_the_guard_leaves_out_a_line_the_actor_cannot_know(game):
     g = present(keyed(game), "lucy", "maine")
     g.entities.append(
