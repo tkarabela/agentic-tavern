@@ -11,6 +11,11 @@ parameters), an attempt the recording does not have, or a call it never made is 
 unchanged engine has none; a replay after an engine change lists where its prompts drifted (``agentic_tavern.replay``
 runs whole games this way).
 
+A call the recording never made fails as a call to an unreachable endpoint would, except for a stage that has a
+neutral answer (``Cassette.neutral``, TASK-075): there the replay serves what the stage returns when it has nothing to
+change, and the call is still a ``missing`` divergence. An older game replayed on a newer engine then plays on where
+the newer engine asks a stage the older one did not (the director's later triggers on the 0.3.1 games).
+
 The model name is not part of the comparison. A replayed call keeps the name the recording gives it, and a game whose
 calls were made under other names than the replay's clients carry (it changed model or provider part-way) is noted
 once per pair of names (``Cassette.notes``), not once per call.
@@ -36,7 +41,9 @@ from .status import OnlineStatus
 from .trace import LLMCall
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterable
+    from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+
+    from pydantic import BaseModel
 
     from agentic_tavern.settings import LLMConfig
 
@@ -138,6 +145,9 @@ class Cassette:
         self._noted: set[tuple[str, str, str]] = set()
         self.served = 0
         self._turn: Callable[[], int] = lambda: 0
+        # TASK-075: by stage, the answer it gives when it has nothing to change (its JSON fields; None: none now),
+        # served for a call of that stage the recording does not have; any other stage without a recording raises
+        self.neutral: dict[str, Callable[[], dict[str, Any] | None]] = {}
 
     def bind(self, turn: Callable[[], int]) -> None:
         """Where the replay is: ``turn()`` is the turn whose recorded calls answer the next requests."""
@@ -145,6 +155,28 @@ class Cassette:
 
     def __len__(self) -> int:
         return sum(len(s) for slot in self._slots.values() for s in slot.series)
+
+    def recorded(self, role: str, stage: str, label: str) -> bool:
+        """Whether a recorded call of this name is left to answer in the current turn."""
+        slot = self._slots.get((self._turn(), role, stage, label))
+        return slot is not None and slot.taken < len(slot.series)
+
+    def take_neutral(self, call: LLMCall) -> dict[str, Any] | None:
+        """TASK-075: the neutral answer for ``call`` when its stage has one and the recording has no call left for it
+        (a ``missing`` divergence, as for any call the recording lacks); else None."""
+        neutral = self.neutral.get(call.stage)
+        if neutral is None or call.attempt > 1 or self.recorded(call.role, call.stage, call.label):
+            return None
+        answer = neutral()
+        if answer is not None:
+            key = (self._turn(), call.role, call.stage, call.label)
+            self._diverge(
+                "missing",
+                key,
+                call,
+                "no recorded call left for it: served the stage's neutral answer",
+            )
+        return answer
 
     def take(self, call: LLMCall) -> LLMCall:
         """The recorded call that answers ``call`` (its request filled in); ReplayMissingError if there is none."""
@@ -274,6 +306,52 @@ class ReplayClient(LLMClient):
         if rec is None:
             return super()._elapsed(call, started, first_token=first_token)
         return (rec.first_token_s or 0.0) if first_token else rec.latency_s
+
+    async def structured[T: BaseModel](
+        self,
+        *,
+        stage: str,
+        label: str,
+        system: str,
+        user: str,
+        output: type[T],
+        trace: list[LLMCall],
+        temperature: float = 0.4,
+        retries: int = 2,
+        require: tuple[str, ...] = (),
+        check: Callable[[T], Sequence[str]] | None = None,
+        session: str | None = None,
+    ) -> T:
+        """As live, but a call of a stage with a neutral answer that the recording lacks gets that answer (TASK-075):
+        once, without the requirements and checks a model's answer must meet (they are what the model is asked to do
+        when it changes something), and traced as a replayed call."""
+        call = LLMCall(
+            stage=stage,
+            label=label,
+            model=self.config.model,
+            role=self.config.role,
+            mode="schema" if self.config.response_format == "json_schema" else "json",
+            replayed=True,
+        )
+        neutral = None if stage in self.routes else self.cassette.take_neutral(call)
+        if neutral is None:
+            return await super().structured(
+                stage=stage,
+                label=label,
+                system=system,
+                user=user,
+                output=output,
+                trace=trace,
+                temperature=temperature,
+                retries=retries,
+                require=require,
+                check=check,
+                session=session,
+            )
+        answer = output.model_validate(neutral)
+        call.raw_response, call.ok = answer.model_dump_json(), True
+        trace.append(call)
+        return answer
 
     def _note_served(self, call: LLMCall, response: object) -> None:
         """Nothing: ``_create`` has already given ``call`` what the recording says answered it."""
