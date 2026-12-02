@@ -850,6 +850,11 @@ export interface components {
        * @default -1
        */
       done_turn: number;
+      /**
+       * Due Turn
+       * @default -1
+       */
+      due_turn: number;
       /** Id */
       id: string;
       /**
@@ -3516,6 +3521,11 @@ export interface components {
        */
       seq: number;
       /**
+       * Shelved Threads
+       * @default []
+       */
+      shelved_threads: string[];
+      /**
        * Struck Events
        * @default []
        */
@@ -3530,6 +3540,13 @@ export interface components {
        * @default 0
        */
       swipe_index: number;
+      /**
+       * Thread Moved
+       * @default {}
+       */
+      thread_moved: {
+        [key: string]: number;
+      };
       /**
        * Thread Status
        * @default {}

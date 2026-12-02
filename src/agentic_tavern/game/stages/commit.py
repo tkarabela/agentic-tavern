@@ -10,6 +10,7 @@ from agentic_tavern.game import gauges as G
 from agentic_tavern.game import places as PL
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import scene_clock as SC
+from agentic_tavern.game import threads as TH
 from agentic_tavern.game.entities import find, key, label, merge, place_of, set_place
 from agentic_tavern.game.enums import (
     OPEN_MILESTONES,
@@ -450,6 +451,10 @@ def commit(
             )
             if u.status in (ThreadStatus.ADVANCED, ThreadStatus.RESOLVED):
                 game.last_advance_turn = game.last_arc_turn = game.turn
+    # TASK-065.4: an update moves its thread whatever the status (a shelved one is open again)
+    shelf = [
+        f"{t} open again (moved)" for t in TH.moved(game, (u.thread_id for u in res.thread_updates))
+    ]
     before = dict(game.milestone_status)
     apply_milestone_updates(game, res.milestone_updates)
     milestone_changes = [
@@ -501,6 +506,9 @@ def commit(
         or present_before != set(game.scene.present_character_ids)
         or carried_before != [i.model_dump() for i in game.inventory]
     )
+    shelf += [
+        f"{t} shelved (untouched since turn {TH.last_moved(game, t)})" for t in TH.shelve(game)
+    ]
     if moved_on or (
         res.beat_status == BeatStatus.LANDED
         and game.current_beat
@@ -589,7 +597,7 @@ def commit(
         reveals=reveals,
         scene=scene_changes,
         unknown_ids=unknown,
-        threads=thread_changes,
+        threads=thread_changes + shelf,
         milestones=milestone_changes,
         beat=res.beat_status,
         scene_closed=closed,
@@ -613,6 +621,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             chapter_turns=ctx.game.chapter_turns,
         )
         changes.planned_exits = [P.name_of(game, c) for c in turn.exits]
+        changes.threads[:0] = [f"{t} open again (named this turn)" for t in turn.reopened]
         if (
             changes.scene_closed
         ):  # TASK-055: the closed scene's record work goes to the lane, after the prose

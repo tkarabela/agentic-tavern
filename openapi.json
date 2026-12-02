@@ -401,6 +401,11 @@
             "title": "Done Turn",
             "type": "integer"
           },
+          "due_turn": {
+            "default": -1,
+            "title": "Due Turn",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -420,7 +425,8 @@
           "what",
           "at",
           "set_turn",
-          "done_turn"
+          "done_turn",
+          "due_turn"
         ],
         "title": "Appointment",
         "type": "object"
@@ -4847,6 +4853,14 @@
             "title": "Seq",
             "type": "integer"
           },
+          "shelved_threads": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Shelved Threads",
+            "type": "array"
+          },
           "struck_events": {
             "default": [],
             "items": {
@@ -4864,6 +4878,14 @@
             "default": 0,
             "title": "Swipe Index",
             "type": "integer"
+          },
+          "thread_moved": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Thread Moved",
+            "type": "object"
           },
           "thread_status": {
             "additionalProperties": {
@@ -4943,6 +4965,8 @@
           "last_milestone_turn",
           "version",
           "threads",
+          "thread_moved",
+          "shelved_threads",
           "turn_summaries",
           "scene_start_turn",
           "last_advance_turn",

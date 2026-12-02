@@ -37,6 +37,9 @@ class Turn:
             default_factory=list
         )
     )
+    reopened: list[str] = field(
+        default_factory=list
+    )  # the turn's start: shelved threads the turn names (TASK-065.4)
     picked: list[str] = field(default_factory=list)  # scheduler
     proposals: dict[str, ActorProposal] = field(default_factory=dict)  # actors
     res: Adjudication = field(default_factory=Adjudication)  # adjudicator

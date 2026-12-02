@@ -28,12 +28,14 @@ from . import gauges as G
 from . import knowledge as K
 from . import places as PL
 from . import scene_clock as SC
+from . import threads as TH
 from . import time_labels as T
 from .enums import (
     OPEN_MILESTONES,
     PROSE_KINDS,
     STORY_KINDS,
     ArcState,
+    AskStatus,
     EntryKind,
     EventScope,
     EventSource,
@@ -84,8 +86,18 @@ HISTORY_TITLES = 20  # titles listed for those chapters (the newest)
 HISTORY_SCENE_TOKENS = 1500  # this chapter's closed scenes
 CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
 INTRODUCED_TOKENS = 600  # people introduced in play listed for planner roles (present ones always)
-NPC_STATE_NEWCOMERS = (
-    12  # voiced newcomers in the director's NPC STATE NOW (the latest; present ones always)
+NPC_STATE_NEWCOMERS = 6  # voiced newcomers in the director's NPC STATE NOW (the latest; present ones always; TASK-065.3)
+# TASK-065: the fixed sections that grow with the game keep their newest or relevant part
+INTRODUCED_ITEMS = (
+    10  # a voiced person's newest events in WHAT INTRODUCED PEOPLE KNOW (and every reveal to them)
+)
+INTRODUCED_PEOPLE = 3  # the voiced people it lists, the most recently active
+PROFILES_EARLIER = (
+    4  # promoted people in the director's profiles who acted before this scene, the most recent
+)
+PROFILES_EARLIER_TURNS = 20  # how long before the scene's start they may have acted
+ASKS_RECENT_TURNS = (
+    5  # the director sees a character's whole asks list when present or in an event of these turns
 )
 GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
 
@@ -534,17 +546,61 @@ def who_knows(game: GameState) -> str:
 
 
 def thread_list(game: GameState) -> list[dict]:
-    """The threads, but of the resolved and dropped ones only the ``CLOSED_THREADS`` latest in the list."""
+    """The threads, but of the resolved and dropped ones only the ``CLOSED_THREADS`` latest in the list, and none
+    of the shelved ones (TASK-065.4)."""
     status = {t.id: game.thread_status.get(t.id, ThreadStatus.OPEN) for t in game.threads}
     closed = [
         t.id for t in game.threads if status[t.id] in (ThreadStatus.RESOLVED, ThreadStatus.DROPPED)
     ]
-    hidden = set(closed[: max(0, len(closed) - CLOSED_THREADS)])
+    hidden = set(closed[: max(0, len(closed) - CLOSED_THREADS)]) | set(game.shelved_threads)
     return [
         {"id": t.id, "title": t.title, "stakes": t.stakes, "status": status[t.id]}
         for t in game.threads
         if t.id not in hidden
     ]
+
+
+def director_threads(game: GameState) -> tuple[list[dict], list[str]]:
+    """TASK-065.4: the director's threads: (in full, the closed ones ``thread_list`` keeps and the open ones moved in
+    the last ``TH.RECENT_TURNS`` turns, and in any case the ``TH.FULL_THREADS`` most recently moved; the other open
+    ones, one line each)."""
+    threads = thread_list(game)
+    open_ = [t["id"] for t in threads if t["status"] not in TH.CLOSED]
+    latest = sorted(open_, key=lambda tid: -TH.last_moved(game, tid))[: TH.FULL_THREADS]
+    full = set(latest) | {
+        tid for tid in open_ if game.turn - TH.last_moved(game, tid) < TH.RECENT_TURNS
+    }
+    return (
+        [t for t in threads if t["id"] in full or t["status"] in TH.CLOSED],
+        [
+            f"- [{t['id']}] {t['title']} (last moved at turn {TH.last_moved(game, t['id'])})"
+            for t in threads
+            if t["id"] in open_ and t["id"] not in full
+        ],
+    )
+
+
+def director_profiles(game: GameState) -> tuple[list[CharacterRecord], list[CharacterRecord]]:
+    """TASK-065.3: (the profiles the director sees in full, the people in play it sees by one line). In full: the
+    card's characters (``ids.profiled``), and of the people promoted in play those present or who acted since the
+    scene began, and the ``PROFILES_EARLIER`` who acted most recently in the ``PROFILES_EARLIER_TURNS`` before it.
+    The set is fixed at the scene's start and grows when someone enters or acts, so the prompt stays cacheable."""
+    in_play = profiled(game)
+    card = {c.id for c in game.base.characters}
+    promoted = [c for c in in_play if c.id not in card]
+    present = set(game.scene.present_character_ids)
+    start = game.scene_start_turn
+    now = {c.id for c in promoted if c.id in present or last_active(game, c.id) > start}
+    earlier = sorted(
+        (
+            c.id
+            for c in promoted
+            if c.id not in now and last_active(game, c.id) >= start - PROFILES_EARLIER_TURNS
+        ),
+        key=lambda cid: -last_active(game, cid),
+    )[:PROFILES_EARLIER]
+    full = card | now | set(earlier)
+    return [c for c in in_play if c.id in full], [c for c in promoted if c.id not in full]
 
 
 ARC_DRIFT_TURNS = 6  # turns the story has moved without touching the arc
@@ -981,11 +1037,20 @@ def director_user(
     ]
     endings = [e.model_dump() for e in arc.possible_endings]
     in_play = {c.id for c in profiled(game)}
-    profiles = [  # chapter-static: newcomers join once promoted, and leave once long silent (``ids.profiled``)
+    full, brief = director_profiles(
+        game
+    )  # TASK-065.3: fixed for a scene but for who enters or acts
+    shown_full = {c.id for c in full}
+    profiles = [
         c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
         for c in cast(game)
-        if c.id in in_play
+        if c.id in shown_full
     ]
+    others = "".join(f"- {c.id} | {c.name}: {c.summary}\n" for c in brief)
+    if others:
+        others = f"OTHER PEOPLE IN PLAY (not here lately; profile not shown):\n{others}\n"
+    threads, quiet = director_threads(game)  # TASK-065.4
+    quiet = "OPEN THREADS NOT MOVED LATELY:\n" + "\n".join(quiet) + "\n\n" if quiet else ""
     # the newcomers the adjudicator voices: the NPC_STATE_NEWCOMERS latest (and any present)
     present = set(game.scene.present_character_ids)
     voiced = {c.id for c in game.extras if is_adhoc(c)}
@@ -999,7 +1064,9 @@ def director_user(
             "current_intent": game.npc_state[c.id].current_intent,
         }
         for c in cast(game)
-        if c.id in game.npc_state and (c.id in in_play or c.id in shown)
+        if c.id in game.npc_state
+        and (c.id in in_play or c.id in shown)
+        and (game.npc_state[c.id].mood or game.npc_state[c.id].current_intent)  # TASK-065.3
     }
     beat = (
         f"[{game.current_beat.kind}/{game.current_beat.pressure}] {game.current_beat.description}"
@@ -1017,10 +1084,10 @@ def director_user(
                 f"{_chapter_arc(game)}\n\nPOSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
                 f"REPLAN TRIGGERS:\n"
                 + "\n".join(f"- {r}" for r in arc.replan_triggers)
-                + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n"
+                + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n{others}"
                 # slowly changing
                 f"MILESTONES:\n{_json(milestones)}\n{MILESTONE_WEIGHT_NOTE}\n\n"
-                f"THREADS:\n{_json(thread_list(game))}\n\n"
+                f"THREADS:\n{_json(threads)}\n\n{quiet}"
             ),
             history_section(game),
             who_knows_section(game),
@@ -1736,20 +1803,42 @@ def introduced_memory(
     nlp: NlpSettings = DEFAULT_NLP,
 ) -> str:
     """Per present voiced newcomer, the events they know as an actor would see them (``K.listed_events``, plus the
-    older events [nlp] memory recalled for them), in ledger order."""
+    older events [nlp] memory recalled for them), in ledger order.
+
+    TASK-065.2: of those, the seed events and the reveals made to them, and the ``INTRODUCED_ITEMS`` newest of the
+    rest; and only for the ``INTRODUCED_PEOPLE`` most recently active, the others by name."""
+    people = voiced_present(game)
+    order = {cid: i for i, cid in enumerate(people)}
+    shown = set(sorted(people, key=lambda c: (-last_active(game, c), order[c]))[:INTRODUCED_PEOPLE])
     blocks = []
-    for cid in voiced_present(game):
+    for cid in (c for c in people if c in shown):
         mine = (recalled or {}).get(cid)
         listed, omitted = K.listed_events(game, cid, settings, nlp, mine)
         keep = {e.id for e in listed} | {e.id for e in mine or ()}
         omitted -= len(mine or ())
-        lines = [f"  - [{e.id}] {e.description}" for e in game.ledger if e.id in keep]
-        if omitted:
+        _, always, _ = K.known(game, cid)
+        rest = [e.id for e in game.ledger if e.id in keep and e.id not in always]
+        cut = set(rest[: max(0, len(rest) - INTRODUCED_ITEMS)])
+        lines = [
+            f"  - [{e.id}] {e.description}" for e in game.ledger if e.id in keep and e.id not in cut
+        ]
+        if omitted := omitted + len(cut):
             lines.insert(0, f"  (…{omitted} older events they remember only vaguely)")
         blocks.append(
             f"- {name_of(game, cid)} ({cid}):\n" + ("\n".join(lines) or "  (nothing yet)")
         )
+    if others := [c for c in people if c not in shown]:
+        blocks.append(
+            "- also present (what they know is not listed): "
+            + ", ".join(f"{name_of(game, c)} ({c})" for c in others)
+        )
     return "\n".join(blocks)
+
+
+def last_active(game: GameState, cid: str) -> int:
+    """The last turn ``cid`` acted or spoke (-1: never)."""
+    rt = game.npc_state.get(cid)
+    return -1 if rt is None else max([rt.last_spoke_turn, *rt.seen_turns])
 
 
 def npc_memory(game: GameState, proposals: dict[str, ActorProposal]) -> str:
@@ -1806,6 +1895,13 @@ def continuity_system(game: GameState) -> str:
     return system(game, CONTINUITY_SYSTEM)
 
 
+def in_beat(game: GameState, sheet: BeatSheet, c: CharacterRecord) -> bool:
+    """TASK-065.5: present after the beat, or named in its beat sheet (by id, or by their name or a part of it)."""
+    if c.id in game.scene.present_character_ids or any(m.who == c.id for m in sheet.moments):
+        return True
+    return bool(K.name_pattern(c.name).search(sheet.model_dump_json()))
+
+
 def continuity_user(
     game: GameState,
     prose: str,
@@ -1819,10 +1915,10 @@ def continuity_user(
     voice: str = "",
 ) -> str:
     """``voice``: for a card not told in the second person, its voice as a rule (``narration._voice_rule``)."""
-    secrets = {  # the card's, and the promoted newcomers' in play: static per chapter, cache-friendly
+    secrets = {  # TASK-065.5: of the card's and the promoted newcomers' in play, those in this beat
         c.name: c.secrets
         for c in {x.id: x for x in [*game.base.characters, *profiled(game)]}.values()
-        if c.secrets
+        if c.secrets and in_beat(game, sheet, c)
     }
     flagged = ""
     if suspects:
@@ -2303,18 +2399,29 @@ def ask_lines(items: Sequence[AskItem]) -> list[str]:
     ]
 
 
-def asks_lists(game: GameState) -> str:
-    """Every character's list, under its id; characters with no items are left out."""
+def asks_lists(game: GameState, whole: set[str] | None = None) -> str:
+    """Every character's list, under its id; characters with no items are left out. ``whole``: the characters
+    whose whole list is shown, the others' open items only (None: everyone's whole list)."""
     rows = []
     for cid, items in game.asks.items():
-        if items:
-            rows += [f"{cid}:", *(f"  {x}" for x in ask_lines(items))]
+        shown = (
+            items
+            if whole is None or cid in whole
+            else [a for a in items if a.status == AskStatus.OPEN]
+        )
+        if shown:
+            rows += [f"{cid}:", *(f"  {x}" for x in ask_lines(shown))]
     return "\n".join(rows)
 
 
 def asks_note(game: GameState) -> str:
-    """The director's view of every character's list; empty when no list has items."""
-    rows = asks_lists(game)
+    """The director's view of every character's list; empty when no list has items. TASK-065.6: the whole list
+    for the characters present or in an event of the last ``ASKS_RECENT_TURNS`` turns, the others' open items."""
+    recent = set(game.scene.present_character_ids)
+    for e in game.ledger:
+        if e.turn > game.turn - ASKS_RECENT_TURNS:
+            recent.update(e.actor_ids, e.witness_ids)
+    rows = asks_lists(game, recent)
     return f"{ASKS_DIRECTOR_HEAD}\n{rows}\n\n" if rows else ""
 
 

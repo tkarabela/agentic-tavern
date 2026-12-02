@@ -286,6 +286,7 @@ class Appointment(BaseModel):
     at: int  # the clock's minute it is set for (``SceneClock``)
     set_turn: int = 0
     done_turn: int = -1  # the turn it was kept, called off or passed (-1: still ahead or running)
+    due_turn: int = -1  # TASK-065.1: the turn the clock reached it (-1: not yet)
 
 
 class SceneClock(BaseModel):
@@ -468,6 +469,9 @@ class GameWorld(BaseModel):
     # --- 0.2.0: pacing, prose, chapters ---
     version: str = VERSION  # saves from before 0.2.0 have none (0.1.0)
     threads: list[Thread] = []
+    # TASK-065.4: the turn an answer last moved each thread (or it was added), and the threads shelved (``threads``)
+    thread_moved: dict[str, int] = {}
+    shelved_threads: list[str] = []
     turn_summaries: dict[int, str] = {}
     scene_start_turn: int = 0
     last_advance_turn: int = 0

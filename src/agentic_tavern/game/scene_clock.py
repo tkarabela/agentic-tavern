@@ -72,6 +72,8 @@ NIGHT_ENDS = 4 * HOUR  # past this the director is told the night is at its end
 MORNING_ENDS = 12 * HOUR  # hours landing from dawn to noon may be the next morning (TASK-054)
 LONGEST = 14 * DAY  # the longest skip the player's choice may take
 SHOWN_FOR = 3 * HOUR  # an appointment past due is shown this long, then it has passed
+PAST_DUE_TURNS = 10  # TASK-065.1: and for no more than this many turns
+TIMES_SHOWN = 8  # TASK-065.1: the times the planners see in full (past due, then the nearest ahead)
 _PLAIN_PARTS = frozenset({"morning", "afternoon", "evening", "night"})
 _ORDINALS = [
     "first",
@@ -536,7 +538,9 @@ def _passed(game: GameState, c: SceneClock) -> list[str]:
     t = now(c)
     passed = []
     for a in open_appointments(c):
-        if t - a.at > SHOWN_FOR:
+        if a.at <= t and a.due_turn < 0:
+            a.due_turn = game.turn
+        if t - a.at > SHOWN_FOR or (a.due_turn >= 0 and game.turn - a.due_turn >= PAST_DUE_TURNS):
             a.done_turn = game.turn
             passed.append(f"time passed: [{a.id}] {a.what}")
     return passed
@@ -544,6 +548,17 @@ def _passed(game: GameState, c: SceneClock) -> list[str]:
 
 def open_appointments(c: SceneClock) -> list[Appointment]:
     return [a for a in c.appointments if a.done_turn < 0]
+
+
+def shown_times(c: SceneClock) -> tuple[list[Appointment], list[Appointment]]:
+    """TASK-065.1: (the times the planners see in full, in the order they were set; the rest, soonest first). The
+    past-due ones and then the nearest ahead, ``TIMES_SHOWN`` in all."""
+    t = now(c)
+    times = open_appointments(c)
+    past = [a for a in times if a.at <= t][-TIMES_SHOWN:]
+    ahead = sorted((a for a in times if a.at > t), key=lambda a: a.at)
+    keep = {a.id for a in [*past, *ahead[: TIMES_SHOWN - len(past)]]}
+    return [a for a in times if a.id in keep], [a for a in ahead if a.id not in keep]
 
 
 def when(game: GameState, c: SceneClock, at: int) -> str:
@@ -581,11 +596,15 @@ def planner_lines(game: GameState, viewer: str | None = None) -> str:
             ". The night is at its end: the day turns only when the player sleeps, rests or waits it out, so press "
             "toward an end of the day they can take"
         )
-    times = open_appointments(c)
+    times, later = shown_times(c)
     if times:
         line += "\nTIMES SET (on the clock; ids for times_done):\n" + "\n".join(
             f"- [{a.id}] {a.what}: {when(game, c, a.at)}" for a in times
         )
+        if later:  # TASK-065.1
+            line += f"\n- …{len(later)} more times set later: " + ", ".join(
+                f"[{a.id}]" for a in later
+            )
     else:
         line += "\nTIMES SET: none"
     return line

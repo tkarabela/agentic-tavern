@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game import threads as TH
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import (
     ArcState,
@@ -188,6 +189,7 @@ def apply_director(
             game.used_surprise_ids.append(game.current_beat.surprise_id)
         game.beat_status = BeatStatus.IN_PROGRESS
         game.beat_turn = game.turn
+        TH.moved(game, [game.current_beat.thread_id])  # TASK-065.4
     if d.scene_goal:
         game.scene.scene_goal = d.scene_goal
     # a beat chosen while a moment is held does not stage the finale: its question is put once the player moves on

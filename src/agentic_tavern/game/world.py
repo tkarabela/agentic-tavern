@@ -78,6 +78,7 @@ def add_threads(game: GameState, threads: Iterable[Thread], prefix: str) -> list
         t.involved_character_ids = resolve(game, t.involved_character_ids)
         game.threads.append(t)
         game.thread_status[t.id] = ThreadStatus.OPEN
+        game.thread_moved[t.id] = game.turn
         added.append(t.id)
     return added
 
