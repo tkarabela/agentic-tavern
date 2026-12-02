@@ -742,7 +742,6 @@ export interface components {
        * @description the facts of the NPC reveals you keep that were told in confidence (said aside or quietly, the NPC choosing who would hear), each copied verbatim from the proposal; a secret said openly before whoever was there, or aloud to no one, is not listed; empty when none
        */
       confidential_reveals: string[];
-      facts: components["schemas"]["FactsShown"] | null;
       /**
        * @description Only in the chapter finale while its climax is open: what the player did with the chapter's question this turn. decided / refused = they answered it, by a finished act or plain words of their own, in whatever form (their own words, another form than the one asked for, an option of their own that disposes of the question), whether or not anyone has reacted to it yet. A plain refusal to do what the question asks ('I will not', 'I close nothing') is an answer (refused), also when it sits inside another act; deferred = they put it off; none = it was not put to them yet, or they are working on it (asking, bargaining, reading, an act begun but not finished, an offer made on a condition, a promise to do here something they have not done yet). After the climax is settled: none
        * @default none
@@ -2485,7 +2484,6 @@ export interface components {
        * @default []
        */
       exit_character_ids: string[];
-      facts: components["schemas"]["FactsShown"] | null;
       /**
        * Finale Answers
        * @default []
@@ -2947,7 +2945,7 @@ export interface components {
     };
     /**
      * FactsShown
-     * @description What a role was shown of the fact store on this call (TASK-067), for the trace viewer and E8.
+     * @description What an actor was shown of the fact store on this call (TASK-067), for the trace viewer.
      */
     FactsShown: {
       /**
@@ -2955,11 +2953,6 @@ export interface components {
        * @default []
        */
       guarded: components["schemas"]["LeftOut"][];
-      /**
-       * Outdated
-       * @default []
-       */
-      outdated: string[];
       /**
        * Over Ceiling
        * @default []

@@ -486,7 +486,7 @@ class MemorySettings:
 
 
 FACT_CADENCES = ("turn", "scene")
-FACT_ROLES = ("actor", "director", "adjudicator")
+FACT_ROLES = ("actor",)
 
 
 @dataclass(frozen=True)
@@ -496,8 +496,8 @@ class FactsSettings:
     its close: for a slow local model) and writes the lasting facts they establish; code checks them, supersedes the
     old versions and derives who holds each. Off (the default), no call is made.
 
-    ``prompts`` (TASK-067): the roles whose prompts read the facts, of ``actor``, ``director`` and ``adjudicator``.
-    Empty (the default), no prompt changes; a role listed needs ``enabled``."""
+    ``prompts`` (TASK-067): the roles whose prompts read the facts; ``actor`` is the one role so far. Empty (the
+    default), no prompt changes; a role listed needs ``enabled``."""
 
     enabled: bool = False
     cadence: str = "turn"

@@ -229,16 +229,6 @@
             "title": "Confidential Reveals",
             "type": "array"
           },
-          "facts": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FactsShown"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "finale_answer": {
             "$ref": "#/components/schemas/FinaleAnswer",
             "default": "none",
@@ -394,8 +384,7 @@
           "kind",
           "story_moved_recorded",
           "objects_added",
-          "objects_removed",
-          "facts"
+          "objects_removed"
         ],
         "title": "AdjudicatorStep",
         "type": "object"
@@ -3108,16 +3097,6 @@
             "title": "Exit Character Ids",
             "type": "array"
           },
-          "facts": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FactsShown"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "finale_answers": {
             "default": [],
             "items": {
@@ -3219,8 +3198,7 @@
           "finale_answers",
           "finale_asker_id",
           "finale_ending",
-          "floor_beat",
-          "facts"
+          "floor_beat"
         ],
         "title": "DirectorStep",
         "type": "object"
@@ -3905,7 +3883,7 @@
         "type": "object"
       },
       "FactsShown": {
-        "description": "What a role was shown of the fact store on this call (TASK-067), for the trace viewer and E8.",
+        "description": "What an actor was shown of the fact store on this call (TASK-067), for the trace viewer.",
         "properties": {
           "guarded": {
             "default": [],
@@ -3913,14 +3891,6 @@
               "$ref": "#/components/schemas/LeftOut"
             },
             "title": "Guarded",
-            "type": "array"
-          },
-          "outdated": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Outdated",
             "type": "array"
           },
           "over_ceiling": {
@@ -3943,8 +3913,7 @@
         "required": [
           "shown",
           "over_ceiling",
-          "guarded",
-          "outdated"
+          "guarded"
         ],
         "title": "FactsShown",
         "type": "object"

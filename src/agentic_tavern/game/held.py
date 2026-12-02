@@ -1,16 +1,15 @@
-"""Held facts in the prompts (TASK-067, RES-006 §6): the fact store read by the actors, the director and the adjudicator.
+"""Held facts in the actor's prompt (TASK-067, RES-006 §6): the fact store read by the actors.
 
-``[facts] prompts`` lists the roles that read it; a role not listed gets today's prompt, byte for byte.
+``[facts] prompts`` lists the roles that read it (``actor`` is the one role so far); a role not listed gets today's
+prompt, byte for byte.
 
-- **An actor** gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``), less those it knows to
-  have ended. An old version reads as a current one (the actor does not know it is old). Each line says where the
-  actor has it from (it was there, someone told it, someone said it, it said it) and, when its event was private, that
-  it is not common knowledge; the other holders are never named. Each line is checked with the leak guard
-  (``knowledge.leaks``) against what the actor knows and left out when flagged.
-- **The director and the adjudicator** get FACTS: what holds about who is here (with who knows it when its event was
-  private), who still holds an old version, and what was only said, beside the record where it differs.
+An actor gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``), less those it knows to have
+ended. An old version reads as a current one (the actor does not know it is old). Each line says where the actor has
+it from (it was there, someone told it, someone said it, it said it) and, when its event was private, that it is not
+common knowledge; the other holders are never named. Each line is checked with the leak guard (``knowledge.leaks``)
+against what the actor knows and left out when flagged.
 
-Each block keeps to its ceiling, the most useful facts first (``rank``). Nothing here writes to the store, the ledger
+The block keeps to its ceiling, the most useful facts first (``rank``). Nothing here writes to the store, the ledger
 or a memory; what was shown, cut by the ceiling or left out by the guard goes to the step's data.
 """
 
@@ -25,21 +24,16 @@ from . import entities as E
 from . import facts as F
 from . import knowledge as K
 from . import prompts as P
-from .enums import EntityKind, EventScope, EventSource
+from .enums import EventScope, EventSource
 from .ids import cast
 from .steps import FactsShown, LeftOut
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from .llm_schemas import ActorProposal, PlayerAction
     from .state import EventRecord, FactRecord, GameState
 
 HELD_FACTS_TOKENS = 600  # an actor's WHAT YOU HOLD (step 0)
-FACTS_TOKENS = 1000  # the director's and the adjudicator's FACTS (step 0)
-# not in the list of who holds an old version: ``other`` (a fact no entry fits) and ``state``, whose old versions were a
-# passing condition or the same state restated in 11 of 12 cases on step 0's stores
-OUTDATED_LEFT_OUT = frozenset({"other", "state"})
 _DEALS = frozenset({"promised", "owes", "agreed", "due"})
 _NAMES = frozenset({"name", "alias"})
 
@@ -84,7 +78,7 @@ def named_in(game: GameState, text: str) -> set[str]:
 def here(game: GameState, texts: Iterable[str] = ()) -> set[str]:
     """The entities a turn's facts are about: the people present and the player; the things of the scene's place and
     those carried by someone present; the place and the places it is part of; and whoever and whatever ``texts`` (this
-    turn's input as the viewer perceived it, the proposals) name."""
+    turn's input as the viewer perceived it) name."""
     out = {PLAYER_ID, *game.scene.present_character_ids}
     out |= {i.id for i in game.inventory if i.id}
     place = E.get(game, game.scene.place_id) if game.scene.place_id else None
@@ -174,24 +168,8 @@ def _then(game: GameState, f: FactRecord, eid: str, which: int, viewer: str) -> 
     return then or E.name(game, eid) or eid
 
 
-def _now(game: GameState, eid: str) -> str:
-    """An entity named for an omniscient role: a person by name, a thing or place by its current name and id."""
-    if person := _person(game, eid):
-        return person
-    e = E.get(game, E.current_id(game, eid))
-    return f"{e.name} [{e.id}]" if e else eid
-
-
 def _subject(f: FactRecord, name: Callable[[str, int], str]) -> str:
     return name(f.subject_id, 0) if f.subject_id else f.subject_name
-
-
-def omniscient_sentence(game: GameState, f: FactRecord) -> str:
-    return sentence(
-        f,
-        _subject(f, lambda i, _w: _now(game, i)),
-        _now(game, f.object_id) if f.object_id else "",
-    )
 
 
 # --- the keep order and the ceiling --------------------------------------------------------------------------------
@@ -362,177 +340,3 @@ def actor_block(
         vanish=True,
     )
     return Block(section, data)
-
-
-# --- the director's and the adjudicator's block ---------------------------------------------------------------------
-
-
-def _known_to(game: GameState, f: FactRecord) -> str:
-    return ", ".join(_person(game, c) or c for c in F.holders(game, f))
-
-
-def outdated(
-    game: GameState, about: set[str], keys: Iterable[str] = ()
-) -> list[tuple[FactRecord, FactRecord, list[str]]]:
-    """Who still holds an old version, of facts about ``about`` or held by someone present: (the old fact, the fact
-    that closed it, its holders who have not been brought up to date), present holders first. The player is left
-    out (nobody directs them), and so is a holder who holds a later fact on the same subject and predicate."""
-    present = set(game.scene.present_character_ids)
-    out = []
-    for o in F.outdated_holders(game):
-        f = o.fact
-        if f.predicate in OUTDATED_LEFT_OUT or f.predicate not in F.PREDICATES:
-            continue
-        who = [
-            h
-            for h in o.holders
-            if h != PLAYER_ID and not _updated(game, f, set(game.knowledge.get(h, [])))
-        ]
-        if not who or not (is_about(f, about, keys) or any(h in present for h in who)):
-            continue
-        who.sort(key=lambda h: h not in present)
-        out.append((f, o.closed_by, who))
-    out.sort(key=lambda x: not any(h in present for h in x[2]))
-    return out
-
-
-def _outdated_line(game: GameState, f: FactRecord, closer: FactRecord, who: list[str]) -> str:
-    names = [_person(game, h) or h for h in who]
-    holders = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-    believe = "still believes" if len(names) == 1 else "still believe"
-    if f.kind == "claim":
-        believe = f"{'still takes' if len(names) == 1 else 'still take'} as true what {_person(game, f.speaker) or 'someone'} said:"
-    since = (
-        f"since turn {closer.valid_from} that no longer holds"
-        if closer.kind == "ends"
-        else f"since turn {closer.valid_from}: [{closer.id}] {omniscient_sentence(game, closer)}"
-    )
-    missed = "was not there" if len(names) == 1 else "were not there"
-    return (
-        f"- {holders} {believe} [{f.id}] {omniscient_sentence(game, f)} (turn {f.valid_from}); "
-        f"{since}; {holders} {missed}."
-    )
-
-
-_GROUPS = ("Who still holds an old version:", "What was only said:", "What holds:")
-_OLD, _SAID = -2, -1  # the ranks of FACTS's first two lists: kept before what holds
-
-
-def planner_block(
-    game: GameState,
-    texts: Iterable[str] = (),
-    *,
-    cadence: str = "turn",
-    ceiling: int = FACTS_TOKENS,
-) -> Block:
-    """FACTS for the director and the adjudicator. ``texts``: this turn's input (and the proposals, for the
-    adjudicator)."""
-    texts = list(texts)
-    about = here(game, texts)
-    keys = _keys(texts)
-    events = {e.id: e for e in game.ledger}
-    data = FactsShown()
-    lines: list[tuple[FactRecord, str, int]] = []
-    old_rows = outdated(game, about, keys)
-    for f, closer, who in old_rows:
-        lines.append((f, _outdated_line(game, f, closer, who), _OLD))
-    established = {
-        (f.subject_id or f.subject_name, f.predicate): f
-        for f in F.open_facts(game)
-        if f.kind == "established"
-    }
-    for f in F.open_facts(game):
-        if f.predicate not in F.PREDICATES or not is_about(f, about, keys):
-            continue
-        e = events.get(f.event_id)
-        if f.kind == "claim":
-            record = established.get((f.subject_id or f.subject_name, f.predicate))
-            beside = (
-                f" — the record: [{record.id}] {omniscient_sentence(game, record)}"
-                if record is not None and F.supersedes(F.PREDICATES[f.predicate])
-                else ""
-            )
-            speaker = _person(game, f.speaker) or "someone"
-            line = (
-                f"- [{f.id}] {speaker} says: {omniscient_sentence(game, f)} (turn {f.valid_from}; heard by "
-                f"{_known_to(game, f)}){beside}"
-            )
-            lines.append((f, line, _SAID))
-            continue
-        known = f" (known to: {_known_to(game, f)})" if e is not None and not e.public else ""
-        lines.append((f, f"- [{f.id}] {omniscient_sentence(game, f)}{known}", rank(f, e)))
-    upto = notes_upto(game, cadence)
-    head = f"FACTS (the record, up to turn {upto}, about who and what is here):\n"
-    # the ceiling is the whole section's: its head and the three group heads come off it
-    over = B.tokens(head) + sum(B.tokens(h) + 1 for h in _GROUPS)
-    kept, data.over_ceiling = keep(lines, ceiling - over)
-    shown = {id(x) for x in kept}
-    groups = [
-        ("Who still holds an old version:", [x for x in lines if x[2] == _OLD and id(x) in shown]),
-        ("What was only said:", [x for x in lines if x[2] == _SAID and id(x) in shown]),
-        ("What holds:", [x for x in lines if x[2] >= 0 and id(x) in shown]),
-    ]
-    items: list[str] = []
-    for group, rows in groups:
-        if not rows:
-            continue
-        ordered = sorted(rows, key=lambda x: _turn_key(x[0])) if group == "What holds:" else rows
-        items.append(group)
-        items += [line for _, line, _ in ordered]
-        data.shown += [f.id for f, _, _ in ordered]
-    data.outdated = [
-        f"{f.id}:{h}" for (f, _, who) in old_rows if any(f.id == s for s in data.shown) for h in who
-    ]
-    section = B.Section(
-        head,
-        items,
-        "\n\n",
-        vanish=True,
-    )
-    return Block(section, data)
-
-
-def action_texts(action: PlayerAction) -> list[str]:
-    """What an omniscient role reads of the player's turn, for the names in it."""
-    return [action.speech, *action.physical_actions, action.summary]
-
-
-def proposal_texts(proposals: dict[str, ActorProposal]) -> list[str]:
-    return [
-        x
-        for p in proposals.values()
-        for x in (
-            p.intent,
-            p.speech_intent,
-            p.action,
-            *p.proposed_events,
-            *(r.fact for r in p.reveals),
-        )
-    ]
-
-
-# the lines of the director's and the adjudicator's rules that their FACTS rule extends (TASK-067)
-DIRECTOR_ANCHOR = "Never direct an NPC to use, mention or hint at something they do not know."
-ADJUDICATOR_ANCHOR = "the player's private_speech without being in private_to_ids."
-DIRECTOR_RULE = """ FACTS lists what holds, who still holds an old version, and what was only said: a character \
-acts on the version they hold. That gap is material: a beat may let them act on it, be found out or be put right. \
-Never direct an NPC by a version they do not hold."""
-
-ADJUDICATOR_RULE = """
-- FACTS lists who still holds an old version. An NPC who holds one acts on it: accept the act as an attempt, with \
-the outcome the record gives it ("she looks in the bag: the pen is not there"). Never reject it for contradicting \
-established state, and do not correct the belief unless the beat shows the NPC otherwise. A proposal that uses a \
-version the NPC does not hold (one they never saw or were told) is modified or rejected."""
-
-
-def with_rule(system: str, anchor: str, rule: str) -> str:
-    """``system`` with ``rule`` added right after ``anchor`` (which must be in it once)."""
-    if system.count(anchor) != 1:
-        msg = "the rule's anchor is not in the system prompt exactly once"
-        raise ValueError(msg)
-    return system.replace(anchor, anchor + rule)
-
-
-def is_thing(game: GameState, eid: str) -> bool:
-    e = E.get(game, eid)
-    return e is not None and e.kind == EntityKind.ITEM

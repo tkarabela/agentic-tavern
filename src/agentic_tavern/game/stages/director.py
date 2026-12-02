@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
-from agentic_tavern.game import held as H
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.budget import planner_budget
 from agentic_tavern.game.enums import (
@@ -304,17 +303,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             st.summary = f"skipped — beat still in progress: {beat}"
             st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump(exclude={"floor_beat"})
         else:
-            facts = (  # TASK-067
-                H.planner_block(game, H.action_texts(action), cadence=ctx.facts.cadence)
-                if "director" in ctx.facts.prompts
-                else None
-            )
-            system = P.system(
-                game,
-                H.with_rule(P.DIRECTOR_SYSTEM, H.DIRECTOR_ANCHOR, H.DIRECTOR_RULE)
-                if facts
-                else P.DIRECTOR_SYSTEM,
-            )
+            system = P.system(game, P.DIRECTOR_SYSTEM)
             output = director_output(  # TASK-034, TASK-045
                 dated=cal.active(game) is not None, floor=bool(G.required_floors(game))
             )
@@ -328,7 +317,6 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                     reason,
                     budget,
                     planner_budget(ctx, "director", system, output),
-                    facts.section if facts else None,
                 ),
                 output=output,
                 trace=st.calls,
@@ -357,14 +345,5 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             )
             # TASK-045: floor_beat is kept only while a floor waits, so the other steps are as before
             st.data = DirectorStep(
-                **direction.model_dump(),
-                reason=reason,
-                pacing=P.pacing(game, budget),
-                facts=facts.data if facts else None,
-            ).model_dump(
-                exclude={
-                    *(() if direction.floor_beat else ("floor_beat",)),
-                    *(() if facts else ("facts",)),
-                }
-                or None
-            )
+                **direction.model_dump(), reason=reason, pacing=P.pacing(game, budget)
+            ).model_dump(exclude=None if direction.floor_beat else {"floor_beat"})

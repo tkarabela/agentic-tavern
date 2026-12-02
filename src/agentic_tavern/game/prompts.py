@@ -935,16 +935,10 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
 
 
 def director_user(
-    game: GameState,
-    action: PlayerAction,
-    reason: str,
-    chapter_turns: int = 0,
-    budget: int = 0,
-    facts: B.Section | None = None,
+    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0, budget: int = 0
 ) -> str:
     """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block.
-    ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``facts``: FACTS (``held.planner_block``,
-    TASK-067), after WHO KNOWS WHAT; None: not read."""
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
     arc = game.arc
     milestones = [
         {
@@ -1010,7 +1004,6 @@ def director_user(
             ),
             history_section(game),
             who_knows_section(game),
-            *([facts] if facts is not None else []),
             # volatile
             B.Section(
                 f"NPC STATE NOW (private):\n{_json(npc_now)}\n\n{asks_note(game)}"
@@ -1431,12 +1424,10 @@ def adjudicator_user(
     nlp: NlpSettings = DEFAULT_NLP,
     budget: int = 0,
     read: FinaleRead | None = None,
-    facts: B.Section | None = None,
 ) -> str:
     """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices.
     ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``read``: the player's answer to the finale's
-    open question this turn, read on its own (``answer_read_user``). ``facts``: FACTS (``held.planner_block``,
-    TASK-067), after WHO KNOWS WHAT; None: not read."""
+    open question this turn, read on its own (``answer_read_user``)."""
     props = {
         cid: p.model_dump(
             include={
@@ -1549,7 +1540,6 @@ def adjudicator_user(
             ),
             history_section(game),
             who_knows_section(game),
-            *([facts] if facts is not None else []),
             B.Section(
                 f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
                 f"SCENE:\n{public_scene(game)}\n\n"

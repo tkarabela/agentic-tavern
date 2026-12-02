@@ -105,14 +105,11 @@ class LeftOut(BaseModel):
 
 
 class FactsShown(BaseModel):
-    """What a role was shown of the fact store on this call (TASK-067), for the trace viewer and E8."""
+    """What an actor was shown of the fact store on this call (TASK-067), for the trace viewer."""
 
     shown: list[str] = []  # fact ids, in the order shown
     over_ceiling: list[str] = []  # selected, and cut by the ceiling
-    guarded: list[LeftOut] = []  # left out by the leak guard (an actor's block only)
-    outdated: list[
-        str
-    ] = []  # the director's and adjudicator's: '<fact id>:<holder>' of each old version listed
+    guarded: list[LeftOut] = []  # left out by the leak guard
 
 
 class DirectorStep(BaseModel):
@@ -139,7 +136,6 @@ class DirectorStep(BaseModel):
     floor_beat: str = (
         ""  # TASK-045: how the chosen beat stages a gauge's floor (kept only when set)
     )
-    facts: FactsShown | None = None  # TASK-067: kept only when the director reads the facts
 
 
 class ScheduleScore(TypedDict):
@@ -178,7 +174,6 @@ class AdjudicatorStep(Adjudication):
     )
     objects_added: list[str] = []  # 0.2.0: scene objects were added and removed one by one
     objects_removed: list[str] = []
-    facts: FactsShown | None = None  # TASK-067: kept only when the adjudicator reads the facts
 
 
 class CommitStep(BaseModel):
