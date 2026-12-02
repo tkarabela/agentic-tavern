@@ -488,7 +488,7 @@ class MemorySettings:
 FACT_CADENCES = ("turn", "scene")
 FACT_ROLES = ("actor",)
 FACT_ASKED = ("words", "similarity")
-FACT_CLOSES = ("scene", "prompt", "off")
+FACT_CLOSES = ("scene", "off")
 
 
 @dataclass(frozen=True)
@@ -506,11 +506,12 @@ class FactsSettings:
     [nlp] embedding model (``embed_model``, on the CPU) ranks the facts against the turn, the words standing in when
     the model cannot be used.
 
-    ``close`` (TASK-072): what closes a fact that has ended without an event that says so (a plan carried out, a
-    deadline passed, a thing given back). ``"scene"`` (the default): the chronicler's prompt asks for those ends too,
-    with the story's time, and at each scene's close one more call (stage ``chronicler``) lists the open facts about
-    the scene's people, places and things that can end and asks which the scene's events show ended. ``"prompt"``:
-    the chronicler's prompt only, no call more. ``"off"``: the requests are as before it."""
+    ``close`` (TASK-072): closing a fact that has ended without an event that says so (a plan carried out, a
+    deadline passed, a thing given back). ``"scene"`` (the default): at each scene's close one more call (stage
+    ``chronicler``) lists the open facts about the scene's people, places and things that can end and asks which the
+    scene's events show ended; an ending of the kinds it often gets wrong goes to a second call that asks whether the
+    fact still stands, and is closed only if not; and an end the chronicler gives per turn closes only the fact its
+    value names. ``"off"``: as before it."""
 
     enabled: bool = False
     cadence: str = "turn"

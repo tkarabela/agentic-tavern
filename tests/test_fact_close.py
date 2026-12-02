@@ -1,7 +1,7 @@
-"""TASK-072: the fact store closes what has ended. ``[facts] close`` off sends the chronicler's requests as before;
-``"prompt"`` asks the chronicler for the ends of plans and times and gives the story's time; ``"scene"`` also asks, at
-each scene's close, which open facts about its people, places and things its events show ended, and code closes
-exactly the facts named, on the event that shows it, so a holder who missed that event keeps its version."""
+"""TASK-072: the fact store closes what has ended. ``[facts] close`` off makes no call more and closes as before;
+``"scene"`` asks, at each scene's close, which open facts about its people, places and things its events show ended,
+puts an ending of the kinds that call often gets wrong to a second call, and code closes exactly the facts named, on
+the event that shows it, so a holder who missed that event keeps its version."""
 
 from agentic_tavern.game import facts as F
 from agentic_tavern.game import record_lane
@@ -27,7 +27,6 @@ from tests.test_facts import (
 from tests.test_replay import PLANNER, WRITER, Scripted
 
 OFF = FactsSettings(enabled=True, close="off")
-PROMPT = FactsSettings(enabled=True, close="prompt")
 SCENE_CLOSE = FactsSettings(enabled=True)  # the default: close = "scene"
 
 
@@ -45,37 +44,23 @@ def closed(*items: tuple[int, int, str]) -> ClosedFacts:
 # --- the switch ---------------------------------------------------------------------------------------------------
 
 
-def test_off_builds_the_request_as_before_and_on_adds_the_ends_and_the_time(game):
+def test_the_chroniclers_request_is_the_same_on_and_off(game):
     g = keyed(game)
     g.scene.time = "Late evening"
-    off = F.build(g, F.turn_unit(g, 2))
-    assert F.MORE_ENDS not in off.system and "The time now" not in off.user
-    assert off.system == F.system_prompt()
-    on = F.build(g, F.turn_unit(g, 2), close=True)
-    assert (
-        F.MORE_ENDS in on.system and "\n\nThe time now: Late evening\n\nEvents (turn 2" in on.user
-    )
-    assert on.user.replace("\n\nThe time now: Late evening", "") == off.user
+    off, on = F.build(g, F.turn_unit(g, 2)), F.build(g, F.turn_unit(g, 2), close=True)
+    assert (on.system, on.user) == (off.system, off.user) and (on.close, off.close) == (True, False)
 
 
-def test_off_and_prompt_queue_no_closing_call(game, tmp_path):
-    for facts in (OFF, PROMPT):
-        game.facts_due.clear()
-        record_lane.queue_turn(game, ctx_of(tmp_path, facts))
-        record_lane.queue_scene(game, ctx_of(tmp_path, facts), 0)
-        assert not [k for k in game.facts_due if k.startswith("c")]
+def test_off_queues_no_closing_call(game, tmp_path):
+    record_lane.queue_turn(game, ctx_of(tmp_path, OFF))
+    record_lane.queue_scene(game, ctx_of(tmp_path, OFF), 0)
+    assert not [k for k in game.facts_due if k.startswith("c")]
 
 
-def test_off_sends_the_old_prompt_in_play(game, tmp_path):
+def test_off_sends_the_old_prompt_and_makes_no_call_more(game, tmp_path):
     play(game, tmp_path, [a_turn(close=True)], _json(PROMISED), facts=OFF)
     [st] = chronicle_steps(game)
     assert st.calls[0].messages[0]["content"].startswith(F.system_prompt() + "\n")
-
-
-def test_prompt_asks_for_the_ends_and_makes_no_call_more(game, tmp_path):
-    play(game, tmp_path, [a_turn(close=True)], _json(PROMISED), facts=PROMPT)
-    [st] = chronicle_steps(game)
-    assert F.MORE_ENDS in st.calls[0].messages[0]["content"]
 
 
 # --- the closing call ---------------------------------------------------------------------------------------------
@@ -208,7 +193,7 @@ def test_the_setting_is_checked():
     import pytest
 
     with pytest.raises(ValueError, match="close must be one of"):
-        FactsSettings(enabled=True, close="turn")
+        FactsSettings(enabled=True, close="prompt")
 
 
 # --- an end closes the fact it names -----------------------------------------------------------------------------
@@ -249,3 +234,71 @@ def test_off_an_end_closes_every_open_fact_it_matches_as_before(game):
     g = two_goals(game)
     [end], _ = ends_goal(g, "done", close=False)
     assert [f.closed_by for f in g.facts[:2]] == [end.id, end.id]
+
+
+# --- the check of the endings the closing call often gets wrong ---------------------------------------------------
+
+
+def checks(*items: tuple[int, bool]):
+    from agentic_tavern.game.llm_schemas import FactCheck, FactChecks
+
+    return FactChecks(checks=[FactCheck(fact=f, stands=s) for f, s in items])
+
+
+TWO_TURNS = [a_turn(close=False), a_turn(close=True)]
+
+
+def test_a_checked_ending_is_closed_only_when_the_check_confirms_it(game, tmp_path):
+    play(
+        game,
+        tmp_path,
+        TWO_TURNS,
+        _json(PROMISED, ChronicleFacts(), closed((1, 2, "moved")), checks((1, False))),
+    )
+    [st] = [s for s in chronicle_steps(game) if s.name == "chronicle:c0"]
+    assert [c.label for c in st.calls] == ["facts ended: scene 1", "facts ended, checked: scene 1"]
+    sent = st.calls[1].messages
+    assert sent[0]["content"].startswith(F.CHECK_SYSTEM + "\n")
+    assert sent[1]["content"].startswith("Facts:\n1. ") and "moved" not in sent[1]["content"]
+    assert st.data["ended"][0]["how"] == "moved" and st.data["unconfirmed"] == []
+    assert F.open_facts(game) == []
+
+
+def test_a_checked_ending_the_check_says_still_stands_is_not_closed(game, tmp_path):
+    play(
+        game,
+        tmp_path,
+        TWO_TURNS,
+        _json(PROMISED, ChronicleFacts(), closed((1, 2, "over")), checks((1, True))),
+    )
+    [st] = [s for s in chronicle_steps(game) if s.name == "chronicle:c0"]
+    assert st.data["ended"] == []
+    assert st.data["unconfirmed"] == [{"fact": game.facts[0].id, "event": "T2.1", "how": "over"}]
+    assert [f.id for f in F.open_facts(game)] == [game.facts[0].id]
+
+
+def test_a_fact_the_check_leaves_out_stands(game, tmp_path):
+    play(
+        game,
+        tmp_path,
+        TWO_TURNS,
+        _json(PROMISED, ChronicleFacts(), closed((1, 2, "passed")), checks()),
+    )
+    assert len(F.open_facts(game)) == 1
+
+
+def test_a_sure_ending_is_not_checked(game, tmp_path):
+    play(game, tmp_path, TWO_TURNS, _json(PROMISED, ChronicleFacts(), closed((1, 2, "kept"))))
+    [st] = [s for s in chronicle_steps(game) if s.name == "chronicle:c0"]
+    assert len(st.calls) == 1 and F.open_facts(game) == []
+
+
+def test_a_failed_check_closes_none_of_the_checked(game, tmp_path):
+    play(
+        game,
+        tmp_path,
+        TWO_TURNS,
+        [*_json(PROMISED, ChronicleFacts(), closed((1, 2, "moved"))), "no", "no", "no"],
+    )
+    [st] = [s for s in chronicle_steps(game) if s.name == "chronicle:c0"]
+    assert st.data["error"].startswith("check: ") and len(F.open_facts(game)) == 1

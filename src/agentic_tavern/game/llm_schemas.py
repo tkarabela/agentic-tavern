@@ -890,6 +890,22 @@ class ClosedFacts(BaseModel):
     closed: list[ClosedFact] = []
 
 
+class FactCheck(BaseModel):
+    """TASK-072: whether one listed fact still stood at the end of the scene."""
+
+    fact: int = _f("The fact's number in the list", 0)
+    stands: bool = _f(
+        "True if it still stood at the end of the scene; false only if the events show it ended",
+        default=True,
+    )
+
+
+class FactChecks(BaseModel):
+    """TASK-072: the check of each listed fact (a fact left out still stands)."""
+
+    checks: list[FactCheck] = []
+
+
 # --- TASK-034: the outputs on a card with a calendar ----------------------------------------------------------------
 # Each shows a field the plain model keeps out of its schema, so the prompts of a card without a calendar do not change.
 

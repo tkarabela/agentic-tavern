@@ -14,10 +14,12 @@ it names. Who holds a fact is never written by a model: it is whoever knows its 
 held as a claim, with its speaker, by those who heard it.
 
 A fact can end with no event that says so: a plan carried out, a deadline passed, a thing seen back with its owner
-(EXP-100.F4). With ``[facts] close`` on (TASK-072), the chronicler is asked for those ends too, and told the story's
-time; at ``"scene"``, when a scene closes one more call lists the open facts about its people, places and things that
-can end and asks which its events show ended. Code checks each answer and closes exactly the fact named, with an
-``ends`` fact on the event that shows it, so a holder who missed that event keeps its version.
+(EXP-100.F4). With ``[facts] close = "scene"`` (TASK-072), when a scene closes one more call lists the open facts
+about its people, places and things that can end and asks which its events show ended; an ending of the kinds that
+call often gets wrong (``CHECKED``) is put to a second call, which asks of each such fact only whether it still
+stands at the scene's end, and is closed only if that call says it does not. Code checks each answer and closes
+exactly the fact named, with an ``ends`` fact on the event that shows it, so a holder who missed that event keeps
+its version. An end the chronicler gives per turn on a multi-valued predicate closes only the fact its value names.
 
 The store changes no prompt of the turn; the views (``facts_now``, ``held_facts``, ``outdated_holders``) are for the
 side panel and for the later readers of held facts (RES-006 §6).
@@ -35,7 +37,7 @@ from . import entities as E
 from . import prompts as P
 from .enums import EntityKind, EventSource, StepKind
 from .ids import resolve_one
-from .llm_schemas import ChronicleFact, ChronicleFacts, ClosedFacts
+from .llm_schemas import ChronicleFact, ChronicleFacts, ClosedFact, ClosedFacts, FactChecks
 from .state import EventRecord, FactRecord, RefusedFact
 from .steps import ChronicleStep, EndedFact
 from .transcript import step
@@ -114,8 +116,8 @@ secret told), or when the player's character says something about themselves. Wh
 narration or a reveal confirms it. A claim gives the speaker's number. "claim" is a kind, never a predicate.
 
 ends: true when an event shows that an earlier fact (from the facts already recorded, or one of yours) stops being \
-true: a debt paid, a promise kept or broken, a deal called off, a thing no longer held.{more_ends} Give the same \
-subject, predicate and object as that fact.
+true: a debt paid, a promise kept or broken, a deal called off, a thing no longer held. Give the same subject, \
+predicate and object as that fact.
 
 event: the number of the earliest event that says it.
 
@@ -133,16 +135,8 @@ def predicate_list() -> str:
     return "\n".join(rows)
 
 
-# TASK-072: with ``[facts] close`` on, the ends a plain event seldom names (EXP-100.F4's "over" lines)
-MORE_ENDS = (
-    " Also when the events show that a plan, an assignment or a goal was carried out or given up, that a rule or a "
-    "permission was for a place or an occasion that is now over, that a set time or deadline has passed (the time "
-    "now is given), or that a thing is back with its owner or with someone else."
-)
-
-
-def system_prompt(*, close: bool = False) -> str:
-    return SYSTEM.format(predicates=predicate_list(), more_ends=MORE_ENDS if close else "")
+def system_prompt() -> str:
+    return SYSTEM.format(predicates=predicate_list())
 
 
 # --- a span of play -----------------------------------------------------------------------------------------------
@@ -288,8 +282,8 @@ class Request:
 
 
 def build(game: GameState, unit: Unit, *, close: bool = False) -> Request:
-    """The request for ``unit``; ``close`` (TASK-072): the prompt asks for the ends of plans and times as well, and
-    the story's time is given."""
+    """The request for ``unit``; ``close`` (TASK-072): an end the answer gives on a multi-valued predicate closes
+    only the fact its value names (the request is the same)."""
     refs = entities(game, unit)
     num = {r.id: i for i, r in enumerate(refs, 1)}
     lines = ["Entities:"]
@@ -317,16 +311,12 @@ def build(game: GameState, unit: Unit, *, close: bool = False) -> Request:
         lines += ["", "Events (the story's background, before play):"]
     else:
         kind = "scene" if unit.key[0] == "s" else "turn"
-        if close and game.scene.time:
-            lines += ["", f"The time now: {game.scene.time}"]
         lines += [
             "",
             f"Events ({kind} {unit.key[1:]}, turns {unit.start_turn} to {unit.end_turn}):",
         ]
     lines += _event_lines(unit.events, {r.id: r.name for r in refs})
-    return Request(
-        unit=unit, refs=refs, system=system_prompt(close=close), user="\n".join(lines), close=close
-    )
+    return Request(unit=unit, refs=refs, system=system_prompt(), user="\n".join(lines), close=close)
 
 
 def _event_lines(events: list[EventRecord], names: dict[str, str]) -> list[str]:
@@ -499,7 +489,7 @@ def done(game: GameState, unit: Unit) -> bool:
 
 
 def closing(ctx: TurnContext) -> bool:
-    """TASK-072: the chronicler is asked for the ends of plans and times (``[facts] close`` not off)."""
+    """TASK-072: ``[facts] close`` is on (an end closes only the fact its value names)."""
     return ctx.facts.close != "off"
 
 
@@ -608,6 +598,26 @@ def can_end(game: GameState, unit: Unit) -> list[FactRecord]:
     ]
 
 
+# the endings the closing call often gets wrong (stage 3's blind read at the scene's end: changed, over, moved,
+# dropped and passed 15 of 43 wrong; done, kept and broken 2 of 27): each is put to the check call first
+CHECKED = frozenset({"changed", "over", "moved", "dropped", "passed"})
+
+CHECK_SYSTEM = """You check the record of facts for an interactive story. A scene has just closed. For each fact \
+listed, say from the scene's events whether it still stood at the end of the scene.
+
+stands: true if it was still true or still in force at the end of the scene: a promise not yet kept or broken, a \
+plan not yet carried out or dropped, a deal still in force, a thing still with that holder or in that place, a \
+state not yet changed, a lasting fact about someone or something. false only if the events show it had stopped \
+being true: kept, broken, carried out, given up, called off, a set time passed, the occasion or the place it was \
+for over or left, a thing now with someone else or somewhere else, a state or a reading replaced.
+
+A fact that is someone's word ("said by"): judge whether what was said, promised or planned still stood, not whether \
+it was true. What the events never mention again still stands, unless the events show that its occasion is over. \
+Judge a set time against the time now, which is given. When you are not sure, it stands.
+
+Give one check for each fact in the list."""
+
+
 @dataclass
 class CloseRequest:
     unit: Unit
@@ -701,6 +711,52 @@ def close_problems(game: GameState, req: CloseRequest, ans: ClosedFacts) -> list
     return [f"Refused {r.raw}: {r.reason}." for r in refused]
 
 
+def build_check(game: GameState, req: CloseRequest, items: list[ClosedFact]) -> str:
+    """The check call's request: the facts the closing call ended with an ending in ``CHECKED``, numbered anew, the
+    time, and the scene's events (the closing call's event and ending are not shown)."""
+    names = {r.id: r.name for r in people(game)} | {e.id: e.name for e in game.entities}
+    lines = ["Facts:"]
+    for i, c in enumerate(items, 1):
+        f = req.facts[c.fact - 1]
+        said = f"said by {names.get(f.speaker, f.speaker)}, " if f.kind == "claim" else ""
+        lines.append(f"{i}. {f.text} ({said}since turn {f.valid_from})")
+    if game.scene.time:
+        lines += ["", f"The time now: {game.scene.time}"]
+    unit = req.unit
+    lines += [
+        "",
+        f"Events (scene {int(unit.key[1:]) + 1}, turns {unit.start_turn} to {unit.end_turn}):",
+    ]
+    lines += _event_lines(unit.events, names)
+    return "\n".join(lines)
+
+
+def to_check(req: CloseRequest, ans: ClosedFacts) -> list[ClosedFact]:
+    """The closing call's ends to put to the check: an ending in ``CHECKED``, on a fact of the list, once each."""
+    seen: set[int] = set()
+    out = []
+    for c in ans.closed:
+        if c.how in CHECKED and 1 <= c.fact <= len(req.facts) and c.fact not in seen:
+            seen.add(c.fact)
+            out.append(c)
+    return out
+
+
+def check_problems(n: int, ans: FactChecks) -> list[str]:
+    return [f"fact {c.fact} is not in the list." for c in ans.checks if not 1 <= c.fact <= n]
+
+
+def confirmed(
+    ans: ClosedFacts, items: list[ClosedFact], checks: FactChecks
+) -> tuple[ClosedFacts, list[ClosedFact]]:
+    """The closing call's answer with the checked ends the check did not confirm taken out; and those taken out. A
+    fact the check left out of its answer still stands."""
+    ended = {c.fact for c in checks.checks if not c.stands}
+    out = [c for i, c in enumerate(items, 1) if i not in ended]
+    drop = {id(c) for c in out}
+    return ClosedFacts(closed=[c for c in ans.closed if id(c) not in drop]), out
+
+
 async def close(game: GameState, ctx: TurnContext, scene: int) -> None:
     """At a scene's close (``[facts] close = "scene"``): end the open facts its events show ended. A failed call
     shows in its step and closes nothing; run again, it lists only what is still open."""
@@ -732,11 +788,37 @@ async def close(game: GameState, ctx: TurnContext, scene: int) -> None:
             data.error = f"{type(exc).__name__}: {exc}"[:500]
             st.data = data.model_dump()
             raise
+        if items := to_check(req, ans):
+            try:
+                checks = await ctx.planner.structured(
+                    stage="chronicler",
+                    label=f"facts ended, checked: {label}",
+                    system=CHECK_SYSTEM,
+                    user=build_check(game, req, items),
+                    output=FactChecks,
+                    trace=st.calls,
+                    temperature=0.2,
+                    check=lambda a: check_problems(len(items), a),
+                    session=game.game_id,
+                )
+            except Exception as exc:  # noqa: BLE001 - a failed check closes none of the checked ends; the others are
+                data.error = f"check: {type(exc).__name__}: {exc}"[:500]
+                checks = FactChecks()
+            ans, kept = confirmed(ans, items, checks)
+            data.unconfirmed = [
+                EndedFact(
+                    fact=req.facts[c.fact - 1].id, event=req.unit.events[c.event - 1].id, how=c.how
+                )
+                for c in kept
+                if 1 <= c.event <= len(req.unit.events)
+            ]
         data.facts, data.ended, data.refused = apply_close(game, req, ans)
         game.refused_facts += data.refused
         st.data = data.model_dump()
-        st.summary = f"{label}: {len(data.ended)} of {len(req.facts)} ended" + (
-            f" · {len(data.refused)} refused" if data.refused else ""
+        st.summary = (
+            f"{label}: {len(data.ended)} of {len(req.facts)} ended"
+            + (f" · {len(data.unconfirmed)} not confirmed" if data.unconfirmed else "")
+            + (f" · {len(data.refused)} refused" if data.refused else "")
         )
     game.touch()
 

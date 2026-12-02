@@ -2505,6 +2505,14 @@
             "title": "Refused",
             "type": "array"
           },
+          "unconfirmed": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EndedFact"
+            },
+            "title": "Unconfirmed",
+            "type": "array"
+          },
           "unit": {
             "default": "",
             "title": "Unit",
@@ -2519,7 +2527,8 @@
           "refused",
           "error",
           "asked",
-          "ended"
+          "ended",
+          "unconfirmed"
         ],
         "title": "ChronicleStep",
         "type": "object"
