@@ -3610,7 +3610,7 @@ export interface components {
       used_surprise_ids: string[];
       /**
        * Version
-       * @default 0.5.25
+       * @default 0.5.26
        */
       version: string;
     };
