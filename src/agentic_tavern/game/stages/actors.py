@@ -49,6 +49,22 @@ async def recall(
     return recalled, trace
 
 
+async def similarity(
+    game: GameState, ctx: TurnContext, cid: str, action: PlayerAction, listed: set[str]
+) -> dict[str, float] | None:
+    """[facts] asked = "similarity" (TASK-070): each fact ``cid``'s block could show, scored against the turn by the
+    recall's query and model; None (the words choose) if the model cannot be used."""
+    cands = H.candidates(game, cid, listed)
+    if not cands:
+        return {}
+    sims, _ = await nlp.run(
+        nlp.rank, ctx.nlp, ctx.cache_dir, P.memory_query(game, cid, action), [b for _, b in cands]
+    )
+    if sims is None:
+        return None
+    return {f.id: s for (f, _), s in zip(cands, sims, strict=True)}
+
+
 async def _act(
     game: GameState,
     ctx: TurnContext,
@@ -59,24 +75,24 @@ async def _act(
 ) -> None:
     async with step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
         reads = "actor" in ctx.facts.prompts  # TASK-067
-        held = (
-            H.actor_block(
+        held = None
+        if reads:
+            listed = P.listed_raw(
+                game, cid, ctx.game, recalled, nlp=ctx.nlp, consolidation=ctx.memory.consolidation
+            )
+            sims = (
+                await similarity(game, ctx, cid, turn.action, listed)
+                if ctx.facts.asked == "similarity"
+                else None
+            )
+            held = H.actor_block(
                 game,
                 cid,
                 [perceived_by(turn.action, cid)],
-                listed=P.listed_raw(
-                    game,
-                    cid,
-                    ctx.game,
-                    recalled,
-                    nlp=ctx.nlp,
-                    consolidation=ctx.memory.consolidation,
-                ),
+                listed=listed,
                 cadence=ctx.facts.cadence,
+                sims=sims,
             )
-            if reads
-            else None
-        )
         system = P.actor_system(game, cid, facts=reads)
         proposal = await ctx.planner.structured(
             stage="actor",

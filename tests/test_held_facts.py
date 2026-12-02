@@ -2,17 +2,25 @@
 current one, with where it has each from; the block keeps to its ceiling; the guard leaves out a line the viewer
 cannot know; the setting lists the roles, and an empty list changes no prompt."""
 
+import asyncio
+
 import pytest
 
+from agentic_tavern import nlp
 from agentic_tavern.game import budget as B
 from agentic_tavern.game import held as H
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.enums import EntityKind, EventScope, EventSource
+from agentic_tavern.game.llm_schemas import PlayerAction
+from agentic_tavern.game.stages.actors import similarity
 from agentic_tavern.game.state import Entity, EventRecord
 from agentic_tavern.models import PLAYER_ID
-from agentic_tavern.settings import FactsSettings, SettingsError
+from agentic_tavern.settings import FactsSettings, Paths, Settings, SettingsError
 from tests.test_facts import KAEL, KEY, LUCY, MAINE, chronicle, event, fact, keyed
 from tests.test_settings import _load
+
+SIMILAR = FactsSettings(enabled=True, prompts=("actor",), asked="similarity")
 
 
 def present(game, *ids: str):
@@ -44,6 +52,13 @@ def test_the_setting_is_a_list_of_roles_empty_by_default(tmp_path):
 def test_an_unknown_role_or_a_role_without_the_store_is_a_settings_error(tmp_path, text, why):
     with pytest.raises(SettingsError, match=why):
         _load(tmp_path, text)
+
+
+def test_the_facts_asked_about_are_chosen_by_words_unless_set_to_similarity(tmp_path):
+    assert FactsSettings().asked == "words"
+    assert _load(tmp_path, '[facts]\nasked = "similarity"\n').facts.asked == "similarity"
+    with pytest.raises(SettingsError, match="asked must be one of"):
+        _load(tmp_path, '[facts]\nasked = "magic"\n')
 
 
 def test_the_rules_anchor_on_one_line_of_the_system_prompt(game):
@@ -231,6 +246,109 @@ def test_a_fact_the_turn_asks_about_is_in_though_its_subject_is_away_and_first_u
     assert any("glove" in x for x in lines(block)) and block.data.over_ceiling
     # one shared word is not asking
     assert not any("glove" in x for x in lines(H.actor_block(g, "kiwi", ["Is the hatch new?"])))
+
+
+def test_by_similarity_a_fact_asked_for_in_other_words_is_in_and_one_below_the_floor_is_not(game):
+    g = present(keyed(game), "maine")
+    chronicle(
+        g,
+        1,
+        fact(
+            "history", LUCY, value="wedged her glove into the jammed cellar hatch to hold it open"
+        ),
+        fact("history", LUCY, value="sold her grandmother's ring in town"),
+        fact("looks", MAINE, value="a grey coat"),
+    )
+    g.turn = 3
+    asked = ["Why wouldn't that trapdoor downstairs fall shut?"]  # no word shared with the fact
+    assert not any("glove" in x for x in lines(H.actor_block(g, "kiwi", asked)))
+    glove, ring, coat = "F1.1", "F1.2", "F1.3"
+    sims = {glove: 0.6, ring: H.ASKED_FLOOR - 0.01, coat: 0.9}
+    block = H.actor_block(g, "kiwi", asked, sims=sims)
+    got = lines(block)
+    assert any("glove" in x for x in got) and not any("ring" in x for x in got)
+    # Maine is here: his coat is in by who is here, and is not one of the facts the turn asks about
+    assert any("grey coat" in x for x in got)
+    # the coat is the most similar of all: it goes first under the ceiling, as one the turn asks about
+    assert block.data.asked_by == "similarity" and block.data.similarity == {coat: 0.9, glove: 0.6}
+    # scored, but nothing similar enough: only who is here
+    none = H.actor_block(g, "kiwi", asked, sims={glove: 0.1, ring: 0.1, coat: 0.1})
+    assert not any("glove" in x for x in lines(none)) and none.data.similarity == {}
+    assert H.actor_block(g, "kiwi", asked).data.asked_by == "words"
+
+
+def test_by_similarity_at_most_six_the_most_similar_first_under_the_ceiling(game):
+    g = present(keyed(game), "maine")
+    chronicle(
+        g,
+        1,
+        *(fact("history", LUCY, value=f"kept secret number {i} of the house") for i in range(10)),
+    )
+    g.turn = 3
+    sims = {f"F1.{i + 1}": 0.4 + i / 100 for i in range(10)}
+    chosen = H.similar(sims, sims)
+    assert chosen == {f"F1.{i + 1}" for i in range(4, 10)} and len(chosen) == H.ASKED_LINES
+    # of those who is here leaves out, the six most similar; of all, the two most similar besides
+    assert H.similar(sims, ["F1.1", "F1.2"]) == {"F1.1", "F1.2", "F1.9", "F1.10"}
+    block = H.actor_block(g, "kiwi", ["anything"], sims=sims, ceiling=80)
+    assert block.data.shown and set(block.data.shown) <= chosen
+    assert list(block.data.similarity) == sorted(chosen, key=lambda i: -sims[i])
+
+
+def test_by_similarity_the_most_similar_fact_already_in_goes_first_under_the_ceiling(game):
+    g = present(keyed(game), "maine")
+    chronicle(
+        g,
+        1,
+        fact("looks", MAINE, value="wedged his glove into the jammed cellar hatch"),
+        *(fact("looks", MAINE, value=f"detail number {i} of his coat") for i in range(30)),
+    )
+    g.turn = 3
+    glove = "F1.1"
+    sims = {f.id: 0.1 for f in g.facts} | {glove: 0.6}
+    assert glove not in H.actor_block(g, "kiwi", ["?"], sims={}, ceiling=100).data.shown
+    block = H.actor_block(g, "kiwi", ["?"], sims=sims, ceiling=100)
+    assert glove in block.data.shown and block.data.over_ceiling
+    assert block.data.similarity == {glove: 0.6}
+
+
+def test_the_candidates_are_every_fact_the_block_could_show_less_those_listed_raw(game):
+    g = present(keyed(game), "maine")
+    chronicle(
+        g,
+        1,
+        fact("history", LUCY, value="wedged her glove into the jammed cellar hatch"),
+        fact("alias", MAINE, value="the Owl"),
+    )
+    g.turn = 3
+    ids = [f.id for f, _ in H.candidates(g, "kiwi")]
+    assert ids == ["F1.1", "F1.2"]  # Lucy is away: a candidate all the same
+    ev = next(f.event_id for f in g.facts if f.id == "F1.1")
+    assert [f.id for f, _ in H.candidates(g, "kiwi", {ev})] == ["F1.2"]  # a name stays
+    [(_, body), _] = H.candidates(g, "kiwi")
+    assert "glove" in body and "turn" not in body  # the fact's own words, without its source
+
+
+def test_the_actor_stage_scores_the_candidates_and_the_words_stand_in_without_a_model(
+    game, monkeypatch, tmp_path
+):
+    g = present(keyed(game), "maine")
+    chronicle(g, 1, fact("history", LUCY, value="wedged her glove into the jammed cellar hatch"))
+    g.turn = 3
+    ctx = TurnContext(None, Settings(paths=Paths.under(tmp_path), facts=SIMILAR))  # type: ignore[arg-type]
+    action = PlayerAction(summary="x", observable_by_npcs="Why won't the trapdoor shut?")
+    seen = []
+
+    def rank(s, cache, q, docs):
+        seen.append((q, list(docs)))
+        return [0.5 for _ in docs]
+
+    monkeypatch.setattr(nlp, "rank", rank)
+    assert asyncio.run(similarity(g, ctx, "kiwi", action, set())) == {"F1.1": 0.5}
+    [(q, docs)] = seen
+    assert q == P.memory_query(g, "kiwi", action) and "glove" in docs[0]
+    monkeypatch.setattr(nlp, "rank", lambda s, cache, q, docs: None)
+    assert asyncio.run(similarity(g, ctx, "kiwi", action, set())) is None
 
 
 def test_the_guard_leaves_out_a_line_the_actor_cannot_know(game):

@@ -3,8 +3,8 @@
 ``[facts] prompts`` lists the roles that read it (``actor`` is the one role so far); a role not listed gets today's
 prompt, byte for byte.
 
-An actor gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``) and those the turn's words ask
-about (``asked``), less those it knows to have
+An actor gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``) and those the turn asks about
+(``[facts] asked``: by the turn's words, ``asked``, or by similarity to the turn, ``similar``), less those it knows to have
 ended and those whose event its prompt already lists raw. An old version reads as a current one (the actor does not
 know it is old). Each line says where the actor has
 it from (it was there, someone told it, someone said it, it said it) and, when its event was private, that it is not
@@ -31,7 +31,7 @@ from .ids import cast
 from .steps import FactsShown, LeftOut
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
     from .state import EventRecord, FactRecord, GameState
 
@@ -46,6 +46,10 @@ ASKED_LINES = (
     6  # so many of them at most, the rarest words first, stand with the names under the ceiling
 )
 _ASKED = 0  # their keep rank
+ASKED_FLOOR = 0.33  # [facts] asked = "similarity" (TASK-070): a fact this similar to the turn or more is asked about
+ASKED_TOP = (
+    2  # and the most similar of all, though already in by who is here, go first under the ceiling
+)
 
 
 @dataclass
@@ -347,32 +351,56 @@ def asked(game: GameState, facts: list[FactRecord], texts: Iterable[str]) -> set
     return set(sorted(score, key=lambda i: -score[i])[:ASKED_LINES])
 
 
+def similar(sims: Mapping[str, float], among: Iterable[str]) -> set[str]:
+    """The ids the turn asks about by similarity (TASK-070), each at least ``ASKED_FLOOR``: of ``among`` (what the
+    selection by who is here leaves out) at most ``ASKED_LINES``, the most similar first, and the ``ASKED_TOP`` most
+    similar of all. Ranked with the facts already in, an asked fact came in the first six in 15 of 24 held-out lines,
+    ranked among the rest in 21; a fact already in that the turn asks about is kept first under the ceiling (one of
+    TASK-067's built cases ranks first of 42 and was cut)."""
+    ok = [i for i in sims if sims[i] >= ASKED_FLOOR]
+    rest = set(among)
+    best = sorted(ok, key=lambda i: -sims[i])
+    return set([i for i in best if i in rest][:ASKED_LINES] + best[:ASKED_TOP])
+
+
 def actor_lines(
-    game: GameState, cid: str, texts: Iterable[str] = ()
+    game: GameState,
+    cid: str,
+    texts: Iterable[str] = (),
+    *,
+    sims: Mapping[str, float] | None = None,
+    every: bool = False,
+    chosen: set[str] | None = None,
 ) -> list[tuple[FactRecord, str, int, str]]:
     """Every line WHAT YOU HOLD could show ``cid``, before the guard and the ceiling: (fact, line, rank, the fact's
-    own words: what the guard reads, without the source and the turn the line adds)."""
+    own words: what the guard reads, without the source and the turn the line adds). ``sims``: each fact's
+    similarity to the turn, by id ([facts] asked = "similarity"); None: the turn's words choose (``asked``).
+    ``every``: every held fact the block could show, as if the turn asked for all (what ``candidates`` scores).
+    ``chosen``: filled with the ids of the facts the turn asks about."""
     known = set(game.knowledge.get(cid, []))
     events = {e.id: e for e in game.ledger}
     texts = list(texts)
     about = here(game, texts) - {cid}
     keys = _keys(texts)
     held = [
-        h
+        (h, is_about(h.fact, about, keys) or (h.fact.kind == "claim" and h.fact.subject_id == cid))
         for h in F.held_facts(game, cid)
         if h.status != "past" and h.fact.predicate in F.PREDICATES
     ]
-    wanted = asked(game, [h.fact for h in held], texts)
+    if every:
+        wanted = {h.fact.id for h, _ in held}
+    elif sims is not None:
+        wanted = similar(sims, [h.fact.id for h, is_here in held if not is_here])
+    else:
+        wanted = asked(game, [h.fact for h, _ in held], texts)
+    if chosen is not None and not every:
+        chosen |= wanted
     out = []
-    for h in held:
+    for h, is_here in held:
         f = h.fact
         # a fact about the actor alone is left to its record and its events; what was said about it is not (a liar
         # keeps to its own lie, and hears what others say of it); what the turn asks about is in wherever it is
-        if not (
-            f.id in wanted
-            or is_about(f, about, keys)
-            or (f.kind == "claim" and f.subject_id == cid)
-        ):
+        if not (f.id in wanted or is_here):
             continue
         if h.status == "outdated" and _updated(game, f, known):
             continue
@@ -386,8 +414,21 @@ def actor_lines(
         private = e is not None and not e.public
         words = _said(f, who, subj, obj, body) if who else body
         line = f"- {words}{post}" + (" — not common knowledge" if private else "")
-        out.append((f, line, _ASKED if f.id in wanted else rank(f, e), body))
+        out.append((f, line, _ASKED if f.id in wanted and not every else rank(f, e), body))
     return out
+
+
+def candidates(
+    game: GameState, cid: str, listed: Iterable[str] = ()
+) -> list[tuple[FactRecord, str]]:
+    """What [facts] asked = "similarity" scores against the turn (TASK-070): every fact ``cid``'s block could show,
+    with its own words, less those whose event ``listed`` has (the prompt lists it raw; a name stays)."""
+    listed = set(listed)
+    return [
+        (f, body)
+        for f, _, _, body in actor_lines(game, cid, every=True)
+        if f.event_id not in listed or f.predicate in _NAMES
+    ]
 
 
 def actor_block(
@@ -398,19 +439,25 @@ def actor_block(
     listed: Iterable[str] = (),
     cadence: str = "turn",
     ceiling: int = HELD_FACTS_TOKENS,
+    sims: Mapping[str, float] | None = None,
 ) -> Block:
     """WHAT YOU HOLD for ``cid``: its lines after the guard, within the ceiling, names first, then in the order the
     facts were recorded. ``texts``: what ``cid`` perceived of this turn's input. ``listed``: the ids of the events the
     actor's prompt lists raw (``prompts.listed_raw``): a fact of one of them is left out, since the prompt already
     says it (at turn 40 three lines in four of the block were such repeats, and the ceiling cut what was not); a
-    name or an alias stays."""
+    name or an alias stays. ``sims``: each candidate's similarity to the turn (``candidates``; [facts] asked =
+    "similarity", TASK-070); None: the turn's words choose."""
     texts = list(texts)
     listed = set(listed)
     # what the actor knows, and what its prompt shows it of where it is (the place, who is here)
     known_text = K.viewer_text(game, cid) + "\n" + P.public_scene(game, viewer=cid)
-    data = FactsShown()
+    data = FactsShown(asked_by="similarity" if sims is not None else "words")
     clean = []
-    for f, line, r, body in actor_lines(game, cid, texts):
+    chosen: set[str] = set()
+    lines = actor_lines(game, cid, texts, sims=sims, chosen=chosen)
+    if sims is not None:
+        data.similarity = {i: round(sims[i], 3) for i in sorted(chosen, key=lambda i: -sims[i])}
+    for f, line, r, body in lines:
         if f.event_id in listed and f.predicate not in _NAMES:
             data.listed.append(f.id)
             continue

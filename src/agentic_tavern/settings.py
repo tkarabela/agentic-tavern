@@ -487,6 +487,7 @@ class MemorySettings:
 
 FACT_CADENCES = ("turn", "scene")
 FACT_ROLES = ("actor",)
+FACT_ASKED = ("words", "similarity")
 
 
 @dataclass(frozen=True)
@@ -497,15 +498,24 @@ class FactsSettings:
     old versions and derives who holds each. Off (the default), no call is made.
 
     ``prompts`` (TASK-067): the roles whose prompts read the facts; ``actor`` is the one role so far. Empty (the
-    default), no prompt changes; a role listed needs ``enabled``."""
+    default), no prompt changes; a role listed needs ``enabled``.
+
+    ``asked`` (TASK-070): what brings into an actor's block a fact the turn asks about whose subject is not here:
+    ``"words"`` (the default), two content words shared with what the actor perceived; ``"similarity"``, the
+    [nlp] embedding model (``embed_model``, on the CPU) ranks the facts against the turn, the words standing in when
+    the model cannot be used."""
 
     enabled: bool = False
     cadence: str = "turn"
     prompts: tuple[str, ...] = ()
+    asked: str = "words"
 
     def __post_init__(self) -> None:
         if self.cadence not in FACT_CADENCES:
             msg = f"cadence must be one of {', '.join(FACT_CADENCES)}, got {self.cadence!r}"
+            raise ValueError(msg)
+        if self.asked not in FACT_ASKED:
+            msg = f"asked must be one of {', '.join(FACT_ASKED)}, got {self.asked!r}"
             raise ValueError(msg)
         unknown = [r for r in self.prompts if r not in FACT_ROLES]
         if unknown:
