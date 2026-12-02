@@ -269,7 +269,8 @@ def test_by_similarity_a_fact_asked_for_in_other_words_is_in_and_one_below_the_f
     assert any("glove" in x for x in got) and not any("ring" in x for x in got)
     # Maine is here: his coat is in by who is here, and is not one of the facts the turn asks about
     assert any("grey coat" in x for x in got)
-    assert block.data.asked_by == "similarity" and block.data.similarity == {glove: 0.6}
+    # the coat is the most similar of all: it goes first under the ceiling, as one the turn asks about
+    assert block.data.asked_by == "similarity" and block.data.similarity == {coat: 0.9, glove: 0.6}
     # scored, but nothing similar enough: only who is here
     none = H.actor_block(g, "kiwi", asked, sims={glove: 0.1, ring: 0.1, coat: 0.1})
     assert not any("glove" in x for x in lines(none)) and none.data.similarity == {}
@@ -287,10 +288,28 @@ def test_by_similarity_at_most_six_the_most_similar_first_under_the_ceiling(game
     sims = {f"F1.{i + 1}": 0.4 + i / 100 for i in range(10)}
     chosen = H.similar(sims, sims)
     assert chosen == {f"F1.{i + 1}" for i in range(4, 10)} and len(chosen) == H.ASKED_LINES
-    assert H.similar(sims, ["F1.1", "F1.2"]) == {"F1.1", "F1.2"}  # only among those given
+    # of those who is here leaves out, the six most similar; of all, the two most similar besides
+    assert H.similar(sims, ["F1.1", "F1.2"]) == {"F1.1", "F1.2", "F1.9", "F1.10"}
     block = H.actor_block(g, "kiwi", ["anything"], sims=sims, ceiling=80)
     assert block.data.shown and set(block.data.shown) <= chosen
     assert list(block.data.similarity) == sorted(chosen, key=lambda i: -sims[i])
+
+
+def test_by_similarity_the_most_similar_fact_already_in_goes_first_under_the_ceiling(game):
+    g = present(keyed(game), "maine")
+    chronicle(
+        g,
+        1,
+        fact("looks", MAINE, value="wedged his glove into the jammed cellar hatch"),
+        *(fact("looks", MAINE, value=f"detail number {i} of his coat") for i in range(30)),
+    )
+    g.turn = 3
+    glove = "F1.1"
+    sims = {f.id: 0.1 for f in g.facts} | {glove: 0.6}
+    assert glove not in H.actor_block(g, "kiwi", ["?"], sims={}, ceiling=100).data.shown
+    block = H.actor_block(g, "kiwi", ["?"], sims=sims, ceiling=100)
+    assert glove in block.data.shown and block.data.over_ceiling
+    assert block.data.similarity == {glove: 0.6}
 
 
 def test_the_candidates_are_every_fact_the_block_could_show_less_those_listed_raw(game):

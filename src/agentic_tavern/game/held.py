@@ -47,6 +47,9 @@ ASKED_LINES = (
 )
 _ASKED = 0  # their keep rank
 ASKED_FLOOR = 0.33  # [facts] asked = "similarity" (TASK-070): a fact this similar to the turn or more is asked about
+ASKED_TOP = (
+    2  # and the most similar of all, though already in by who is here, go first under the ceiling
+)
 
 
 @dataclass
@@ -349,11 +352,15 @@ def asked(game: GameState, facts: list[FactRecord], texts: Iterable[str]) -> set
 
 
 def similar(sims: Mapping[str, float], among: Iterable[str]) -> set[str]:
-    """The ids of ``among`` the turn asks about by similarity (TASK-070): at most ``ASKED_LINES``, the most similar
-    first, each at least ``ASKED_FLOOR``. ``among`` is what the selection by who is here leaves out: ranked with the
-    facts already in, an asked fact came in the first six in 15 of 24 held-out lines, ranked among the rest in 21."""
-    ids = [i for i in among if sims.get(i, -1.0) >= ASKED_FLOOR]
-    return set(sorted(ids, key=lambda i: -sims[i])[:ASKED_LINES])
+    """The ids the turn asks about by similarity (TASK-070), each at least ``ASKED_FLOOR``: of ``among`` (what the
+    selection by who is here leaves out) at most ``ASKED_LINES``, the most similar first, and the ``ASKED_TOP`` most
+    similar of all. Ranked with the facts already in, an asked fact came in the first six in 15 of 24 held-out lines,
+    ranked among the rest in 21; a fact already in that the turn asks about is kept first under the ceiling (one of
+    TASK-067's built cases ranks first of 42 and was cut)."""
+    ok = [i for i in sims if sims[i] >= ASKED_FLOOR]
+    rest = set(among)
+    best = sorted(ok, key=lambda i: -sims[i])
+    return set([i for i in best if i in rest][:ASKED_LINES] + best[:ASKED_TOP])
 
 
 def actor_lines(
