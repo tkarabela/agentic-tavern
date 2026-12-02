@@ -284,16 +284,29 @@ class ConsolidateStep(BaseModel):
     error: str = ""
 
 
+class EndedFact(BaseModel):
+    """TASK-072: a fact the closing call ended: which, the event that shows it, and how."""
+
+    fact: str  # the fact's id
+    event: str  # the event's id
+    how: str
+
+
 class ChronicleStep(BaseModel):
     """TASK-056: the chronicler's facts of a turn or a closed scene, from the record lane: the events it was given, the
     facts kept and those code refused (with why), or the call's ``error`` (no facts for that span)."""
 
     kind: Literal[StepKind.CHRONICLE] = StepKind.CHRONICLE
-    unit: str = ""  # 't12' or 's3'
+    unit: str = ""  # 't12' or 's3'; 'c3': the facts that ended in scene 3 (TASK-072)
     events: list[str] = []  # the span's accepted events, as numbered in the request
     facts: list[FactRecord] = []
     refused: list[RefusedFact] = []
     error: str = ""
+    asked: list[
+        str
+    ] = []  # TASK-072, a closing call: the open facts it listed, as numbered in the request
+    ended: list[EndedFact] = []  # and those it closed, each with the event that shows it
+    unconfirmed: list[EndedFact] = []  # ends the check call said still stood: not closed
 
 
 class ChatStep(BaseModel):

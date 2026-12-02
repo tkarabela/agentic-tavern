@@ -622,13 +622,12 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         )
         changes.planned_exits = [P.name_of(game, c) for c in turn.exits]
         changes.threads[:0] = [f"{t} open again (named this turn)" for t in turn.reopened]
-        if (
-            changes.scene_closed
-        ):  # TASK-055: the closed scene's record work goes to the lane, after the prose
-            queue_scene(game, ctx, game.scene_index - 1)
         queue_turn(
             game, ctx
         )  # TASK-056: this turn's facts, read after the prose and the continuity review
+        if changes.scene_closed:
+            # TASK-055: the closed scene's record work goes to the lane, after the prose (TASK-072: after its facts)
+            queue_scene(game, ctx, game.scene_index - 1)
         changes.nlp_names = names_trace
         lines = changes.model_dump(exclude={"kind", "nlp_names"})
         st.summary = (

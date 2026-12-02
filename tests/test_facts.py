@@ -35,7 +35,7 @@ from tests.test_replay import PLANNER, WRITER, Scripted, saved
 # the things in play (the card's shard, i1, is last named at turn 0)
 KAEL, LUCY, MAINE, KIWI, KEY = 1, 2, 3, 4, 6
 ON = FactsSettings(enabled=True)
-SCENE = FactsSettings(enabled=True, cadence="scene")
+SCENE = FactsSettings(enabled=True, cadence="scene", close="off")  # TASK-072 tests its close
 
 
 def event(

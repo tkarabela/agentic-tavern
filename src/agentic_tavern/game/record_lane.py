@@ -11,6 +11,10 @@ a log in the save keyed by the scene or the turn and its events, so undo, swipes
 states, cut it at their turn with no code of their own. A queue left by a stopped server, or copied into a fork, runs
 before that game's next action.
 
+TASK-072: with ``[facts] close = "scene"``, each closed scene's facts that ended are asked for after its facts are
+read: at turn cadence as a ``c<scene>`` key in ``game.facts_due``, after the closing turn's; at scene cadence after
+the scene's own call, in the scene queue.
+
 A failed call shows in its step and leaves today's behaviour (RES-006 rule 8). The two queues are independent and run
 side by side: the memories of each closed scene (``memory``) and the facts of each turn or scene, in order
 (``facts``).
@@ -34,10 +38,17 @@ def _scene_facts(ctx: TurnContext) -> bool:
     return ctx.facts.enabled and ctx.facts.cadence == "scene"
 
 
+def _closes(ctx: TurnContext) -> bool:
+    return ctx.facts.enabled and ctx.facts.close == "scene"
+
+
 def queue_scene(game: GameState, ctx: TurnContext, scene: int) -> None:
-    """At the commit that closes ``scene``: queue its record work, if there is any to do."""
+    """At the commit that closes ``scene``, after its turn's facts were queued: queue its record work, if there is any
+    to do."""
     if (ctx.memory.consolidation or _scene_facts(ctx)) and scene not in game.record_due:
         game.record_due.append(scene)
+    if _closes(ctx) and not _scene_facts(ctx) and (key := f"c{scene}") not in game.facts_due:
+        game.facts_due.append(key)
 
 
 def queue_turn(game: GameState, ctx: TurnContext) -> None:
@@ -81,9 +92,18 @@ async def _quiet(work: Awaitable[None]) -> None:
 async def _turns(game: GameState, ctx: TurnContext) -> None:
     while game.facts_due:
         key = game.facts_due[0]
-        if ctx.facts.enabled:
+        if key.startswith("c"):
+            if _closes(ctx):
+                await _quiet(F.close(game, ctx, int(key[1:])))
+        elif ctx.facts.enabled:
             await _quiet(F.chronicle(game, ctx, F.unit_for(game, key)))
         game.facts_due.pop(0)
+
+
+async def _scene_facts_then_close(game: GameState, ctx: TurnContext, scene: int) -> None:
+    await _quiet(F.chronicle(game, ctx, F.scene_unit(game, scene)))
+    if _closes(ctx):
+        await _quiet(F.close(game, ctx, scene))
 
 
 async def _scenes(game: GameState, ctx: TurnContext) -> None:
@@ -93,7 +113,7 @@ async def _scenes(game: GameState, ctx: TurnContext) -> None:
         if ctx.memory.consolidation:
             work.append(M.consolidate_scene(game, ctx, scene))
         if _scene_facts(ctx):
-            work.append(_quiet(F.chronicle(game, ctx, F.scene_unit(game, scene))))
+            work.append(_scene_facts_then_close(game, ctx, scene))
         await asyncio.gather(*work)
         game.record_due.pop(0)
         game.current_step = ""

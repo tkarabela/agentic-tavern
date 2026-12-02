@@ -868,6 +868,44 @@ class ChronicleFacts(BaseModel):
     facts: list[ChronicleFact] = []
 
 
+class ClosedFact(BaseModel):
+    """TASK-072: one fact still marked as standing that the closed scene's events show has ended, by the numbers of
+    the request."""
+
+    fact: int = _f("The fact's number in the list of facts still standing", 0)
+    event: int = _f("The number of the earliest event that shows it ended", 0)
+    how: Literal[
+        "kept", "broken", "done", "dropped", "paid", "passed", "over", "moved", "changed"
+    ] = _f(
+        "How it ended: kept or broken (a promise), done (carried out or reached), dropped (given up or called off), "
+        "paid (a debt), passed (a time), over (the place or occasion it was for), moved (a thing or person "
+        "elsewhere: given back, handed on, left), changed (a state or reading replaced)",
+        "done",
+    )
+
+
+class ClosedFacts(BaseModel):
+    """TASK-072: the facts a closed scene's events show have ended (an empty list when none did)."""
+
+    closed: list[ClosedFact] = []
+
+
+class FactCheck(BaseModel):
+    """TASK-072: whether one listed fact still stood at the end of the scene."""
+
+    fact: int = _f("The fact's number in the list", 0)
+    stands: bool = _f(
+        "True if it still stood at the end of the scene; false only if the events show it ended",
+        default=True,
+    )
+
+
+class FactChecks(BaseModel):
+    """TASK-072: the check of each listed fact (a fact left out still stands)."""
+
+    checks: list[FactCheck] = []
+
+
 # --- TASK-034: the outputs on a card with a calendar ----------------------------------------------------------------
 # Each shows a field the plain model keeps out of its schema, so the prompts of a card without a calendar do not change.
 
