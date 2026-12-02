@@ -105,3 +105,18 @@ def test_the_writer_carries_the_sheets_of_the_scene_and_a_speaker_from_outside_i
     game.npc_state[garlis].last_spoke_turn = 55
     assert "## Old Garlis" in W.writer_system(game)
     assert "How they look and sound" not in W.writer_messages(game, "hello", SPEAKS)[-1]["content"]
+
+
+def test_a_fact_that_only_says_an_open_one_again_is_not_added(game):
+    """TASK-076.3: the capped list may not show an old fact; written again, code keeps one copy."""
+    from tests.test_facts import KAEL, chronicle, fact
+
+    event(game, "T1.1", "Kael says he was hurt on the Talbry road", [PLAYER_ID], turn=1)
+    event(game, "T2.1", "Kael mentions the injury again", [PLAYER_ID], turn=2)
+    event(game, "T3.1", "Kael starts to run a fever", [PLAYER_ID], turn=3)
+    [first] = chronicle(game, 1, fact("status", KAEL, value="injured on the Talbry road"))[0]
+    assert chronicle(game, 2, fact("status", KAEL, value="Injured."))[0] == []
+    assert first.valid_to is None and len(game.facts) == 1
+    # a word the open fact lacks is news, and a single-valued predicate replaces it as before
+    [news] = chronicle(game, 3, fact("status", KAEL, value="injured, now feverish"))[0]
+    assert first.valid_to == 3 and news.valid_to is None

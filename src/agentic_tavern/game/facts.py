@@ -500,11 +500,35 @@ def _ended(
     return [found[scores.index(best)]] if best and scores.count(best) == 1 else None
 
 
+def _value_words(value: str) -> set[str]:
+    return set(E.key(value).split())
+
+
+def repeats(game: GameState, fact: FactRecord) -> FactRecord | None:
+    """TASK-076.3: the open fact ``fact`` only says again: the same subject, predicate, object, kind and speaker, and
+    every word of its value already in that fact's (so "forty-one" is news after "forty-five", "cartographer" is not
+    after "cartographer"). The chronicler's list is capped, so it may not see an old fact it would write again."""
+    words = _value_words(fact.value)
+    for f in open_facts(game):
+        if (_key(f), f.object_id, f.kind, f.speaker) == (
+            _key(fact),
+            fact.object_id,
+            fact.kind,
+            fact.speaker,
+        ) and words <= _value_words(f.value):
+            return f
+    return None
+
+
 def apply(
-    game: GameState, req: Request, ans: ChronicleFacts
+    game: GameState,
+    req: Request,
+    ans: ChronicleFacts,
+    repeated: list[str] | None = None,
 ) -> tuple[list[FactRecord], list[RefusedFact]]:
     """Add the answer's facts to ``game.facts`` in order, closing what they replace or end; returns (the facts added,
-    the ones refused)."""
+    the ones refused). A fact that only repeats an open one (``repeats``) is not added: that fact's id goes to
+    ``repeated``."""
     added: list[FactRecord] = []
     refused: list[RefusedFact] = []
     for raw in ans.facts:
@@ -535,6 +559,10 @@ def apply(
             else "saw",
         )
         fact.text = _text(game, req, fact)
+        if fact.kind != "ends" and (old := repeats(game, fact)) is not None:
+            if repeated is not None:
+                repeated.append(old.id)
+            continue
         if fact.kind == "ends":
             fact.valid_to = e.turn
             for f in _ended(game, req, _key(fact), fact.object_id, fact.value) or []:
@@ -596,11 +624,13 @@ async def chronicle(game: GameState, ctx: TurnContext, unit: Unit) -> None:
             data.error = f"{type(exc).__name__}: {exc}"[:500]
             st.data = data.model_dump()
             raise
-        data.facts, data.refused = apply(game, req, ans)
+        data.facts, data.refused = apply(game, req, ans, data.repeated)
         game.refused_facts += data.refused
         st.data = data.model_dump()
-        st.summary = f"{label}: {len(data.facts)} fact(s)" + (
-            f" · {len(data.refused)} refused" if data.refused else ""
+        st.summary = (
+            f"{label}: {len(data.facts)} fact(s)"
+            + (f" · {len(data.refused)} refused" if data.refused else "")
+            + (f" · {len(data.repeated)} repeated" if data.repeated else "")
         )
     game.touch()
 

@@ -2113,6 +2113,11 @@ export interface components {
        */
       refused: components["schemas"]["RefusedFact"][];
       /**
+       * Repeated
+       * @default []
+       */
+      repeated: string[];
+      /**
        * Unconfirmed
        * @default []
        */
