@@ -237,11 +237,17 @@ consolidation = false
 # scene. "words": the fact shares two words with what the actor perceived. "similarity": the [nlp] embedding model
 # (embed_model, on the CPU; needs the nlp extra, not [nlp] memory) ranks the actor's facts against the turn, which
 # finds a fact asked for in other words (TASK-070); the words stand in when the model cannot be loaded.
+# close (TASK-072): what closes a fact that ended with no event saying so (a plan carried out, a deadline passed, a
+# thing given back), so the actors stop being shown it as standing. "scene" (the default): the chronicler is asked
+# for those ends too and told the story's time, and when a scene closes one more call (the same stage) asks which of
+# the open facts about the scene's people, places and things its events show ended. "prompt": the chronicler's own
+# prompt only, no call more. "off": the chronicler's requests as before TASK-072.
 [facts]
 enabled = false
 cadence = "turn"
 prompts = []
 asked = "words"
+close = "scene"
 
 # Where `agentic-tavern` listens (read at startup).
 [server]

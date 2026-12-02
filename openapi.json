@@ -2454,6 +2454,22 @@
       "ChronicleStep": {
         "description": "TASK-056: the chronicler's facts of a turn or a closed scene, from the record lane: the events it was given, the\nfacts kept and those code refused (with why), or the call's ``error`` (no facts for that span).",
         "properties": {
+          "asked": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Asked",
+            "type": "array"
+          },
+          "ended": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EndedFact"
+            },
+            "title": "Ended",
+            "type": "array"
+          },
           "error": {
             "default": "",
             "title": "Error",
@@ -2501,7 +2517,9 @@
           "events",
           "facts",
           "refused",
-          "error"
+          "error",
+          "asked",
+          "ended"
         ],
         "title": "ChronicleStep",
         "type": "object"
@@ -3343,6 +3361,30 @@
           "kind"
         ],
         "title": "EmptyStep",
+        "type": "object"
+      },
+      "EndedFact": {
+        "description": "TASK-072: a fact the closing call ended: which, the event that shows it, and how.",
+        "properties": {
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "how": {
+            "title": "How",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact",
+          "event",
+          "how"
+        ],
+        "title": "EndedFact",
         "type": "object"
       },
       "Ending": {

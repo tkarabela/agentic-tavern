@@ -2078,6 +2078,16 @@ export interface components {
      */
     ChronicleStep: {
       /**
+       * Asked
+       * @default []
+       */
+      asked: string[];
+      /**
+       * Ended
+       * @default []
+       */
+      ended: components["schemas"]["EndedFact"][];
+      /**
        * Error
        * @default
        */
@@ -2632,6 +2642,18 @@ export interface components {
        * @enum {string}
        */
       kind: "empty";
+    };
+    /**
+     * EndedFact
+     * @description TASK-072: a fact the closing call ended: which, the event that shows it, and how.
+     */
+    EndedFact: {
+      /** Event */
+      event: string;
+      /** Fact */
+      fact: string;
+      /** How */
+      how: string;
     };
     /** Ending */
     Ending: {

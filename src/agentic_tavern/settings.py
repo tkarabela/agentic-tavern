@@ -488,6 +488,7 @@ class MemorySettings:
 FACT_CADENCES = ("turn", "scene")
 FACT_ROLES = ("actor",)
 FACT_ASKED = ("words", "similarity")
+FACT_CLOSES = ("scene", "prompt", "off")
 
 
 @dataclass(frozen=True)
@@ -503,12 +504,19 @@ class FactsSettings:
     ``asked`` (TASK-070): what brings into an actor's block a fact the turn asks about whose subject is not here:
     ``"words"`` (the default), two content words shared with what the actor perceived; ``"similarity"``, the
     [nlp] embedding model (``embed_model``, on the CPU) ranks the facts against the turn, the words standing in when
-    the model cannot be used."""
+    the model cannot be used.
+
+    ``close`` (TASK-072): what closes a fact that has ended without an event that says so (a plan carried out, a
+    deadline passed, a thing given back). ``"scene"`` (the default): the chronicler's prompt asks for those ends too,
+    with the story's time, and at each scene's close one more call (stage ``chronicler``) lists the open facts about
+    the scene's people, places and things that can end and asks which the scene's events show ended. ``"prompt"``:
+    the chronicler's prompt only, no call more. ``"off"``: the requests are as before it."""
 
     enabled: bool = False
     cadence: str = "turn"
     prompts: tuple[str, ...] = ()
     asked: str = "words"
+    close: str = "scene"
 
     def __post_init__(self) -> None:
         if self.cadence not in FACT_CADENCES:
@@ -516,6 +524,9 @@ class FactsSettings:
             raise ValueError(msg)
         if self.asked not in FACT_ASKED:
             msg = f"asked must be one of {', '.join(FACT_ASKED)}, got {self.asked!r}"
+            raise ValueError(msg)
+        if self.close not in FACT_CLOSES:
+            msg = f"close must be one of {', '.join(FACT_CLOSES)}, got {self.close!r}"
             raise ValueError(msg)
         unknown = [r for r in self.prompts if r not in FACT_ROLES]
         if unknown:
