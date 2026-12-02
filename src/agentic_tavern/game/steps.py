@@ -108,6 +108,7 @@ class FactsShown(BaseModel):
     """What an actor was shown of the fact store on this call (TASK-067), for the trace viewer."""
 
     shown: list[str] = []  # fact ids, in the order shown
+    listed: list[str] = []  # left out: the prompt lists the fact's event raw
     over_ceiling: list[str] = []  # selected, and cut by the ceiling
     guarded: list[LeftOut] = []  # left out by the leak guard
 

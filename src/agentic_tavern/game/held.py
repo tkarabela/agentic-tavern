@@ -4,7 +4,8 @@
 prompt, byte for byte.
 
 An actor gets WHAT YOU HOLD: the facts it holds about who and what is here (``here``), less those it knows to have
-ended. An old version reads as a current one (the actor does not know it is old). Each line says where the actor has
+ended and those whose event its prompt already lists raw. An old version reads as a current one (the actor does not
+know it is old). Each line says where the actor has
 it from (it was there, someone told it, someone said it, it said it) and, when its event was private, that it is not
 common knowledge; the other holders are never named. Each line is checked with the leak guard (``knowledge.leaks``)
 against what the actor knows and left out when flagged.
@@ -24,7 +25,7 @@ from . import entities as E
 from . import facts as F
 from . import knowledge as K
 from . import prompts as P
-from .enums import EventScope, EventSource
+from .enums import EntityKind, EventScope, EventSource
 from .ids import cast
 from .steps import FactsShown, LeftOut
 
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 HELD_FACTS_TOKENS = 600  # an actor's WHAT YOU HOLD (step 0)
 _DEALS = frozenset({"promised", "owes", "agreed", "due"})
 _NAMES = frozenset({"name", "alias"})
+_PASSING = frozenset({"state", "status", "located_at"})
 
 
 @dataclass
@@ -132,8 +134,28 @@ def sentence(f: FactRecord, subj: str, obj: str) -> str:
         return f"{subj} and {obj}: {v}"
     if p == "due":
         return f"{subj}: due {v}"
-    head = f"{subj}, {obj}" if obj else subj
+    # the object is named apart only when the value does not already name it
+    head = f"{subj}, regarding {obj}" if obj and obj.lower() not in v.lower() else subj
     return f"{head}: {v}" if v else head
+
+
+_SENTENCES = frozenset(
+    {"name", "alias", "held_by", "owned_by", "located_at", "works_for", "member_of", "from"}
+    | {"owes", "promised", "agreed", "related_to"}
+)
+
+
+def _said(f: FactRecord, who: str, subj: str, obj: str, body: str) -> str:
+    """A claim as a line's words: the speaker, then the fact. A fact with no sentence of its own ('<subject>: <value>')
+    is worded 'Katya Orlova says of you: …', or 'you said: …' when the speaker spoke of itself, so the subject is not
+    said twice."""
+    if f.predicate in _SENTENCES or not f.value.strip():
+        return f"{who}: {body}"
+    v = f.value.strip()
+    rest = f"regarding {obj}: {v}" if obj and obj.lower() not in v.lower() else v
+    if f.subject_id and f.subject_id == f.speaker:
+        return f"{who}: {rest}"
+    return f"{who} of {subj}: {rest}"
 
 
 def _names_then(f: FactRecord) -> tuple[str, str]:
@@ -159,13 +181,18 @@ def _person(game: GameState, cid: str) -> str:
 
 def _then(game: GameState, f: FactRecord, eid: str, which: int, viewer: str) -> str:
     """An entity of ``f`` named for ``viewer``: 'you' for the viewer, a person by name, a thing or place as the fact
-    named it when it was stored."""
+    named it when it was stored; '' when it has no name. A thing is named by the head of that name: the registry names
+    a thing as the scene's list wrote it, pose and all ('the small brass slide rule, held out across the baize in
+    Katya's hand'), and 20 turns on the pose reads as a fact (9 of 100 lines read by hand)."""
     if eid == viewer:
         return "you"
     if person := _person(game, eid):
         return person
-    then = _names_then(f)[which]
-    return then or E.name(game, eid) or eid
+    then = _names_then(f)[which] or E.name(game, eid)
+    e = E.get(game, eid)
+    if e is not None and e.kind == EntityKind.ITEM:
+        then = then.split(", ")[0]
+    return then
 
 
 def _subject(f: FactRecord, name: Callable[[str, int], str]) -> str:
@@ -177,9 +204,12 @@ def _subject(f: FactRecord, name: Callable[[str, int], str]) -> str:
 
 def rank(f: FactRecord, event: EventRecord | None) -> int:
     """The keep order under a ceiling: names and aliases; facts from private events, and claims; promises, debts,
-    deals and times due; the single-valued state predicates; the rest."""
+    deals and times due; the single-valued state predicates; the rest; and last a condition, a status or a
+    whereabouts, which once its event has left the prompt was a passing one in 6 of 6 lines read by hand."""
     if f.predicate in _NAMES:
         return 0
+    if f.predicate in _PASSING:
+        return 5
     if f.kind == "claim" or (event is not None and not event.public):
         return 1
     if f.predicate in _DEALS:
@@ -239,11 +269,11 @@ def _updated(game: GameState, f: FactRecord, known: set[str]) -> bool:
 
 
 def _source(game: GameState, f: FactRecord, e: EventRecord | None, cid: str) -> tuple[str, str]:
-    """(a prefix, a suffix) saying where ``cid`` has the fact from."""
+    """(a claim's speaker as the line names it, a suffix) saying where ``cid`` has the fact from."""
     turn = e.turn if e is not None else f.valid_from
     if f.kind == "claim":
         who = "you said" if f.speaker == cid else f"{_person(game, f.speaker) or 'someone'} says"
-        return f"{who}: ", f" (turn {turn})"
+        return who, f" (turn {turn})"
     if e is None:
         return "", f" (turn {turn})"
     if e.source == EventSource.SEED:
@@ -290,14 +320,15 @@ def actor_lines(
         if h.status == "outdated" and _updated(game, f, known):
             continue
         e = events.get(f.event_id)
-        pre, post = _source(game, f, e, cid)
-        body = sentence(
-            f,
-            _subject(f, lambda i, w, f=f: _then(game, f, i, w, cid)),
-            _then(game, f, f.object_id, 1, cid) if f.object_id else "",
-        )
+        who, post = _source(game, f, e, cid)
+        subj = _subject(f, lambda i, w, f=f: _then(game, f, i, w, cid))
+        obj = _then(game, f, f.object_id, 1, cid) if f.object_id else ""
+        if not subj or (f.object_id and not obj):  # an entity with no name: a raw id is no note
+            continue
+        body = sentence(f, subj, obj)
         private = e is not None and not e.public
-        line = f"- {pre}{body}{post}" + (" — not common knowledge" if private else "")
+        words = _said(f, who, subj, obj, body) if who else body
+        line = f"- {words}{post}" + (" — not common knowledge" if private else "")
         out.append((f, line, rank(f, e), body))
     return out
 
@@ -307,17 +338,25 @@ def actor_block(
     cid: str,
     texts: Iterable[str] = (),
     *,
+    listed: Iterable[str] = (),
     cadence: str = "turn",
     ceiling: int = HELD_FACTS_TOKENS,
 ) -> Block:
     """WHAT YOU HOLD for ``cid``: its lines after the guard, within the ceiling, names first, then in the order the
-    facts were recorded. ``texts``: what ``cid`` perceived of this turn's input."""
+    facts were recorded. ``texts``: what ``cid`` perceived of this turn's input. ``listed``: the ids of the events the
+    actor's prompt lists raw (``prompts.listed_raw``): a fact of one of them is left out, since the prompt already
+    says it (at turn 40 three lines in four of the block were such repeats, and the ceiling cut what was not); a
+    name or an alias stays."""
     texts = list(texts)
+    listed = set(listed)
     # what the actor knows, and what its prompt shows it of where it is (the place, who is here)
     known_text = K.viewer_text(game, cid) + "\n" + P.public_scene(game, viewer=cid)
     data = FactsShown()
     clean = []
     for f, line, r, body in actor_lines(game, cid, texts):
+        if f.event_id in listed and f.predicate not in _NAMES:
+            data.listed.append(f.id)
+            continue
         leaks = K.leaks(game, cid, body, known_text)
         if leaks:
             data.guarded.append(LeftOut(fact=f.id, span=leaks[0].span, reason=leaks[0].reason))

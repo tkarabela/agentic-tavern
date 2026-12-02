@@ -2954,6 +2954,11 @@ export interface components {
        */
       guarded: components["schemas"]["LeftOut"][];
       /**
+       * Listed
+       * @default []
+       */
+      listed: string[];
+      /**
        * Over Ceiling
        * @default []
        */

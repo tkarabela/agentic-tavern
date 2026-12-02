@@ -60,7 +60,20 @@ async def _act(
     async with step(game, f"actor:{cid}", title=f"Actor · {P.name_of(game, cid)}") as st:
         reads = "actor" in ctx.facts.prompts  # TASK-067
         held = (
-            H.actor_block(game, cid, [perceived_by(turn.action, cid)], cadence=ctx.facts.cadence)
+            H.actor_block(
+                game,
+                cid,
+                [perceived_by(turn.action, cid)],
+                listed=P.listed_raw(
+                    game,
+                    cid,
+                    ctx.game,
+                    recalled,
+                    nlp=ctx.nlp,
+                    consolidation=ctx.memory.consolidation,
+                ),
+                cadence=ctx.facts.cadence,
+            )
             if reads
             else None
         )

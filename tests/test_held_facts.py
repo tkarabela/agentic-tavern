@@ -167,6 +167,50 @@ def test_the_ceiling_keeps_names_private_facts_and_deals_first(game):
     assert "detail number 29" in "".join(got) and "detail number 0 " not in "".join(got)
 
 
+def test_a_fact_whose_event_the_prompt_lists_is_left_out_but_a_name_stays(game):
+    g = present(keyed(game), "lucy", "maine")
+    chronicle(g, 1, fact("held_by", KEY, obj=LUCY), fact("alias", LUCY, value="the Fox"))
+    chronicle(g, 2, fact("promised", LUCY, obj=MAINE, value="a ride"))
+    g.turn = 3
+    by = {f.id: f.event_id for f in g.facts}
+    block = H.actor_block(g, "maine", listed={by["F1.1"], by["F2.1"]})
+    assert lines(block) == ["- Lucy Kushinada also goes by the Fox (you were there, turn 1)"]
+    assert block.data.listed == ["F1.1", "F2.1"]
+    # the builder's list: every event of a short game is listed raw
+    assert set(by.values()) <= P.listed_raw(g, "maine")
+
+
+def test_a_claim_with_no_sentence_of_its_own_names_its_subject_once(game):
+    g = present(keyed(game), "lucy", "maine")
+    chronicle(
+        g,
+        1,
+        fact("history", LUCY, value="sailed with the Fox", kind="claim", speaker=LUCY),
+        fact("history", MAINE, value="never left town", kind="claim", speaker=LUCY),
+    )
+    g.turn = 3
+    assert lines(H.actor_block(g, "maine")) == [
+        "- Lucy Kushinada says: sailed with the Fox (turn 1)",
+        "- Lucy Kushinada says of you: never left town (turn 1)",
+    ]
+    assert lines(H.actor_block(g, "lucy"))[0] == "- you said: sailed with the Fox (turn 1)"
+
+
+def test_a_thing_is_named_by_the_head_of_its_name_and_a_whereabouts_goes_first_under_the_ceiling(
+    game,
+):
+    g = present(keyed(game), "lucy", "maine")
+    key = next(e for e in g.entities if e.id == "i9")
+    key.name = "the brass key, held out in Lucy's hand"
+    chronicle(g, 1, fact("located_at", KEY, obj=5, value="under the floor"))
+    chronicle(g, 2, fact("owned_by", KEY, obj=MAINE), fact("looks", KEY, value="worn smooth"))
+    g.turn = 3
+    got = lines(H.actor_block(g, "lucy"))
+    assert "- the brass key belongs to Maine (you were there, turn 2)" in got
+    cut = H.actor_block(g, "lucy", ceiling=60)
+    assert cut.data.over_ceiling == ["F1.1"]  # the whereabouts, though a single-valued predicate
+
+
 def test_the_guard_leaves_out_a_line_the_actor_cannot_know(game):
     g = present(keyed(game), "lucy", "maine")
     g.entities.append(

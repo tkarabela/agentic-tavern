@@ -3893,6 +3893,14 @@
             "title": "Guarded",
             "type": "array"
           },
+          "listed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Listed",
+            "type": "array"
+          },
           "over_ceiling": {
             "default": [],
             "items": {
@@ -3912,6 +3920,7 @@
         },
         "required": [
           "shown",
+          "listed",
           "over_ceiling",
           "guarded"
         ],

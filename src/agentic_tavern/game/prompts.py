@@ -440,6 +440,26 @@ def memory_sections(
     return out
 
 
+def listed_raw(
+    game: GameState,
+    cid: str,
+    settings: GameSettings = DEFAULT_GAME,
+    recalled: Sequence[EventRecord] | None = None,
+    *,
+    nlp: NlpSettings = DEFAULT_NLP,
+    consolidation: bool = False,
+) -> set[str]:
+    """The ids of the events the actor's prompt lists raw before any budget cut: EVENTS YOU KNOW ABOUT as
+    ``memory_sections`` builds it, and the recalled older events (TASK-067: WHAT YOU HOLD leaves their facts out)."""
+    listed, _ = K.listed_events(game, cid, settings, nlp, recalled)
+    if consolidation:
+        _, always, _ = K.known(game, cid)
+        raw, shown = K.memories_shown(game, cid, listed, always)
+        if shown:
+            listed = raw
+    return {e.id for e in listed} | {e.id for e in recalled or ()}
+
+
 def _events_section(listed: Sequence[EventRecord], always: set[str], omitted: int) -> B.Section:
     return B.Section(
         "EVENTS YOU KNOW ABOUT:\n",
