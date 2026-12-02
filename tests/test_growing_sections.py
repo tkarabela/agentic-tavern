@@ -257,6 +257,19 @@ def test_the_director_sees_the_whole_list_of_those_about_and_the_open_items_of_t
     assert "OPEN-vex" in note
 
 
+def test_the_others_open_items_are_capped_at_the_newest(game):
+    away = CharacterRecord(id="vex", name="Vex", source_card_id="c", role=CastRole.SECONDARY)
+    game.extras.append(away)
+    game.asks["vex"] = [
+        AskItem(what=f"VEX-{i}", first_turn=i) for i in range(P.ASKS_AWAY_ITEMS + 5)
+    ]
+    game.turn = 40
+    note = P.asks_note(game)
+    assert note.count("VEX-") == P.ASKS_AWAY_ITEMS
+    assert "VEX-0 " not in note and f"VEX-{P.ASKS_AWAY_ITEMS + 4} " in note
+    assert "(…5 older open items" in note
+
+
 def test_the_bounded_sections_stop_growing(game):
     """Bounded by construction (TASK-065's acceptance, decision 3): past their caps the sections do not grow."""
     game.scene.time = "9:00 AM"

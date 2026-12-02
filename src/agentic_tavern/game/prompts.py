@@ -99,6 +99,9 @@ PROFILES_EARLIER_TURNS = 20  # how long before the scene's start they may have a
 ASKS_RECENT_TURNS = (
     5  # the director sees a character's whole asks list when present or in an event of these turns
 )
+ASKS_AWAY_ITEMS = (
+    10  # the open items it sees of the others, the first put most recently (TASK-065, decision 5)
+)
 GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
 
 
@@ -2401,16 +2404,30 @@ def ask_lines(items: Sequence[AskItem]) -> list[str]:
 
 def asks_lists(game: GameState, whole: set[str] | None = None) -> str:
     """Every character's list, under its id; characters with no items are left out. ``whole``: the characters
-    whose whole list is shown, the others' open items only (None: everyone's whole list)."""
+    whose whole list is shown, the others' open items only, the ``ASKS_AWAY_ITEMS`` first put most recently of them
+    all, and a count line for the rest (TASK-065, decision 5)."""
+    away = [
+        (a.first_turn, n, k)
+        for n, (cid, items) in enumerate(game.asks.items())
+        if whole is not None and cid not in whole
+        for k, a in enumerate(items)
+        if a.status == AskStatus.OPEN
+    ]
+    newest = sorted(away, reverse=True)[:ASKS_AWAY_ITEMS]
+    kept = {(n, k) for _, n, k in newest}
     rows = []
-    for cid, items in game.asks.items():
+    for n, (cid, items) in enumerate(game.asks.items()):
         shown = (
             items
             if whole is None or cid in whole
-            else [a for a in items if a.status == AskStatus.OPEN]
+            else [a for k, a in enumerate(items) if (n, k) in kept]
         )
         if shown:
             rows += [f"{cid}:", *(f"  {x}" for x in ask_lines(shown))]
+    if len(away) > len(newest):
+        rows.append(
+            f"(…{len(away) - len(newest)} older open items of people not about, not listed)"
+        )
     return "\n".join(rows)
 
 
