@@ -12,8 +12,11 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING
 
+from agentic_tavern.models import PLAYER_ID
+
 from .enums import EntityKind, EntitySource
 from .ids import cast, resolve_one
+from .knowledge import _TITLES, MIN_NAME_PART
 from .state import Entity
 
 if TYPE_CHECKING:
@@ -469,3 +472,32 @@ def ensure_places(game: GameState) -> None:
         if (e := get(game, eid)) is not None and e.source == EntitySource.PLAY:
             e.first_turn, e.last_turn = min(ts), max(ts)
     set_place(game, here)
+
+
+# --- who and what a text names (moved from ``held`` for the chronicler, TASK-076) ---------------------------------
+
+
+def name_keys(name: str) -> set[str]:
+    """A person's full name and its parts long enough to name them ('Katya', 'Orlova'), as ``entities.key`` writes
+    them."""
+    parts = [
+        p
+        for p in re.findall(r"[\w'-]+", name)
+        if len(p) >= MIN_NAME_PART and p.lower() not in _TITLES
+    ]
+    return {k for k in (key(name), *(key(p) for p in parts)) if k}
+
+
+def named_in(game: GameState, text: str) -> set[str]:
+    """The people, things, places and factions ``text`` names, matched as ``listed_places`` matches places."""
+    if not text.strip():
+        return set()
+    k = f" {key(text)} "
+    out = {
+        e.id
+        for e in game.entities
+        if e.id not in game.entity_merges and any(f" {n} " in k for n in keys_of(e) if n)
+    }
+    people = [(PLAYER_ID, game.player.name), *((c.id, c.name) for c in cast(game))]
+    out |= {cid for cid, name in people if name and any(f" {n} " in k for n in name_keys(name))}
+    return out

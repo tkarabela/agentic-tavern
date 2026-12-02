@@ -35,6 +35,7 @@ from pydantic import Field
 
 from agentic_tavern.models import PLAYER_ID, BaseModel
 
+from . import budget as B
 from . import entities as E
 from . import prompts as P
 from .enums import EntityKind, EventSource, StepKind
@@ -275,11 +276,64 @@ def open_facts(game: GameState) -> list[FactRecord]:
     return [f for f in game.facts if f.valid_to is None and f.kind != "ends"]
 
 
-def held_about(game: GameState, ids: set[str]) -> list[FactRecord]:
-    """The open facts about these entities (and those about a subject the registry does not have)."""
-    return [
-        f for f in open_facts(game) if f.subject_id in ids or f.object_id in ids or f.subject_name
-    ]
+# TASK-076: the chronicler's "Facts already recorded about them" lists only the open facts about the unit's own
+# entities, within this many tokens (on TASK-072's stores the whole open store took 2.4k to 3.7k tokens at turn 40, and
+# grew by 34 to 98 tokens a turn, EXP-104.F4)
+CHRONICLER_FACTS_TOKENS = 1500
+
+
+def _named_key(text: str) -> str:
+    return f" {E.key(text)} "
+
+
+def unit_entities(game: GameState, unit: Unit) -> tuple[set[str], set[str]]:
+    """(the ids the unit's facts are about, and those of them listed first under the cap). About: the player, who
+    acts in or witnesses its events, where they happen, the things in play during it (``scene_entities``), and whoever
+    and whatever an event names. First: who acts in its events and whoever and whatever an event names."""
+    first: set[str] = set()
+    for e in unit.events:
+        first |= {*e.actor_ids, *E.named_in(game, e.description)}
+    first.discard("")
+    return scene_entities(game, unit) | first, first
+
+
+def held_about(game: GameState, unit: Unit) -> tuple[list[FactRecord], set[str]]:
+    """The open facts about the unit's entities (``unit_entities``), and about a subject the registry does not have
+    that an event names, in recording order; and the ids of those about the ones listed first."""
+    about, first = unit_entities(game, unit)
+    text = _named_key(" ".join(e.description for e in unit.events))
+    out, top = [], set()
+    for f in open_facts(game):
+        named = bool(f.subject_name) and (k := E.key(f.subject_name)) != "" and f" {k} " in text
+        if f.subject_id in about or f.object_id in about or named:
+            out.append(f)
+            if f.subject_id in first or f.object_id in first or named:
+                top.add(f.id)
+    return out, top
+
+
+def _fact_turn(f: FactRecord) -> tuple[int, int]:
+    """A fact id's turn and number (``F12.3``), for newest first."""
+    turn, _, n = f.id.removeprefix("F").partition(".")
+    return (int(turn) if turn.isdigit() else 0, int(n) if n.isdigit() else 0)
+
+
+def within(
+    lines: list[tuple[FactRecord, str]], top: set[str], ceiling: int = CHRONICLER_FACTS_TOKENS
+) -> list[tuple[FactRecord, str]]:
+    """Of (fact, line) in recording order, those that fit ``ceiling`` tokens: the facts in ``top`` first, newest first
+    within each part, then put back in recording order."""
+    order = sorted(
+        range(len(lines)),
+        key=lambda i: (lines[i][0].id not in top, tuple(-n for n in _fact_turn(lines[i][0]))),
+    )
+    kept, total = set(), 0
+    for i in order:
+        size = B.tokens(lines[i][1]) + 1
+        if total + size <= ceiling:
+            kept.add(i)
+            total += size
+    return [x for i, x in enumerate(lines) if i in kept]
 
 
 @dataclass
@@ -303,22 +357,24 @@ def build(game: GameState, unit: Unit, *, close: bool = False) -> Request:
         f"{i}. [{r.kind}] {r.name}" + (f" ({r.note})" if r.note else "")
         for i, r in enumerate(refs, 1)
     ]
-    held = held_about(game, set(num))
+    held, top = held_about(game, unit)
     if held:
         names = {e.id: e.name for e in game.entities}
 
         def ref(
             i: str,
-        ) -> (
-            str
-        ):  # an entity out of play in this unit (a thing not seen in it) is named, not numbered
+        ) -> str:  # an entity not in the list (a thing not seen in the unit) is named, not numbered
             return str(num[i]) if i in num else f'"{names.get(i, i)}"'
 
-        lines += ["", "Facts already recorded about them:"]
+        rows = []
         for f in held:
             subj = ref(f.subject_id) if f.subject_id else f'"{f.subject_name or "?"}"'
             obj = f" -> {ref(f.object_id)}" if f.object_id else ""
-            lines.append(f"- {subj} {f.predicate}{obj}: {f.value}")
+            rows.append((f, f"- {subj} {f.predicate}{obj}: {f.value}"))
+        kept = within(rows, top)
+        lines += ["", "Facts already recorded about them:", *(line for _, line in kept)]
+        if len(kept) < len(rows):
+            lines.append(f"(and {len(rows) - len(kept)} more facts about them, not listed)")
     if is_seed(unit):
         lines += ["", "Events (the story's background, before play):"]
     else:

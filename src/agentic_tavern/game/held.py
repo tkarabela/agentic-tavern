@@ -15,7 +15,6 @@ The block keeps to its ceiling, the most useful facts first (``rank``). Nothing 
 or a memory; what was shown, cut by the ceiling or left out by the guard goes to the step's data.
 """
 
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -63,32 +62,6 @@ class Block:
 # --- who and what is here ------------------------------------------------------------------------------------------
 
 
-def _name_keys(name: str) -> set[str]:
-    """A person's full name and its parts long enough to name them ('Katya', 'Orlova'), as ``entities.key`` writes
-    them."""
-    parts = [
-        p
-        for p in re.findall(r"[\w'-]+", name)
-        if len(p) >= K.MIN_NAME_PART and p.lower() not in K._TITLES  # noqa: SLF001 - the same honorifics
-    ]
-    return {k for k in (E.key(name), *(E.key(p) for p in parts)) if k}
-
-
-def named_in(game: GameState, text: str) -> set[str]:
-    """The people, things, places and factions ``text`` names, matched as ``entities.listed_places`` matches places."""
-    if not text.strip():
-        return set()
-    k = f" {E.key(text)} "
-    out = {
-        e.id
-        for e in game.entities
-        if e.id not in game.entity_merges and any(f" {n} " in k for n in E.keys_of(e) if n)
-    }
-    people = [(PLAYER_ID, game.player.name), *((c.id, c.name) for c in cast(game))]
-    out |= {cid for cid, name in people if name and any(f" {n} " in k for n in _name_keys(name))}
-    return out
-
-
 def here(game: GameState, texts: Iterable[str] = ()) -> set[str]:
     """The entities a turn's facts are about: the people present and the player; the things of the scene's place and
     those carried by someone present; the place and the places it is part of; and whoever and whatever ``texts`` (this
@@ -102,7 +75,7 @@ def here(game: GameState, texts: Iterable[str] = ()) -> set[str]:
         if f.predicate == "held_by" and f.kind == "established" and f.object_id in out:
             out.add(f.subject_id)
     for t in texts:
-        out |= named_in(game, t)
+        out |= E.named_in(game, t)
     out.discard("")
     return out
 
