@@ -626,12 +626,34 @@ class CloseRequest:
     user: str
 
 
+def bare(name: str) -> str:
+    """A thing's name without the state the scene's list wrote into it ('the photograph, face up on the table' is
+    'the photograph'): the registry keeps the two in one name, and a pose that changed read as the fact ending
+    (stage 3's wrong closes). A stopgap until the registry keeps them apart."""
+    return name.split(", ", 1)[0].strip() or name
+
+
+def bare_text(game: GameState, f: FactRecord) -> str:
+    """The fact as one line, with each thing named without its state (people and places as they are)."""
+    things = {e.id: e for e in game.entities}
+
+    def name(i: str) -> str:
+        e = things.get(i)
+        if e is None:
+            return next((r.name for r in people(game) if r.id == i), i)
+        return bare(e.name) if e.kind == EntityKind.ITEM else e.name
+
+    subj = name(f.subject_id) if f.subject_id else f.subject_name
+    obj = f" {name(f.object_id)}" if f.object_id else ""
+    return f"{subj} {f.predicate}{obj}" + (f": {f.value}" if f.value else "")
+
+
 def build_close(game: GameState, unit: Unit) -> CloseRequest:
     asked = can_end(game, unit)
     names = {r.id: r.name for r in people(game)} | {e.id: e.name for e in game.entities}
     lines = ["Facts still marked as standing:"]
     lines += [
-        f"{i}. {f.text} ("
+        f"{i}. {bare_text(game, f)} ("
         + (f"said by {names.get(f.speaker, f.speaker)}, " if f.kind == "claim" else "")
         + f"since turn {f.valid_from})"
         for i, f in enumerate(asked, 1)
@@ -719,7 +741,7 @@ def build_check(game: GameState, req: CloseRequest, items: list[ClosedFact]) -> 
     for i, c in enumerate(items, 1):
         f = req.facts[c.fact - 1]
         said = f"said by {names.get(f.speaker, f.speaker)}, " if f.kind == "claim" else ""
-        lines.append(f"{i}. {f.text} ({said}since turn {f.valid_from})")
+        lines.append(f"{i}. {bare_text(game, f)} ({said}since turn {f.valid_from})")
     if game.scene.time:
         lines += ["", f"The time now: {game.scene.time}"]
     unit = req.unit

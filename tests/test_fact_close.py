@@ -302,3 +302,12 @@ def test_a_failed_check_closes_none_of_the_checked(game, tmp_path):
     )
     [st] = [s for s in chronicle_steps(game) if s.name == "chronicle:c0"]
     assert st.data["error"].startswith("check: ") and len(F.open_facts(game)) == 1
+
+
+def test_the_closing_and_check_calls_name_a_thing_without_its_state(game):
+    g = keyed(game)
+    next(e for e in g.entities if e.id == "i9").name = "the brass key, face up on the bar"
+    chronicle(g, 1, fact("held_by", KEY, obj=LUCY))
+    req = F.build_close(g, F.scene_unit(g, 0))
+    assert "1. the brass key held_by Lucy Kushinada (since turn 1)" in req.user
+    assert F.bare("the writ, wax broken") == "the writ" and F.bare("a lamp") == "a lamp"
