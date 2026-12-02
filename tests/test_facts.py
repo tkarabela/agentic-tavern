@@ -192,6 +192,23 @@ def test_the_request_numbers_the_entities_and_lists_the_held_facts(game):
     )
 
 
+def test_the_prompt_holds_the_players_own_and_undertakings_and_makes_a_guess_a_claim():
+    """TASK-073: the player's own sphere is established even in passing; their word about others is their claim; an
+    undertaking is a promise with its condition."""
+    s = F.system_prompt()
+    assert "What the player's character says of their own is never a passing remark" in s
+    assert (
+        "their family, who the people of their past were to them, their home and their belongings"
+        in s
+    )
+    assert 'is a "claim" with the player\'s character as speaker' in s
+    assert "what another person is like, is doing or wants" in s
+    assert 'whatever an event says the player\'s character "claims"' in s
+    assert "says they will do or see to themselves is promised, even in passing" in s
+    assert "with its condition in value" in s
+    assert "Terms the other side accepts are agreed." in s
+
+
 # --- the lane -----------------------------------------------------------------------------------------------
 
 
