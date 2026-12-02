@@ -3885,6 +3885,11 @@
       "FactsShown": {
         "description": "What an actor was shown of the fact store on this call (TASK-067), for the trace viewer.",
         "properties": {
+          "asked_by": {
+            "default": "",
+            "title": "Asked By",
+            "type": "string"
+          },
           "guarded": {
             "default": [],
             "items": {
@@ -3916,13 +3921,23 @@
             },
             "title": "Shown",
             "type": "array"
+          },
+          "similarity": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Similarity",
+            "type": "object"
           }
         },
         "required": [
           "shown",
           "listed",
           "over_ceiling",
-          "guarded"
+          "guarded",
+          "asked_by",
+          "similarity"
         ],
         "title": "FactsShown",
         "type": "object"

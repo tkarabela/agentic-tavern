@@ -233,10 +233,15 @@ consolidation = false
 # prompts (TASK-067): the roles whose prompts read them; "actor" is the one role so far (needs enabled). An actor is
 # shown what it holds about who and what is here, with where it has each from, an old version as it holds it. Empty
 # (the default): no prompt changes.
+# asked (TASK-070): what brings into an actor's notes a fact the player's turn asks about whose subject is not in the
+# scene. "words": the fact shares two words with what the actor perceived. "similarity": the [nlp] embedding model
+# (embed_model, on the CPU; needs the nlp extra, not [nlp] memory) ranks the actor's facts against the turn, which
+# finds a fact asked for in other words (TASK-070); the words stand in when the model cannot be loaded.
 [facts]
 enabled = false
 cadence = "turn"
 prompts = []
+asked = "words"
 
 # Where `agentic-tavern` listens (read at startup).
 [server]

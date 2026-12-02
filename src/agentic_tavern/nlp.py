@@ -194,6 +194,11 @@ class EmbeddingCache:
         return True
 
 
+QUERIES_KEPT = (
+    16  # query vectors kept: an actor's recall and its held facts ask with the same query
+)
+
+
 class _Embedder:
     def __init__(self, model_id: str, cache: Path) -> None:
         import numpy as np  # noqa: PLC0415 - optional dependency
@@ -205,6 +210,7 @@ class _Embedder:
         slug = re.sub(r"\W+", "-", model_id).strip("-")
         self.store = EmbeddingCache(cache / "embeddings" / f"{slug}.npz")
         self.cache: dict[str, Any] = self.store.load()
+        self.queries: dict[str, Any] = {}
 
     def _encode(self, texts: list[str], prompt: str = "") -> Any:  # noqa: ANN401 - a numpy array
         return self.m.encode(
@@ -225,7 +231,13 @@ class _Embedder:
         return self.np.stack([self.cache[k] for k in keys])
 
     def query(self, text: str) -> Any:  # noqa: ANN401 - a numpy array
-        return self._encode([text], prompt=f"Instruct: {INSTRUCT}\nQuery:")[0]
+        """The query's vector; the last few are kept, so the recall and the held facts (TASK-070) asking with the
+        same query on one turn encode it once."""
+        if text not in self.queries:
+            if len(self.queries) >= QUERIES_KEPT:
+                del self.queries[next(iter(self.queries))]
+            self.queries[text] = self._encode([text], prompt=f"Instruct: {INSTRUCT}\nQuery:")[0]
+        return self.queries[text]
 
 
 def rank(s: NlpSettings, cache: Path, query: str, docs: Sequence[str]) -> list[float] | None:

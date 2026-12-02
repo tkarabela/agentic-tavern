@@ -111,6 +111,12 @@ class FactsShown(BaseModel):
     listed: list[str] = []  # left out: the prompt lists the fact's event raw
     over_ceiling: list[str] = []  # selected, and cut by the ceiling
     guarded: list[LeftOut] = []  # left out by the leak guard
+    asked_by: str = (
+        ""  # TASK-070: what chose the facts the turn asks about: "words" or "similarity"
+    )
+    similarity: dict[
+        str, float
+    ] = {}  # TASK-070: those facts' similarity to the turn, by id, most similar first
 
 
 class DirectorStep(BaseModel):

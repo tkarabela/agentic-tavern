@@ -2949,6 +2949,11 @@ export interface components {
      */
     FactsShown: {
       /**
+       * Asked By
+       * @default
+       */
+      asked_by: string;
+      /**
        * Guarded
        * @default []
        */
@@ -2968,6 +2973,13 @@ export interface components {
        * @default []
        */
       shown: string[];
+      /**
+       * Similarity
+       * @default {}
+       */
+      similarity: {
+        [key: string]: number;
+      };
     };
     /**
      * Feasibility
