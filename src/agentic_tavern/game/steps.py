@@ -307,6 +307,7 @@ class ChronicleStep(BaseModel):
     ] = []  # TASK-072, a closing call: the open facts it listed, as numbered in the request
     ended: list[EndedFact] = []  # and those it closed, each with the event that shows it
     unconfirmed: list[EndedFact] = []  # ends the check call said still stood: not closed
+    repeated: list[str] = []  # TASK-076.3: the open facts the answer only said again (not added)
 
 
 class ChatStep(BaseModel):

@@ -20,7 +20,7 @@ from . import budget as B
 from . import gauges as G
 from . import prompts as P
 from .enums import STORY_KINDS, EntryKind, ProseLength, Purpose
-from .ids import is_adhoc, profiled, resolve_one
+from .ids import is_adhoc, resolve_one
 
 if TYPE_CHECKING:
     from .llm_schemas import BeatSheet
@@ -90,9 +90,17 @@ def _label(game: GameState, raw: str) -> str:
     return label
 
 
+def sheeted(game: GameState) -> list[str]:
+    """TASK-076: the characters whose sheets the writer's system prompt carries, as the director's full profiles
+    (``prompts.director_profiles``): the card's, and of the people promoted in play those present or who acted since
+    the scene began and the few who acted just before it. Fixed for a scene but for someone who enters or acts."""
+    return [c.id for c in P.director_profiles(game)[0]]
+
+
 def writer_system(game: GameState) -> str:
-    """Static for a chapter (so almost always a cache hit): the people introduced in play join once promoted to
-    actors, and leave at a chapter's start once long silent (``ids.profiled``); each change misses the cache once."""
+    """Static for a scene (so almost always a cache hit): a promoted person's sheet joins when they enter or act and
+    leaves when a later scene starts without them (``sheeted``); each change misses the cache once. A speaker whose
+    sheet is not here gets it in the narrator note (``_note``)."""
     player = game.player
     a = game.base.analysis
     # TASK-036: on a card with gauges the engine writes the status line, and the writer is told so
@@ -103,7 +111,7 @@ def writer_system(game: GameState) -> str:
         ]
     )
     sheets = (
-        "\n\n".join(_character_sheet(game, c.id) for c in profiled(game)) or "(no other characters)"
+        "\n\n".join(_character_sheet(game, cid) for cid in sheeted(game)) or "(no other characters)"
     )
     world = ""
     if a:
@@ -340,6 +348,15 @@ def _note(sheet: BeatSheet, game: GameState, correction: str = "") -> str:
     ]
     if newcomers:
         lines.append("Who they are — " + " | ".join(newcomers))
+    # TASK-076: a promoted speaker whose sheet the system prompt does not carry (out of the scene lately)
+    sheets = set(sheeted(game))
+    voices = [
+        _character_sheet(game, cid).replace("\n", "; ").removeprefix("## ")
+        for cid in sheet_speakers(game, sheet)
+        if cid not in sheets and not is_adhoc(chars[cid])
+    ]
+    if voices:
+        lines.append("How they look and sound — " + " | ".join(voices))
     lines += G.writer_note(game)  # TASK-036: the conditions in force, and the readings
     if game.avoid_phrases:
         lines.append(
