@@ -2321,7 +2321,9 @@ def outcome_user(game: GameState) -> str:
 ARC_PLANNER_SYSTEM = f"""You are the Director of an interactive-fiction engine. A chapter of the story has just ended. \
 Design the next chapter so the story can continue: it must grow out of what actually happened, not restart it.
 
-- previous_summary: what the ended chapter amounted to.
+- previous_summary: what the ended chapter amounted to, then every set time, deadline and standing term still open \
+as it ends (THE LAST SCENE, OPEN TERMS AND CLOCKS), each with its time or condition: every later chapter reads the \
+ended one through this summary alone.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
 - The place: give its id in scene.place_id if PLACES lists it, also when the chapter goes on in the place where the \
@@ -2329,7 +2331,9 @@ last one ended; scene.location is its short name. Only a place PLACES does not l
 few words that name it in scene.location. How the place looks now goes in scene.atmosphere.
 - The new chapter starts from how the last one ended: HOW IT ENDED, THE PLAYER'S LAST TURNS and what the player \
 carries (CURRENT SCENE) are facts. Never undo them: an answer given, a debt paid, a thing kept or given away stays \
-so. When the player said what they would do or where they would go next, the chapter opens on that.
+so. A choice the player made in the ended chapter (a yes or no given, a name put down or refused, who speaks or \
+signs) is made: no milestone, central question or possible ending puts it to them again; the new chapter asks what \
+follows from it. When the player said what they would do or where they would go next, the chapter opens on that.
 - scene.notable_objects: things only, each with its state; a thing CURRENT SCENE lists keeps its id in front of it \
 ('[i4] the planner, closed'), a new thing has none. A creature or person is not an object, and no object \
 waits for a trigger ("turns whenever someone says…"): what will happen belongs in the milestones and surprises.
@@ -2364,6 +2368,20 @@ LAST_SCENE_HEAD = (
 )
 
 
+OPEN_TERMS_HEAD = (
+    "OPEN TERMS AND CLOCKS AS THE CHAPTER ENDS (from the record: set times, promises, deals, standing rules and debts "
+    "still open, this chapter's first; each stands unless THE LAST SCENE shows it settled):"
+)
+
+
+def open_terms_section(game: GameState) -> str:
+    """TASK-085: the fact store's open terms and clocks for the next chapter's planning; empty without any."""
+    from . import facts as F  # noqa: PLC0415 - facts imports this module
+
+    lines = F.open_terms(game)
+    return f"{OPEN_TERMS_HEAD}\n" + "\n".join(f"- {x}" for x in lines) + "\n\n" if lines else ""
+
+
 def last_scene(game: GameState) -> str:
     """The scene still open as the chapter ended, for the next chapter's arc planner (TASK-024): the story so far
     holds only closed scenes, so without it what the NPCs answered, planned or promised in the last scene reaches the
@@ -2393,6 +2411,7 @@ def chapter_user(game: GameState) -> str:
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
         f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
         f"{last_scene(game)}"
+        f"{open_terms_section(game)}"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"

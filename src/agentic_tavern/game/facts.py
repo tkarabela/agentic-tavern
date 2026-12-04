@@ -794,6 +794,26 @@ CLOSE_RECENT_TURNS = (
 )
 
 
+# TASK-085: the terms and clocks still open as a chapter ends, for the next chapter's planning (the arc planner writes
+# the chapter summary every later prompt reads, and plans the arc). In EXP-105's game the summary dropped most of the
+# set times, deadlines and standing terms of its chapter's end (25 omissions over 7 closes; 10 of the 20 slips in the
+# next chapter's plan and opening traced to one, EXP-105.F8), while the store held them
+TERMS = frozenset({"due", "promised", "agreed", "rule", "owes"})
+OPEN_TERMS_TOKENS = 1500
+
+
+def open_terms(game: GameState, ceiling: int = OPEN_TERMS_TOKENS) -> list[str]:
+    """TASK-085: the open set times, promises, deals, standing rules and debts (``TERMS``; established facts, not
+    claims), one line each in recording order, within ``ceiling`` tokens: those recorded in the chapter now ending
+    first, then older ones, newest first within each."""
+    rows = [
+        (f, 0 if f.valid_from >= game.chapter_start_turn else 1, bare_text(game, f))
+        for f in open_facts(game)
+        if f.predicate in TERMS and f.kind == "established"
+    ]
+    return [line for _, _, line in within(rows, ceiling)]
+
+
 def build_close(game: GameState, unit: Unit) -> CloseRequest:
     names = {r.id: r.name for r in people(game)} | {e.id: e.name for e in game.entities}
 

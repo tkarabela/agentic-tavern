@@ -776,7 +776,10 @@ class ChapterScene(SceneSnapshot):
 
 class ChapterPlan(BaseModel):
     title: str = _f("Title of the new chapter")
-    previous_summary: str = _f("3-5 sentence summary of the chapter that just ended")
+    previous_summary: str = _f(
+        "3-5 sentence summary of the chapter that just ended, then its set times, deadlines and standing terms "
+        "still open, each with its time or condition"
+    )
     carried_over: list[str] = _f(
         "Unfinished milestones/threads of the ended chapter that the new arc picks up (title + how)",
         [],

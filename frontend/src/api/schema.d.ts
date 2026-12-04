@@ -904,7 +904,7 @@ export interface components {
       new_threads: components["schemas"]["Thread"][];
       /**
        * Previous Summary
-       * @description 3-5 sentence summary of the chapter that just ended
+       * @description 3-5 sentence summary of the chapter that just ended, then its set times, deadlines and standing terms still open, each with its time or condition
        * @default
        */
       previous_summary: string;

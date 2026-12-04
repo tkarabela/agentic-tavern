@@ -497,7 +497,7 @@
           },
           "previous_summary": {
             "default": "",
-            "description": "3-5 sentence summary of the chapter that just ended",
+            "description": "3-5 sentence summary of the chapter that just ended, then its set times, deadlines and standing terms still open, each with its time or condition",
             "title": "Previous Summary",
             "type": "string"
           },
