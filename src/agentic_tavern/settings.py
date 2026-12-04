@@ -440,23 +440,24 @@ MEMORY_RECALLS = ("recent", "similarity")
 
 @dataclass(frozen=True)
 class MemorySettings:
-    """``[memory]``: what an actor remembers of the story (TASK-079 gathered it here). Two mechanisms, each off by
-    default; the fact store is ``[facts]``.
+    """``[memory]``: what an actor remembers of the story (TASK-079 gathered it here). Two mechanisms, recall on by
+    default (TASK-009) and consolidation off; the fact store is ``[facts]``.
 
     - **Recall** (``recall``; before TASK-079 ``[nlp] memory``): which of the actor's older raw events fill its event
       budget (``[game]``). ``"recent"``: the most recent ones, the cap alone. ``"similarity"``: the ``recall_recent``
       most recent (dropped ``recall_chunk`` at a time) and the older ones most similar to the beat, ranked by
-      ``embed_model`` on the CPU (``uv sync --extra nlp``; no LLM call), in the actor's section OLDER EVENTS YOU NOW
-      RECALL. It writes nothing, and a model that cannot be loaded leaves the cap alone.
+      ``embed_model`` on the CPU (onnxruntime; no LLM call), in the actor's section OLDER EVENTS YOU NOW RECALL. It
+      writes nothing. ``agentic-tavern`` downloads the model at its start when it is not there yet; a model that
+      cannot be loaded later leaves the cap alone.
     - **Consolidation** (``consolidation``, TASK-055): at a scene's close the record lane writes one to five memories
       for each character who witnessed it (a planner call each, stage ``consolidate``), shown in WHAT YOU REMEMBER OF
       EARLIER SCENES in place of that many raw events. Off, no call is made and every prompt is as without it.
 
-    ``embed_model`` and ``embed_threads`` (torch CPU threads; 0: torch's default) serve recall and ``[facts] asked =
-    "similarity"`` alike.
+    ``embed_model`` (one with a pinned ONNX export, ``nlp.EXPORTS``) and ``embed_threads`` (onnxruntime's CPU threads;
+    0: its default) serve recall and ``[facts] asked = "similarity"`` alike.
     """
 
-    recall: str = "recent"
+    recall: str = "similarity"
     recall_recent: int = (
         30  # of the [game] budget, this many most recent events (chunked); the rest is recalled
     )
@@ -471,6 +472,11 @@ class MemorySettings:
             raise ValueError(msg)
         if self.recall_chunk < 1:
             msg = "need recall_chunk >= 1"
+            raise ValueError(msg)
+        from .nlp import EXPORTS  # noqa: PLC0415 - nlp reads these settings
+
+        if self.embed_model not in EXPORTS:
+            msg = f"embed_model must be one of {', '.join(EXPORTS)} (a model with an ONNX export), got {self.embed_model!r}"
             raise ValueError(msg)
 
     @property

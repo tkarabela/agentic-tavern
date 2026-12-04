@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agentic_tavern import nlp
 from agentic_tavern.game import story
 from agentic_tavern.models import (
     CharacterRecord,
@@ -18,6 +19,20 @@ from agentic_tavern.models import (
 
 if TYPE_CHECKING:
     from agentic_tavern.game.state import GameState
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "embedding_model: the test may load the real embedding model"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_embedding_model(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Recall is on by default (TASK-009): keep the tests off the real model (a 2.4 GB download), as if it could not
+    be loaded, unless marked ``embedding_model``. Tests that fake ``nlp.rank`` are unaffected."""
+    if request.node.get_closest_marker("embedding_model") is None:
+        monkeypatch.setattr(nlp, "_model", lambda key, factory: None)
 
 
 @pytest.fixture

@@ -182,15 +182,17 @@ keeper_turns = 3
 keeper_every = 1
 keeper_context = 1
 
-# What an actor remembers. Three mechanisms fill three sections of an actor's prompt; each is off by default.
+# What an actor remembers. Three mechanisms fill three sections of an actor's prompt; recall is on by default, the
+# other two off.
 #
 #   Recall (here; no LLM call): which of the actor's older raw events fill its event budget ([game]), in the section
 #   OLDER EVENTS YOU NOW RECALL. It writes nothing.
 #     recall = "recent"      the most recent events, the [game] cap alone.
 #     recall = "similarity"  of the [game] budget, the recall_recent most recent events (dropped recall_chunk at a
 #                            time), plus the older ones most similar to the current beat, ranked by embed_model on the
-#                            CPU (`uv sync --extra nlp`; downloaded from Hugging Face on first use, ~0.2 s per acting
-#                            NPC). The prompt keeps the same size; only which older events an NPC sees changes.
+#                            CPU (onnxruntime; ~0.1 s per acting NPC). The prompt keeps the same size; only which
+#                            older events an NPC sees changes. The model (2.4 GB) is downloaded from Hugging Face
+#                            when agentic-tavern starts and it is not there yet; the server waits for it.
 #                            recall_recent = 30 kept the fact in 42/44 replayed probes (50: 39/44; the cap alone:
 #                            12/44). For a small planner context, a smaller [game] budget with recall_recent = 20 still
 #                            works: 20 recent + 10 recalled kept it in 32/44. If the model cannot be loaded, the cap.
@@ -203,11 +205,12 @@ keeper_context = 1
 #   The fact store ([facts] below; planner calls): the lasting facts and who holds which version, in the section WHAT
 #   YOU HOLD.
 #
-# embed_model serves recall and [facts] asked = "similarity" alike; embed_threads: its torch CPU threads (0 = torch's
-# default). Before TASK-079 recall was [nlp] memory (memory_recent, memory_chunk, embed_model, threads); those keys
-# still load.
+# embed_model serves recall and [facts] asked = "similarity" alike; it must be a model with a pinned ONNX export (so
+# far Qwen/Qwen3-Embedding-0.6B). embed_threads: its onnxruntime CPU threads (0 = onnxruntime's default). Before
+# TASK-009 the model ran on torch with `uv sync --extra nlp`; that extra is gone. Before TASK-079 recall was
+# [nlp] memory (memory_recent, memory_chunk, embed_model, threads); those keys still load.
 [memory]
-recall = "recent"
+recall = "similarity"
 recall_recent = 30
 recall_chunk = 10
 consolidation = false
@@ -229,8 +232,8 @@ embed_threads = 0
 # (the default): no prompt changes.
 # asked (TASK-070): what brings into an actor's notes a fact the player's turn asks about whose subject is not in the
 # scene. "words": the fact shares two words with what the actor perceived. "similarity": the [memory] embedding model
-# (embed_model, on the CPU; needs the nlp extra, not [memory] recall) ranks the actor's facts against the turn, which
-# finds a fact asked for in other words (TASK-070); the words stand in when the model cannot be loaded.
+# (embed_model, on the CPU; does not need [memory] recall) ranks the actor's facts against the turn, which finds a
+# fact asked for in other words (TASK-070); the words stand in when the model cannot be loaded.
 # close (TASK-072): closing a fact that ended with no event saying so (a plan carried out, a deadline passed, a thing
 # given back), so the actors stop being shown it as standing. "scene" (the default): when a scene closes, one more
 # call (the same stage) asks which of the open facts about the scene's people, places and things its events show

@@ -129,10 +129,9 @@ def test_game_settings(tmp_path):
 
 
 def test_memory_settings(tmp_path):
-    assert not MemorySettings().recalls
-    s = _load(
-        tmp_path, '[memory]\nrecall = "similarity"\nrecall_recent = 40\nconsolidation = true\n'
-    ).memory
+    assert MemorySettings().recalls  # on by default (TASK-009)
+    assert not _load(tmp_path, '[memory]\nrecall = "recent"\n').memory.recalls
+    s = _load(tmp_path, "[memory]\nrecall_recent = 40\nconsolidation = true\n").memory
     assert s.recalls and s.recall_recent == 40 and s.consolidation and s.recall_chunk == 10
     for bad in (
         'recall = "yes"',
@@ -141,6 +140,7 @@ def test_memory_settings(tmp_path):
         "recall_recent = -1",
         "recall_chunk = 0",
         "embed_model = 3",
+        'embed_model = "some/model"',  # no ONNX export (TASK-009)
         "colour = 1",
     ):
         with pytest.raises(SettingsError, match=r"\[memory\]"):
@@ -150,19 +150,20 @@ def test_memory_settings(tmp_path):
 # TASK-079: [nlp]'s old keys, and the same settings in [memory]'s new ones
 OLD_NLP = (
     "[nlp]\nmemory = true\nmemory_recent = 20\nmemory_chunk = 5\n"
-    'embed_model = "some/model"\nthreads = 4\n'
+    'embed_model = "Qwen/Qwen3-Embedding-0.6B"\nthreads = 4\n'
     "[memory]\nconsolidation = true\n"
 )
 NEW_MEMORY = (
     '[memory]\nrecall = "similarity"\nrecall_recent = 20\nrecall_chunk = 5\n'
-    'embed_model = "some/model"\nembed_threads = 4\nconsolidation = true\n'
+    'embed_model = "Qwen/Qwen3-Embedding-0.6B"\nembed_threads = 4\nconsolidation = true\n'
 )
 
 
 def test_the_old_nlp_keys_load_to_the_same_settings(tmp_path):
     old, new = _load(tmp_path, OLD_NLP), _load(tmp_path, NEW_MEMORY)
     assert old == new and new.memory.recalls and new.memory.embed_threads == 4
-    assert _load(tmp_path, "[nlp]\nmemory = false\n") == _load(tmp_path, "")
+    recent = _load(tmp_path, '[memory]\nrecall = "recent"\n')
+    assert _load(tmp_path, "[nlp]\nmemory = false\n") == recent
     assert _load(tmp_path, "[nlp]\nmemory = false\n").memory.recall == "recent"
 
 
