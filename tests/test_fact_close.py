@@ -3,6 +3,7 @@
 puts an ending of the kinds that call often gets wrong to a second call, and code closes exactly the facts named, on
 the event that shows it, so a holder who missed that event keeps its version."""
 
+from agentic_tavern.game import budget as B
 from agentic_tavern.game import facts as F
 from agentic_tavern.game import record_lane
 from agentic_tavern.game.context import TurnContext
@@ -14,6 +15,7 @@ from tests.test_facts import (
     KAEL,
     KEY,
     LUCY,
+    MAINE,
     PROMISED,
     _json,
     a_turn,
@@ -311,3 +313,64 @@ def test_the_closing_and_check_calls_name_a_thing_without_its_state(game):
     req = F.build_close(g, F.scene_unit(g, 0))
     assert "1. the brass key held_by Lucy Kushinada (since turn 1)" in req.user
     assert F.bare("the writ, wax broken") == "the writ" and F.bare("a lamp") == "a lamp"
+
+
+# --- TASK-080: the close call's list under a ceiling -----------------------------------------------------------------
+
+
+def test_the_close_call_lists_its_facts_within_a_ceiling_those_about_who_acts_first(
+    game, monkeypatch
+):
+    g = keyed(game)
+    chronicle(g, 1, fact("goal", MAINE, value="get the last train home before the storm"))
+    chronicle(
+        g,
+        2,
+        *(fact("promised", LUCY, obj=KAEL, value=f"the {w} errand by noon") for w in "abcdefgh"),
+    )
+    event(g, "T3.1", "Lucy runs her errands", ["lucy", "maine", PLAYER_ID], turn=3)
+    whole = F.build_close(g, F.scene_unit(g, 0))
+    assert len(whole.facts) == 9 and "not listed" not in whole.user  # under the ceiling: every fact
+    lucy = next(line for line in whole.user.splitlines() if "the a errand" in line).split(". ", 1)[
+        1
+    ]
+    # Lucy acts in the scene's events and Maine only saw them: within six of Lucy's lines, his goal is left out
+    # first, then the oldest of hers
+    monkeypatch.setattr(F, "CLOSE_FACTS_TOKENS", 6 * (B.tokens(lucy) + 1))
+    req = F.build_close(g, F.scene_unit(g, 0))
+    assert [f.value for f in req.facts] == [f"the {w} errand by noon" for w in "cdefgh"]
+    assert "(and 3 more, older or about others, not listed)" in req.user
+    listed = req.user.split("\n\n")[0].splitlines()[1:]  # the facts' part, numbered anew
+    assert [line[:3] for line in listed[:-1]] == [f"{i}. " for i in range(1, 7)]
+    F.apply_close(g, req, closed((1, 3, "kept")))  # the answer numbers the list it was shown
+    assert req.facts[0].valid_to == 3
+    assert [f.value for f in F.open_facts(g) if f.subject_id != "lucy"] == [
+        "get the last train home before the storm"
+    ]  # left out, it stands, for a later close
+
+
+def test_the_facts_recorded_in_the_closing_scene_rank_before_older_ones(game):
+    """TASK-080: most of what a close ends was recorded in the scene itself or just before it, so the facts of the
+    scene, or of its last CLOSE_RECENT_TURNS turns when it was shorter, go first, whoever they are about; an older
+    fact about who acts in the scene comes after them."""
+    g = keyed(game)
+    chronicle(g, 1, fact("promised", LUCY, obj=KAEL, value="the key by midnight"))
+    late = 2 + F.CLOSE_RECENT_TURNS
+    event(g, "T9.1", "Maine says he is tired of the bar", ["maine", PLAYER_ID], turn=late - 1)
+    g.turn = late - 1
+    chronicle(g, late - 1, fact("goal", MAINE, value="get the last train home"))
+    event(
+        g,
+        "T30.1",
+        "Lucy pours Maine a drink at the bar",
+        ["lucy", "maine", PLAYER_ID],
+        turn=late,
+        scene=1,
+    )
+    g.turn = late
+    chronicle(g, late, fact("agreed", MAINE, obj=LUCY, value="one more drink"))
+    unit = F.scene_unit(g, 1)
+    ranks = {f.value: r for f, r in F.close_ranked(g, unit, F.can_end(g, unit))}
+    # the scene's own fact and the one of the turn before it (a one-turn scene) rank before Lucy's older promise
+    assert ranks["one more drink"] < ranks["the key by midnight"]
+    assert ranks["get the last train home"] < ranks["the key by midnight"]

@@ -46,6 +46,8 @@ from .steps import ChronicleStep, EndedFact
 from .transcript import step
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .context import TurnContext
     from .state import GameState
 
@@ -303,23 +305,30 @@ def held_about(game: GameState, unit: Unit, listed: set[str]) -> list[tuple[Fact
     rest."""
     about, first = unit_entities(game, unit)
     facts = open_facts(game)
-    words = [_words(f.text or f.value) for f in facts]
-    df: dict[str, int] = {}
-    for ws in words:
-        for w in ws:
-            df[w] = df.get(w, 0) + 1
-    rare = max(2, int(len(facts) * RARE_SHARE))
-    said = _words(" ".join(e.description for e in unit.events))
+    shares = _shares_rare(facts, unit)
     out = []
-    for f, ws in zip(facts, words, strict=True):
+    for f in facts:
         ids = {f.subject_id, f.object_id}
         if ids & first:
             out.append((f, 0))
-        elif any(df[w] <= rare for w in ws & said):
+        elif shares(f):
             out.append((f, 1))
         elif ids & listed or f.subject_name:
             out.append((f, 2 if ids & about else 3))
     return out
+
+
+def _shares_rare(facts: list[FactRecord], unit: Unit) -> Callable[[FactRecord], bool]:
+    """Whether a fact of ``facts`` shares a rare word with the unit's events: one in at most ``RARE_SHARE`` of the
+    facts' lines."""
+    words = {id(f): _words(f.text or f.value) for f in facts}
+    df: dict[str, int] = {}
+    for ws in words.values():
+        for w in ws:
+            df[w] = df.get(w, 0) + 1
+    rare = max(2, int(len(facts) * RARE_SHARE))
+    said = _words(" ".join(e.description for e in unit.events))
+    return lambda f: any(df.get(w, 0) <= rare for w in words.get(id(f), set()) & said)
 
 
 def _fact_turn(f: FactRecord) -> tuple[int, int]:
@@ -756,16 +765,49 @@ def bare_text(game: GameState, f: FactRecord) -> str:
     return f"{subj} {f.predicate}{obj}" + (f": {f.value}" if f.value else "")
 
 
+def close_ranked(
+    game: GameState, unit: Unit, asked: list[FactRecord]
+) -> list[tuple[FactRecord, int]]:
+    """TASK-080: each fact ``can_end`` asks with its rank for the close call's cap. The facts recorded since the scene
+    began, or in its last ``CLOSE_RECENT_TURNS`` turns when it was shorter, come first (74 of the 80 facts EXP-105's
+    closes ended to turn 216 were the scene's own; its late scenes ran 1 to 5 turns and ended the scene before's),
+    then the older ones; within each, as ``held_about`` ranks: about whom or what the scene's events are most about
+    (who acts in them, whoever and whatever they name, but the player), then sharing a rare word with the events,
+    then the rest (about the scene's other entities)."""
+    _, first = unit_entities(game, unit)
+    shares = _shares_rare(open_facts(game), unit)
+    since = min(unit.start_turn, unit.end_turn - CLOSE_RECENT_TURNS)
+
+    def rank(f: FactRecord) -> int:
+        about = 0 if {f.subject_id, f.object_id} & first else 1 if shares(f) else 2
+        return about + (0 if f.valid_from >= since else 3)
+
+    return [(f, rank(f)) for f in asked]
+
+
+# TASK-080: the scene-close call lists the facts ``can_end`` asks within this many tokens, ranked (``close_ranked``),
+# newest first among equals; the rest stay standing and come up at a later close. Uncapped, the list was 37k tokens
+# at scene 17 of EXP-105's soak (922 facts), the largest prompt of the game (EXP-105.F2)
+CLOSE_FACTS_TOKENS = 5000
+CLOSE_RECENT_TURNS = (
+    20  # the facts of at least this many turns before the close rank first (``close_ranked``)
+)
+
+
 def build_close(game: GameState, unit: Unit) -> CloseRequest:
-    asked = can_end(game, unit)
     names = {r.id: r.name for r in people(game)} | {e.id: e.name for e in game.entities}
+
+    def line(f: FactRecord) -> str:
+        said = f"said by {names.get(f.speaker, f.speaker)}, " if f.kind == "claim" else ""
+        return f"{bare_text(game, f)} ({said}since turn {f.valid_from})"
+
+    rows = [(f, rank, line(f)) for f, rank in close_ranked(game, unit, can_end(game, unit))]
+    kept = within(rows, CLOSE_FACTS_TOKENS)
+    asked = [f for f, _, _ in kept]
     lines = ["Facts still marked as standing:"]
-    lines += [
-        f"{i}. {bare_text(game, f)} ("
-        + (f"said by {names.get(f.speaker, f.speaker)}, " if f.kind == "claim" else "")
-        + f"since turn {f.valid_from})"
-        for i, f in enumerate(asked, 1)
-    ]
+    lines += [f"{i}. {text}" for i, (_, _, text) in enumerate(kept, 1)]
+    if len(kept) < len(rows):
+        lines.append(f"(and {len(rows) - len(kept)} more, older or about others, not listed)")
     if game.scene.time:
         lines += ["", f"The time now: {game.scene.time}"]
     lines += [
