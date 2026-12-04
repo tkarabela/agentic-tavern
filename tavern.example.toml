@@ -247,8 +247,9 @@ embed_threads = 0
 # ended; an ending of the kinds it often gets wrong (a state changed, an occasion over, a thing moved, a plan dropped,
 # a time passed) goes to a second call that asks whether the fact still stands, and is closed only if not. An end
 # the chronicler gives per turn then closes only the fact its words name. "off": as before TASK-072.
-# in_place_of_recalled (TASK-082): an actor's notes take the place of its recalled events ([memory] recall) by
-# size, and of their rules in the system prompt, the oldest giving way first, so they add nothing to the prompt. false (the default): they sit beside them.
+# in_place_of_recalled (TASK-082): an actor's notes, with their rules in its system prompt, take the place of
+# its recalled events ([memory] recall) by size, the oldest giving way first, so they add nothing to the prompt.
+# false (the default): they sit beside them.
 [facts]
 enabled = false
 cadence = "turn"
