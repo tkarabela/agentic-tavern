@@ -499,7 +499,7 @@ def writer_messages(
     this scene gives way, oldest lines first, down to ``P.KEEP_HISTORY`` lines; the verbatim turns always stay."""
     messages = _messages(game, player_text, sheet, correction, purpose)
     if budget > 0:
-        lines = len(P.history_items(game))
+        lines = len(P.turn_history_items(game))
         cut = 0
         while _tokens(messages) > budget and cut < lines - P.KEEP_HISTORY:
             cut += 1

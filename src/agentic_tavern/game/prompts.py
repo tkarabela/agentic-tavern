@@ -84,6 +84,12 @@ FLAT_PRESSURE_BEATS = 5  # this many medium beats in a row count as a flat curve
 HISTORY_CHAPTER_TOKENS = 1500  # earlier chapters' summaries; chapters beyond it are listed by title
 HISTORY_TITLES = 20  # titles listed for those chapters (the newest)
 HISTORY_SCENE_TOKENS = 1500  # this chapter's closed scenes
+# TASK-080: the calls made every turn (director, adjudicator, writer) keep less of it, so the section stops growing by
+# about turn 100: in practice the newest chapter's summary and this chapter's newest scene, each part keeping at least
+# one item. At 1500 each it grew to 2.6k tokens by turn 300 of EXP-105's soak (EXP-105.F2); the calls made once a
+# chapter or for one person (the arc planner, the chapter's opening and close, promote) keep the larger ceilings
+TURN_HISTORY_CHAPTER_TOKENS = 400
+TURN_HISTORY_SCENE_TOKENS = 400
 CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
 INTRODUCED_TOKENS = 600  # people introduced in play listed for planner roles (present ones always)
 NPC_STATE_NEWCOMERS = 6  # voiced newcomers in the director's NPC STATE NOW (the latest; present ones always; TASK-065.3)
@@ -341,15 +347,19 @@ def transcript_lines(
     return lines
 
 
-def history_items(game: GameState) -> list[str]:
+def history_items(
+    game: GameState,
+    chapter_tokens: int = HISTORY_CHAPTER_TOKENS,
+    scene_tokens: int = HISTORY_SCENE_TOKENS,
+) -> list[str]:
     """The story before this scene, one line each: the earlier chapters' summaries, then this chapter's closed
     scenes, each part within its ceiling (the newest kept; older chapters by title, older scenes counted)."""
     chapters = [f"Chapter {c.number} ({c.title or 'untitled'}): {c.summary}" for c in game.chapters]
-    cut = B.drop_oldest(chapters, HISTORY_CHAPTER_TOKENS, keep=1)
+    cut = B.drop_oldest(chapters, chapter_tokens, keep=1)
     titles = [f"{c.number} ({c.title or 'untitled'})" for c in game.chapters[:cut]]
     first = game.chapter_first_scene
     scenes = [f"Scene {i + 1}: {s}" for i, s in enumerate(game.scene_summaries) if i >= first]
-    skip = B.drop_oldest(scenes, HISTORY_SCENE_TOKENS, keep=1)
+    skip = B.drop_oldest(scenes, scene_tokens, keep=1)
     older = (
         "Earlier chapters, by title: "
         + ("…; " if len(titles) > HISTORY_TITLES else "")
@@ -363,7 +373,13 @@ def history_items(game: GameState) -> list[str]:
     )
 
 
+def turn_history_items(game: GameState) -> list[str]:
+    """``history_items`` as the calls made every turn see it (TASK-080)."""
+    return history_items(game, TURN_HISTORY_CHAPTER_TOKENS, TURN_HISTORY_SCENE_TOKENS)
+
+
 def scene_history(game: GameState) -> str:
+    """The story before this scene for the calls made once a chapter or for one person, at the larger ceilings."""
     return "\n".join(history_items(game)) or "(this is the first scene)"
 
 
@@ -549,9 +565,10 @@ def transcript_section(game: GameState, head: str, viewer: str | None = None) ->
 
 
 def history_section(game: GameState, head: str = "EARLIER:\n") -> B.Section:
+    """The story before this scene in the calls made every turn (director, adjudicator, writer)."""
     return B.Section(
         head,
-        history_items(game),
+        turn_history_items(game),
         "\n\n",
         priority=2,
         keep=KEEP_HISTORY,
@@ -606,10 +623,10 @@ def thread_list(game: GameState) -> list[dict]:
     ]
 
 
-def director_threads(game: GameState) -> tuple[list[dict], list[str]]:
-    """TASK-065.4: the director's threads: (in full, the closed ones ``thread_list`` keeps and the open ones moved in
-    the last ``TH.RECENT_TURNS`` turns, and in any case the ``TH.FULL_THREADS`` most recently moved; the other open
-    ones, one line each)."""
+def director_threads(game: GameState) -> tuple[list[dict], list[str], list[str]]:
+    """TASK-065.4: the director's threads: (in full, the open ones moved in the last ``TH.RECENT_TURNS`` turns, and
+    in any case the ``TH.FULL_THREADS`` most recently moved; the other open ones, one line each; TASK-080: the closed
+    ones ``thread_list`` keeps, one line each, as their stakes are settled)."""
     threads = thread_list(game)
     open_ = [t["id"] for t in threads if t["status"] not in TH.CLOSED]
     latest = sorted(open_, key=lambda tid: -TH.last_moved(game, tid))[: TH.FULL_THREADS]
@@ -617,11 +634,16 @@ def director_threads(game: GameState) -> tuple[list[dict], list[str]]:
         tid for tid in open_ if game.turn - TH.last_moved(game, tid) < TH.RECENT_TURNS
     }
     return (
-        [t for t in threads if t["id"] in full or t["status"] in TH.CLOSED],
+        [t for t in threads if t["id"] in full],
         [
             f"- [{t['id']}] {t['title']} (last moved at turn {TH.last_moved(game, t['id'])})"
             for t in threads
             if t["id"] in open_ and t["id"] not in full
+        ],
+        [
+            f"- [{t['id']}] {t['title']} ({t['status']})"
+            for t in threads
+            if t["status"] in TH.CLOSED
         ],
     )
 
@@ -1095,8 +1117,10 @@ def director_user(
     others = "".join(f"- {c.id} | {c.name}: {c.summary}\n" for c in brief)
     if others:
         others = f"OTHER PEOPLE IN PLAY (not here lately; profile not shown):\n{others}\n"
-    threads, quiet = director_threads(game)  # TASK-065.4
+    threads, quiet, closed = director_threads(game)  # TASK-065.4, TASK-080
     quiet = "OPEN THREADS NOT MOVED LATELY:\n" + "\n".join(quiet) + "\n\n" if quiet else ""
+    if closed:
+        quiet += "THREADS RESOLVED OR DROPPED (the latest):\n" + "\n".join(closed) + "\n\n"
     # the newcomers the adjudicator voices: the NPC_STATE_NEWCOMERS latest (and any present)
     present = set(game.scene.present_character_ids)
     voiced = {c.id for c in game.extras if is_adhoc(c)}

@@ -90,6 +90,26 @@ def test_chapter_history_keeps_the_newest_summaries_and_older_titles(game: GameS
     assert P.history_items(game)[0].startswith("Chapter 1 (T1)")  # under the ceiling: unchanged
 
 
+def test_the_calls_made_every_turn_see_less_of_the_story_before_this_scene(game: GameState):
+    """TASK-080: the director, adjudicator and writer see the newest chapter and this chapter's newest scene once the
+    parts are over their smaller ceilings; the calls made once a chapter or for one person keep the larger ones."""
+    game.chapters = [Chapter(number=i, title=f"T{i}", summary="s" * 1200) for i in range(1, 5)]
+    game.scene_summaries = ["the first scene " + "x" * 1000, "the second scene " + "y" * 1000]
+    turn = P.turn_history_items(game)
+    assert turn == [
+        "Earlier chapters, by title: 1 (T1); 2 (T2); 3 (T3)",
+        f"Chapter 4 (T4): {'s' * 1200}",
+        "(…1 earlier scenes of this chapter are not listed)",
+        f"Scene 2: the second scene {'y' * 1000}",
+    ]
+    assert P.history_section(game).items == turn
+    assert "Chapter 3 (T3): s" in P.scene_history(game) and "Scene 1: the first" in P.scene_history(
+        game
+    )
+    director = P.director_user(game, PlayerAction(summary="waits"), "test")
+    assert "Chapter 3 (T3): s" not in director and "Chapter 4 (T4): s" in director
+
+
 def test_closed_threads_beyond_the_ceiling_are_left_out(game: GameState):
     game.threads = [Thread(id=f"t{i}", title=f"T{i}") for i in range(20)]
     for i in range(15):
@@ -167,11 +187,12 @@ def test_director_and_adjudicator_prompts_trim_history_and_private_events(game: 
 
 
 def test_writer_prompt_drops_the_oldest_story_lines_over_budget(game: GameState):
-    game.chapters = [Chapter(number=i, title=f"T{i}", summary="s" * 800) for i in range(1, 4)]
+    # within the writer's ceiling on the story before this scene (TASK-080), so only the budget leaves lines out
+    game.chapters = [Chapter(number=i, title=f"T{i}", summary="s" * 400) for i in range(1, 4)]
     whole = W.writer_messages(game, "I wait.", sheet())
     size = sum(B.tokens(m["content"]) for m in whole)
     assert W.writer_messages(game, "I wait.", sheet(), budget=size) == whole
-    tight = W.writer_messages(game, "I wait.", sheet(), budget=size - 150)
+    tight = W.writer_messages(game, "I wait.", sheet(), budget=size - 100)
     system = tight[0]["content"]
     assert "Chapter 1 (T1)" not in system and "Chapter 3 (T3)" in system
     assert "earlier lines of the story are left out" in system

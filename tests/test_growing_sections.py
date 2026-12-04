@@ -172,11 +172,26 @@ def test_the_director_sees_the_threads_moved_lately_in_full_and_the_rest_by_one_
     ids = threads(game, 12)
     game.turn = 40
     TH.moved(game, ids[:3])  # three moved at turn 40; t1, t2 and the rest at 0
-    full, quiet = P.director_threads(game)
+    full, quiet, _ = P.director_threads(game)
     shown = [t["id"] for t in full]
     assert set(ids[:3]) <= set(shown) and len(shown) == TH.FULL_THREADS
     assert len(quiet) == 14 - TH.FULL_THREADS  # the card's two threads and the twelve
     assert quiet[-1] == f"- [{ids[-1]}] Matter of the {WORDS[11]} (last moved at turn 0)"
+
+
+def test_the_director_sees_the_closed_threads_by_one_line(game):
+    """TASK-080: a resolved or dropped thread's stakes are settled: the director sees its id, title and status."""
+    ids = threads(game, 3)
+    game.thread_status[ids[0]] = ThreadStatus.RESOLVED
+    game.thread_status[ids[1]] = ThreadStatus.DROPPED
+    full, _, closed = P.director_threads(game)
+    assert {t["id"] for t in full}.isdisjoint(ids[:2])
+    assert closed == [
+        f"- [{ids[0]}] Matter of the {WORDS[0]} (resolved)",
+        f"- [{ids[1]}] Matter of the {WORDS[1]} (dropped)",
+    ]
+    text = P.director_user(game, PlayerAction(summary="talks"), "test")
+    assert f"THREADS RESOLVED OR DROPPED (the latest):\n{closed[0]}\n{closed[1]}\n" in text
 
 
 def test_beyond_the_cap_the_stalest_open_threads_are_shelved_and_listed_nowhere(game):
