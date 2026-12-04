@@ -9,6 +9,7 @@ from agentic_tavern.game.llm_schemas import (
     ActorProposal,
     CarriedItem,
     PlayerAction,
+    Reveal,
 )
 from agentic_tavern.game.state import EventRecord, GameState
 from agentic_tavern.settings import GameSettings
@@ -194,6 +195,55 @@ def test_adjudicator_sees_the_events_an_npc_recall_draws_on(game):
     assert "NPC MEMORY" not in P.adjudicator_user(
         game, action, {"lucy": ActorProposal(action="sips")}
     )
+
+
+def test_npc_memory_lists_where_the_player_first_said_a_coined_word_the_npc_says(game, monkeypatch):
+    """TASK-087 (EXP-108): the word was told once and then repeated in play, and the NPC answers at length about the
+    page and the landing; summed rarity ranks the long, wordy events first and misses the first telling. It is listed
+    now, first, and a character's name the NPC says pulls in nothing."""
+    _told(game, "T2.1", "Kael tells Lucy alone that his stepmother's name is Dungar", ["lucy"])
+    for t in range(3, 6):  # the word said again, in other words
+        _told(
+            game,
+            f"T{t}.1",
+            f"Kael asks Lucy again whether Dungar is on any page, at the {t} o'clock call",
+            ["lucy"],
+            turn=t,
+        )
+    for t in range(6, 12):  # what the answer's other words match better
+        _told(
+            game,
+            f"T{t}.1",
+            "Kael says aloud on the landing that the name goes on no page, that it came from his own mouth, "
+            f"and that the landing is for carrying posters at half past one, not mine ({t})",
+            ["lucy"],
+            turn=t,
+        )
+    answer = ActorProposal(
+        speech_intent="Dungar. That's the name and it came from your mouth, not mine, so it goes on this landing "
+        "and no page of mine. Now, the posters: who carries what up at half past one? Maine, take the banner.",
+        reveals=[
+            Reveal(fact="Kael told Lucy his stepmother's name is Dungar", recipient_ids=["maine"])
+        ],
+    )
+    events = [e for e in K.known(game, "lucy")[0] if e.source == "player"]
+    docs = [K._words(e.description) for e in events]
+    df: dict[str, int] = {}
+    for d in docs:
+        for w in d:
+            df[w] = df.get(w, 0) + 1
+    ids = [e.id for e in K.proposal_evidence(game, "lucy", answer)]
+    assert ids[0] == "T2.1"  # the first telling, ahead of the ranking
+    assert len(ids) <= K.EVIDENCE_EVENTS + K.EVIDENCE_COINED
+    # Maine and Lucy are names, not coined words: no event is listed for them
+    assert [e.id for e in K.first_tellings(game, answer, events, docs, df)] == ["T2.1"]
+    prompt = P.adjudicator_user(
+        game, PlayerAction(summary="asks", speech="Remind me?"), {"lucy": answer}
+    )
+    assert "Lucy Kushinada knows [T2.1] (turn 2)" in prompt
+    # the summed-rarity ranking alone (before TASK-087) misses it
+    monkeypatch.setattr(K, "first_tellings", lambda *a, **k: [])
+    assert "T2.1" not in [e.id for e in K.proposal_evidence(game, "lucy", answer)]
 
 
 def test_memory_denials_are_forgotten_after_their_scene(game):
