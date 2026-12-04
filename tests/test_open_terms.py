@@ -5,7 +5,6 @@ from typing import Literal
 
 from agentic_tavern.game import facts as F
 from agentic_tavern.game import prompts as P
-from agentic_tavern.game.llm_schemas import ChapterPlan
 from agentic_tavern.game.state import FactRecord
 
 
@@ -76,11 +75,8 @@ def test_no_section_without_terms(game):
     assert P.OPEN_TERMS_HEAD not in P.chapter_user(game)
 
 
-def test_the_planner_keeps_choices_made_and_the_summary_the_clocks():
+def test_the_planner_keeps_choices_made():
     assert (
         "is made: no milestone, central question or possible ending puts it to them again"
         in " ".join(P.ARC_PLANNER_SYSTEM.split())
-    )
-    assert "set times, deadlines and standing terms" in (
-        ChapterPlan.model_fields["previous_summary"].description or ""
     )

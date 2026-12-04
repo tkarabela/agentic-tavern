@@ -2321,9 +2321,7 @@ def outcome_user(game: GameState) -> str:
 ARC_PLANNER_SYSTEM = f"""You are the Director of an interactive-fiction engine. A chapter of the story has just ended. \
 Design the next chapter so the story can continue: it must grow out of what actually happened, not restart it.
 
-- previous_summary: what the ended chapter amounted to, then every set time, deadline and standing term still open \
-as it ends (THE LAST SCENE, OPEN TERMS AND CLOCKS), each with its time or condition: every later chapter reads the \
-ended one through this summary alone.
+- previous_summary: what the ended chapter amounted to.
 - time_skip and scene: where and when the new chapter opens (present_character_ids may include '{PLAYER_ID}'), and \
 its scene goal.
 - The place: give its id in scene.place_id if PLACES lists it, also when the chapter goes on in the place where the \
