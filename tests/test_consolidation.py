@@ -452,15 +452,19 @@ def test_a_memory_is_cut_after_two_sentences_and_the_cut_recorded(game, tmp_path
 
 
 def test_the_held_block_takes_the_place_of_recalled_events_by_size_only_when_asked():
-    """TASK-082, [facts] in_place_of_recalled (off by default): the oldest recalled events give way to the block."""
+    """TASK-082, [facts] in_place_of_recalled (off by default): the oldest recalled events give way to the block and
+    its rules in the system prompt."""
     assert not FactsSettings().in_place_of_recalled
     recalled = [
-        EventRecord(id=f"T{i}.1", turn=i, scene=0, description="x" * 40) for i in range(1, 5)
-    ]
+        EventRecord(id=f"T{i}.1", turn=i, scene=0, description="x" * (41 - len(str(i))))
+        for i in range(1, 21)
+    ]  # each line 50 characters with its line break
     block = B.Section("WHAT YOU HOLD:\n", ["- " + "y" * 60], "\n\n")  # 79 characters
+    need = 79 + len(P.ACTOR_FACTS_RULES)
     left, gone = P.recalled_beside(block, recalled)
-    assert gone == ["T1.1", "T2.1"]  # 48 + 48 >= 79
-    assert [e.id for e in left] == ["T3.1", "T4.1"]
+    assert len(gone) == -(-need // 50)
+    assert gone == [e.id for e in recalled[: len(gone)]]
+    assert left == recalled[len(gone) :]
 
 
 def test_the_token_rules_take_possessives_spelled_words_and_compatibility_forms():

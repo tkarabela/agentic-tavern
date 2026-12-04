@@ -462,9 +462,10 @@ def _line_size(e: EventRecord) -> int:
 def recalled_beside(
     held: B.Section, recalled: Sequence[EventRecord]
 ) -> tuple[list[EventRecord], list[str]]:
-    """TASK-082, ``[facts] in_place_of_recalled``: (the recalled events left once WHAT YOU HOLD has taken their place
-    by size, the oldest giving way first; the ids of those that gave way)."""
-    gone = K.give_way(recalled, len(held.render()), _line_size)
+    """TASK-082, ``[facts] in_place_of_recalled``: (the recalled events left once WHAT YOU HOLD, and its rules in the
+    actor's system prompt (``ACTOR_FACTS_RULES``), have taken their place by size, the oldest giving way first; the
+    ids of those that gave way)."""
+    gone = K.give_way(recalled, len(held.render()) + len(ACTOR_FACTS_RULES), _line_size)
     return [e for e in recalled if e.id not in gone], [e.id for e in recalled if e.id in gone]
 
 
