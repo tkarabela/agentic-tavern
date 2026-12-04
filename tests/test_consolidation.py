@@ -459,12 +459,34 @@ def test_the_held_block_takes_the_place_of_recalled_events_by_size_only_when_ask
         EventRecord(id=f"T{i}.1", turn=i, scene=0, description="x" * (41 - len(str(i))))
         for i in range(1, 21)
     ]  # each line 50 characters with its line break
-    block = B.Section("WHAT YOU HOLD:\n", ["- " + "y" * 60], "\n\n")  # 79 characters
-    need = 79 + len(P.ACTOR_FACTS_RULES)
-    left, gone = P.recalled_beside(block, recalled)
-    assert len(gone) == -(-need // 50)
+    room = 600
+    left, gone = P.recalled_beside(recalled, room)
+    assert len(gone) == -(-room // 50)
     assert gone == [e.id for e in recalled[: len(gone)]]
     assert left == recalled[len(gone) :]
+    # TASK-086: the room is the block's most, taken before the block is chosen
+    assert P.held_room(600) == 2400 + 2 + len(P.ACTOR_FACTS_RULES)
+
+
+def test_the_events_the_block_did_not_need_come_back_newest_first_but_not_one_it_says():
+    """TASK-086: after the block is chosen, the recalled events that gave way beyond its size and its rules come back,
+    the newest first; an event a fact in the block came from stays out; the prompt is still no larger."""
+    recalled = [
+        EventRecord(id=f"T{i}.1", turn=i, scene=0, description="x" * (41 - len(str(i))))
+        for i in range(1, 41)
+    ]  # each line 50 characters with its line break
+    block = B.Section("WHAT YOU HOLD:\n", ["- " + "y" * 60], "\n\n")
+    need = len(block.render()) + len(P.ACTOR_FACTS_RULES)
+    _, gone = P.recalled_beside(recalled, need + 230)  # room for the block and four events and more
+    left, still = P.given_back(recalled, gone, block, shown_events={gone[-1]})
+    freed = 50 * len(still)
+    assert (
+        need <= freed < need + 50 + 50
+    )  # no larger; at most one event's room left over, and the one kept out
+    assert gone[-1] in still  # the block says it: it stays out though it is the newest
+    back = [i for i in gone if i not in still]
+    assert back and back == gone[-1 - len(back) : -1]  # the newest of the rest
+    assert [e.id for e in left] == [e.id for e in recalled if e.id not in still]  # in their order
 
 
 def test_the_token_rules_take_possessives_spelled_words_and_compatibility_forms():

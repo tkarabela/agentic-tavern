@@ -475,14 +475,44 @@ def _line_size(e: EventRecord) -> int:
     return len(event_line(e)) + 1  # + the line break
 
 
+def held_room(ceiling: int) -> int:
+    """TASK-086: the most WHAT YOU HOLD of ``ceiling`` tokens and its rules in the actor's system prompt
+    (``ACTOR_FACTS_RULES``) can take, in characters (``budget.tokens`` is 4 characters a token, and the block's
+    ceiling counts each line's break)."""
+    return 4 * ceiling + len("\n\n") + len(ACTOR_FACTS_RULES)
+
+
 def recalled_beside(
-    held: B.Section, recalled: Sequence[EventRecord]
+    recalled: Sequence[EventRecord], room: int
 ) -> tuple[list[EventRecord], list[str]]:
-    """TASK-082, ``[facts] in_place_of_recalled``: (the recalled events left once WHAT YOU HOLD, and its rules in the
-    actor's system prompt (``ACTOR_FACTS_RULES``), have taken their place by size, the oldest giving way first; the
-    ids of those that gave way)."""
-    gone = K.give_way(recalled, len(held.render()) + len(ACTOR_FACTS_RULES), _line_size)
+    """TASK-082, ``[facts] in_place_of_recalled``: (the recalled events left once ``room`` characters are taken from
+    them by size, the oldest giving way first; the ids of those that gave way). TASK-086: the room is the block's
+    most (``held_room``), taken before the block is chosen, so the block can show a fact whose event gave way."""
+    gone = K.give_way(recalled, room, _line_size)
     return [e for e in recalled if e.id not in gone], [e.id for e in recalled if e.id in gone]
+
+
+def given_back(
+    recalled: Sequence[EventRecord],
+    gone: Sequence[str],
+    held: B.Section,
+    shown_events: set[str],
+) -> tuple[list[EventRecord], list[str]]:
+    """TASK-086: of the recalled events that gave way (``recalled_beside``), those the block did not need come back,
+    the newest first, while the room they freed beyond the block and its rules still holds them; an event a fact in
+    the block came from stays out (the block says it). Returns the recalled events in the prompt, in their order, and
+    the ids still given way."""
+    out = set(gone)
+    spare = (
+        sum(_line_size(e) for e in recalled if e.id in out)
+        - len(held.render())
+        - len(ACTOR_FACTS_RULES)
+    )
+    for e in reversed([e for e in recalled if e.id in out]):
+        if e.id not in shown_events and _line_size(e) <= spare:
+            out.discard(e.id)
+            spare -= _line_size(e)
+    return [e for e in recalled if e.id not in out], [i for i in gone if i in out]
 
 
 def memory_sections(

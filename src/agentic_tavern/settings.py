@@ -574,7 +574,8 @@ class FactsSettings:
     value names. ``"off"``: as before it.
 
     ``in_place_of_recalled`` (TASK-082): an actor's WHAT YOU HOLD takes the place of its recalled events
-    (``[memory] recall``) by size, the oldest giving way first, so the block adds nothing to the prompt. Off (the
+    (``[memory] recall``) by size, the oldest giving way first, so the block adds nothing to the prompt; the room is
+    taken before the block's facts are chosen, so a fact whose event gave way can be shown (TASK-086). Off (the
     default), the block sits beside them: EXP-103.F5 found the recalled events carried more of the asked facts than
     the block in their place."""
 
