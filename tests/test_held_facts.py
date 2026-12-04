@@ -3,6 +3,7 @@ current one, with where it has each from; the block keeps to its ceiling; the gu
 cannot know; the setting lists the roles, and an empty list changes no prompt."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,10 +14,10 @@ from agentic_tavern.game import prompts as P
 from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.enums import EntityKind, EventScope, EventSource
 from agentic_tavern.game.llm_schemas import PlayerAction
-from agentic_tavern.game.stages.actors import similarity
+from agentic_tavern.game.stages.actors import _act, similarity
 from agentic_tavern.game.state import Entity, EventRecord
 from agentic_tavern.models import PLAYER_ID
-from agentic_tavern.settings import FactsSettings, Paths, Settings, SettingsError
+from agentic_tavern.settings import FactsSettings, MemorySettings, Paths, Settings, SettingsError
 from tests.test_facts import KAEL, KEY, LUCY, MAINE, chronicle, event, fact, keyed
 from tests.test_settings import _load
 
@@ -349,6 +350,76 @@ def test_the_actor_stage_scores_the_candidates_and_the_words_stand_in_without_a_
     assert q == P.memory_query(g, "kiwi", action) and "glove" in docs[0]
     monkeypatch.setattr(nlp, "rank", lambda s, cache, q, docs: None)
     assert asyncio.run(similarity(g, ctx, "kiwi", action, set())) is None
+
+
+class _Captured(Exception):  # noqa: N818 - the stand-in planner's way out
+    pass
+
+
+def _actor_prompt(g, tmp_path, facts: FactsSettings, recalled, action) -> tuple[str, str]:
+    """The actor stage for Kiwi with ``recalled`` as its recalled events, under ``facts``: the system and user
+    messages it sends."""
+    sent = {}
+
+    class Planner:
+        async def structured(self, **kw):
+            sent.update(kw)
+            raise _Captured
+
+    ctx = TurnContext(
+        SimpleNamespace(planner=Planner(), writer=None),  # type: ignore[arg-type]
+        Settings(paths=Paths.under(tmp_path), facts=facts, memory=MemorySettings(recall="recent")),
+    )
+    turn = SimpleNamespace(picked=["kiwi"], action=action, proposals={})
+    memory = {"recalled": [e.id for e in recalled]}
+    # pyrefly: ignore[bad-argument-type] - a stand-in turn with the fields the stage reads
+    acting = _act(g, ctx, turn, "kiwi", list(recalled), memory)
+    with pytest.raises(_Captured):
+        asyncio.run(acting)
+    return sent["system"], sent["user"]
+
+
+def test_with_the_block_in_place_of_recalled_events_a_fact_whose_event_gave_way_is_shown(
+    game, tmp_path
+):
+    """TASK-086 (EXP-107): the recalled events give way to the block before its facts are chosen, so the asked fact
+    of the oldest recalled event is in the block, not left out as listed raw while its event gives way; and the prompt
+    is no larger than with no block at all."""
+    g = present(keyed(game), "maine", "kiwi")
+    chronicle(g, 1, fact("history", LUCY, value="wedged her glove into the jammed cellar hatch"))
+    g.turn = 3
+    [plant] = [e for e in g.ledger if e.id == next(f.event_id for f in g.facts if f.id == "F1.1")]
+    for i in range(2, 202):  # a long game: the plant's event is long out of the listed window
+        event(
+            g,
+            f"T2.{i}",
+            f"Maine counts the crates again, crate {i} of two hundred",
+            ["maine", "kiwi"],
+            turn=2,
+        )
+    window = P.listed_raw(g, "kiwi")
+    assert plant.id not in window
+    recalled = [e for e in g.ledger if e.id not in window and "kiwi" in e.witness_ids][:60]
+    assert recalled[0] == plant  # the plant's event is the oldest recalled
+    line = "Kiwi, what did Lucy wedge into the cellar hatch?"
+    action = PlayerAction(
+        summary="x", speech=line, observable_by_npcs=line, addressed_character_ids=["kiwi"]
+    )
+    words = FactsSettings(enabled=True, prompts=("actor",), in_place_of_recalled=True)
+    system, user = _actor_prompt(g, tmp_path, words, recalled, action)
+    assert (
+        "glove" in user.split("WHAT YOU HOLD")[1]
+    )  # the fact is in the block (the turn does not say "glove")
+    assert P.event_line(plant) not in user  # and its event gave way
+    off_system, off_user = _actor_prompt(g, tmp_path, FactsSettings(), recalled, action)
+    assert len(system) + len(user) <= len(off_system) + len(
+        off_user
+    )  # no larger than with no block
+    # beside the recalled events (the option off), the event stays and the block leaves its fact to it
+    _, beside = _actor_prompt(
+        g, tmp_path, FactsSettings(enabled=True, prompts=("actor",)), recalled, action
+    )
+    assert P.event_line(plant) in beside and "glove" not in beside
 
 
 def test_the_guard_leaves_out_a_line_the_actor_cannot_know(game):

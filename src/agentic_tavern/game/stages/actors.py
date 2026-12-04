@@ -81,6 +81,12 @@ async def _act(
         reads = "actor" in ctx.facts.prompts  # TASK-067
         held = None
         if reads:
+            # TASK-082, [facts] in_place_of_recalled: the block takes its room from the recalled events, the oldest
+            # first. TASK-086: the room is taken before the block is chosen, so a fact whose event gave way is not
+            # left out as listed raw; the events the block did not need come back after.
+            every, gave_way = recalled, None
+            if recalled and ctx.facts.in_place_of_recalled:
+                recalled, gave_way = P.recalled_beside(recalled, P.held_room(H.HELD_FACTS_TOKENS))
             listed = P.listed_raw(
                 game,
                 cid,
@@ -102,8 +108,10 @@ async def _act(
                 cadence=ctx.facts.cadence,
                 sims=sims,
             )
-            if recalled and ctx.facts.in_place_of_recalled:  # TASK-082
-                recalled, gave_way = P.recalled_beside(held.section, recalled)
+            if every and gave_way is not None:
+                shown = set(held.data.shown)
+                from_shown = {f.event_id for f in game.facts if f.id in shown}
+                recalled, gave_way = P.given_back(every, gave_way, held.section, from_shown)
                 if memory is not None:
                     memory = {**memory, "gave_way": gave_way}
         system = P.actor_system(game, cid, facts=reads)
