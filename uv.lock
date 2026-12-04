@@ -18,6 +18,7 @@ dependencies = [
     { name = "openai" },
     { name = "pydantic" },
     { name = "tokenizers" },
+    { name = "tqdm" },
     { name = "uvicorn" },
 ]
 
@@ -38,6 +39,7 @@ requires-dist = [
     { name = "openai", specifier = ">=3.42.1" },
     { name = "pydantic", specifier = ">=2.14.2" },
     { name = "tokenizers", specifier = ">=0.23" },
+    { name = "tqdm", specifier = ">=4.67" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
 

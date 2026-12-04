@@ -23,6 +23,7 @@ import hashlib
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import uuid
@@ -163,14 +164,31 @@ def ensure_model(model_id: str, *, offline: bool = False) -> Path:
     """The folder of ``model_id``'s pinned export, downloaded first if it is not in the Hugging Face cache (with the
     progress on stderr). ``offline``: only the cache (an error if it is not there). Raises ``KeyError`` for a model
     with no export, and the download's error if it fails."""
+    # without Windows' Developer Mode the cache copies instead of linking, and says so in a long warning each time
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from huggingface_hub import hf_hub_download  # noqa: PLC0415 - loaded only when the model is used
+    from tqdm import tqdm  # noqa: PLC0415
+
+    class Progress(tqdm):
+        """Shown also when stderr is a log, not a terminal (a harness's server): a line every 30 s there."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - tqdm's own arguments
+            kwargs.pop("name", None)
+            kwargs["disable"] = False
+            if not sys.stderr.isatty():
+                kwargs.setdefault("mininterval", 30)
+            super().__init__(*args, **kwargs)
 
     ex = EXPORTS[model_id]
     paths = [
-        Path(hf_hub_download(ex.repo, f, revision=ex.revision, local_files_only=offline))
+        Path(
+            hf_hub_download(
+                ex.repo, f, revision=ex.revision, local_files_only=offline, tqdm_class=Progress
+            )
+        )
         for f in ex.files
     ]
-    return paths[-1].parent
+    return paths[-1].parent  # tokenizer.json, at the export's root
 
 
 class _Embedder:
