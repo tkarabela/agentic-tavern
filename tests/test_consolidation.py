@@ -244,6 +244,53 @@ def test_the_guard_passes_what_the_viewer_knows_or_its_card_says(game):
     assert K.leaks(g, "lucy", "QX-7731, Ilse Varga, the Saltmarsh Depot.") == []
 
 
+def test_one_guard_checks_many_texts_as_the_function_does_with_one_tokenising_of_what_is_known(
+    game, monkeypatch
+):
+    """TASK-081: an actor's held facts are checked with one guard; tokenising what the viewer knows for each line
+    held the server's event loop for a minute a turn in a long game (EXP-105.F4)."""
+    g = hidden_game(game)
+    texts = [
+        "Maine thinks about QX-7731 and the shard.",
+        "Lucy promised Kael the shard by midnight.",
+        "Ilse Varga waits at the Saltmarsh Depot.",
+        "Nothing of note, and the Depot.",
+        "",
+        "Varga, Varga and QX-7731 again.",
+    ]
+    expected = {v: [K.leaks(g, v, t) for t in texts] for v in ("maine", "kiwi", "lucy")}
+    assert any(expected["maine"])
+    calls = []
+    tokens = K.tokens
+    monkeypatch.setattr(K, "tokens", lambda text: calls.append(text) or tokens(text))
+    for viewer, found in expected.items():
+        guard = K.Guard(g, viewer)
+        assert [guard.leaks(t) for t in texts] == found, viewer
+    assert len(calls) <= 3  # at most once a viewer, not once a text
+    calls.clear()
+    known = K.viewer_text(g, "maine")
+    guard = K.Guard(g, "maine", known, tokens(known))
+    assert [guard.leaks(t) for t in texts] == expected["maine"]
+    assert calls == []  # the tokens given are used
+
+
+def test_the_names_found_in_a_known_text_are_those_the_name_pattern_finds():
+    """TASK-081: the names are looked for in a folded copy first; the result is the pattern's own."""
+    # the dotted capital I, the long s and the Kelvin sign: re.IGNORECASE matches them with i, s and k
+    text = (
+        "Lucy Kushinada met the DEPOT-7 crew at the saltmarsh depot. İlse came; ſalt and Kelvin ran. "  # noqa: RUF001 - deliberate look-alikes
+        "Maines, kaelish, Seo-yerim's book. Dürer's mill. naïve Zoë"
+    )
+    names = (
+        "lucy kushinada", "lucy", "kushinada", "depot-7", "saltmarsh depot", "ilse", "salt", "kelvin",
+        "maine", "kael", "seo-yerim", "dürer", "zoë", "naive", "crew at", "nobody here", "dep",
+    )  # fmt: skip
+    expected = {n for n in names if K.phrase(n).search(text)}
+    assert {"lucy", "ilse", "salt", "kelvin", "seo-yerim", "dürer"} <= expected
+    assert not {"maine", "kael", "naive", "dep"} & expected
+    assert K._named_in(text, names) == expected
+
+
 def test_names_numbers_and_codes_must_be_in_the_cited_events(game):
     g = hidden_game(game)
     req = M.Request(

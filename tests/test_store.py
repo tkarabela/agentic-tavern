@@ -104,6 +104,39 @@ def play(client, gid, text):
     return wait(client, gid)
 
 
+def test_a_status_poll_answers_within_a_second_while_a_slow_step_runs(
+    client, services, base_state, monkeypatch
+):
+    """TASK-081: a turn's slow step (a 5 s model call here) does not hold the poll a player's page sends; the poll does
+    not wait for the turn, its save or its record lane (EXP-105.F4: over 60 s at turn 274)."""
+    gid = saved_game(services.storage.games, base_state)
+
+    async def slow_turn(game, text, models):
+        game.turn += 1
+        transcript.add(game, EntryKind.PLAYER, text=text)
+        game.current_step = "a slow step"
+        game.touch()
+        await asyncio.to_thread(time.sleep, 5)  # as a model call: the loop is free meanwhile
+        transcript.add(game, EntryKind.PROSE, text="done")
+
+    monkeypatch.setattr(sessions, "run_turn", slow_turn)
+    assert client.post(f"/api/games/{gid}/turn", json={"text": "go"}).status_code == 202
+    epoch = client.get(f"/api/games/{gid}").json()["epoch"]
+    answers, busy = [], 0
+    started = time.perf_counter()
+    while time.perf_counter() - started < 8:
+        t0 = time.perf_counter()
+        light = client.get(f"/api/games/{gid}?since=999999999&epoch={epoch}").json()
+        answers.append(time.perf_counter() - t0)
+        if not light["busy"]:
+            break
+        busy += 1
+        time.sleep(0.25)
+    assert busy >= 10  # polled throughout the step
+    assert max(answers) < 1.0
+    assert prose(wait(client, gid)) == ["done"]
+
+
 def test_reroll_and_swipe_between_variants(client, services, base_state):
     gid = saved_game(services.storage.games, base_state)
     play(client, gid, "hello")

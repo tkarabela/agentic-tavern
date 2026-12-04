@@ -125,7 +125,7 @@ def faults(game: GameState, req: Request, m: SceneMemory) -> list[str]:
         out.append(f"claim_by {m.claim_by} is not in the people list")
     out += [
         f"“{span}” occurs {reason}: leave it out"
-        for span, reason in K.leaks(game, req.cid, m.text, req.known)
+        for span, reason in K.Guard(game, req.cid, req.known, req.known_tokens).leaks(m.text)
     ]
     if not bad and m.sources:
         # a number or a code must be in the events it cites; a name may be anything the character knows (its own
