@@ -1,13 +1,11 @@
 """Narration: the prose the player reads. The writer model drafts it from a beat sheet (plain text, streamed into a
-``prose`` entry), a continuity review checks it (deterministic checks, ``[nlp]`` hints, the planner as editor) and
+``prose`` entry), a continuity review checks it (deterministic checks, the planner as editor) and
 may ask for a rewrite. Openings, epilogues and chapter openings first plan their beat sheet (``plan_narration``)."""
 
 import time
 from typing import TYPE_CHECKING
 
-from agentic_tavern import nlp
 from agentic_tavern.llm.client import HIDDEN_NOTE, LLMError
-from agentic_tavern.models import PLAYER_ID
 
 from . import gauges as G
 from . import places as PL
@@ -311,11 +309,6 @@ async def _review(
     if purpose == Purpose.TURN:
         problems += C.echoes_player(text, player_text)
     suspects = _agency_suspects(game, text, player_text) if purpose == Purpose.TURN else []
-    keyword_suspects = list(suspects)
-    model_suspects, missing, nlp_trace = await _model_checks(
-        game, ctx, text, sheet, player_text, purpose
-    )
-    suspects += [m for m in model_suspects if not any(k in m for k in keyword_suspects)]
     issues: list[ContinuityIssue] = []
     judged = False
     check: ContinuityCheck | None = None
@@ -338,7 +331,6 @@ async def _review(
                         facts,
                         previous,
                         suspects,
-                        missing,
                         voice="" if second else _voice_rule(game),
                     ),
                     output=ContinuityCheck,
@@ -351,10 +343,8 @@ async def _review(
                     unshown_out[:] = check.unshown
             except Exception as exc:  # noqa: BLE001 - the editor is advisory: never fail the turn over it
                 problems.append(f"continuity check failed ({type(exc).__name__}: {exc})"[:300])
-        if (
-            keyword_suspects and not judged
-        ):  # the model rule's hits are only ever hints for the editor
-            problems.append("writes for the player: “…" + keyword_suspects[0] + "…”")
+        if suspects and not judged:  # without the editor, a keyword hit counts as a problem
+            problems.append("writes for the player: “…" + suspects[0] + "…”")
         verdict = (
             Verdict.REWRITE
             if [p for p in problems if not p.startswith("continuity check failed")]
@@ -387,7 +377,6 @@ async def _review(
             final=final,
             rewrite_on=rewrite_on,
             llm=ctx.game.continuity_check,
-            nlp=nlp_trace,
             unshown=list(check.unshown) if check is not None else [],
         ).model_dump()
     warnings = []
@@ -396,47 +385,6 @@ async def _review(
         warnings = [f"{prefix}: {i.kind} — {i.problem} (“{i.quote[:80]}”)" for i in issues]
         warnings += [f"{prefix}: {pr}" for pr in problems]
     return notes, warnings
-
-
-async def _model_checks(
-    game: GameState,
-    ctx: TurnContext,
-    text: str,
-    sheet: BeatSheet,
-    player_text: str,
-    purpose: Purpose,
-) -> tuple[list[str], list[str], dict]:
-    """[nlp] agency and moments: (sentences that may act for the player, planned moments that may be missing,
-    a trace for the step data). Both are hints for the editor; a model that cannot run adds nothing."""
-    s = ctx.nlp
-    found: list[str] = []
-    missing: list[str] = []
-    trace: dict = {}
-    if s.agency and purpose == Purpose.TURN:
-        hits, ms = await nlp.run(nlp.agency, s, text, game.player.name, player_text)
-        trace["agency"] = {"hits": hits, "ms": ms}
-        found = hits or []
-    if s.moments and sheet.moments:
-        who = [
-            game.player.name
-            if m.who in (PLAYER_ID, "you")
-            else P.name_of(game, m.who)
-            if m.who
-            else ""
-            for m in sheet.moments
-        ]
-        hyps = [
-            nlp.moment_hypotheses(w, m.does, m.says, m.key_phrase, game.player.name)
-            for w, m in zip(who, sheet.moments, strict=True)
-        ]
-        scores, ms = await nlp.run(nlp.moment_scores, s, text, game.player.name, hyps)
-        trace["moments"] = {"scores": scores, "threshold": s.moment_threshold, "ms": ms}
-        for w, m, sc in zip(who, sheet.moments, scores or [], strict=False):
-            if sc is not None and sc > s.moment_threshold:
-                said = f"; says: {m.says}" if m.says else ""
-                phrase = f'; key phrase: "{m.key_phrase}"' if m.key_phrase else ""
-                missing.append(f"{w or 'The world'}: {m.does}{said}{phrase}".replace(": ;", ":"))
-    return found, missing, trace
 
 
 def _agency_suspects(game: GameState, text: str, player_text: str) -> list[str]:

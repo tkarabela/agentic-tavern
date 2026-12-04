@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agentic_tavern.llm.client import LLMClient
-    from agentic_tavern.settings import FactsSettings, GameSettings, MemorySettings, NlpSettings
+    from agentic_tavern.settings import FactsSettings, GameSettings, MemorySettings
 
 
 def _discard(_state: SessionState) -> None:
@@ -37,10 +37,6 @@ class TurnContext:
     @property
     def game(self) -> GameSettings:
         return self.settings.game
-
-    @property
-    def nlp(self) -> NlpSettings:
-        return self.settings.nlp
 
     @property
     def memory(self) -> MemorySettings:

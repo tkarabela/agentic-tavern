@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.cards import render_macros
 from agentic_tavern.models import PLAYER_ID, CharacterRecord
 from agentic_tavern.prompts import MILESTONE_WEIGHT_RULE, player_profile_text
-from agentic_tavern.settings import GameSettings, NlpSettings
+from agentic_tavern.settings import GameSettings, MemorySettings
 
 from . import budget as B
 from . import card_calendar as cal
@@ -105,9 +105,9 @@ ASKS_AWAY_ITEMS = (
 GREETING_CHARS = 4000  # an alternate opening's text shown to the opening plan
 
 
-# the [game] and [nlp] defaults, for callers without settings (tests, tools)
+# the [game] and [memory] defaults, for callers without settings (tests, tools)
 DEFAULT_GAME = GameSettings()
-DEFAULT_NLP = NlpSettings()
+DEFAULT_MEMORY = MemorySettings()
 
 
 # an actor direction that says what to do if the player does not: the chance comes first (0.4.x finale play-through,
@@ -381,11 +381,11 @@ def known_events(
     settings: GameSettings = DEFAULT_GAME,
     recalled: Sequence[EventRecord] | None = None,
     *,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
 ) -> str:
     """The ledger events a character knows, capped so the actor prompt stays bounded in long games
     (``K.listed_events``; the limits come from ``tavern.toml [game]``)."""
-    section = known_events_section(game, cid, settings, recalled, nlp=nlp)
+    section = known_events_section(game, cid, settings, recalled, mem=mem)
     section.head = section.tail = ""
     return section.render()
 
@@ -395,7 +395,7 @@ def known_events(
 ACTOR_KEEP_EVENTS = (
     20  # recent known events an actor keeps (its seed events and newest reveals always stay)
 )
-ACTOR_KEEP_RECALLED = 10  # [nlp] memory: recalled older events kept
+ACTOR_KEEP_RECALLED = 10  # [memory] recall: recalled older events kept
 KEEP_TRANSCRIPT = 4  # lines of the scene so far
 KEEP_HISTORY = 2  # lines of the story before this scene
 KEEP_WHO_KNOWS = 5  # private events
@@ -407,11 +407,11 @@ def known_events_section(
     settings: GameSettings = DEFAULT_GAME,
     recalled: Sequence[EventRecord] | None = None,
     *,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
 ) -> B.Section:
     """EVENTS YOU KNOW ABOUT (``known_events``): over budget the oldest events give way first, 10 at a time, but
     for the character's seed events and the newest reveals made to it (``K.known``)."""
-    return memory_sections(game, cid, settings, recalled, nlp=nlp)[-1]
+    return memory_sections(game, cid, settings, recalled, mem=mem)[-1]
 
 
 ACTOR_KEEP_MEMORIES = 10  # TASK-055: memories of earlier scenes an actor keeps over budget
@@ -423,13 +423,13 @@ def memory_sections(
     settings: GameSettings = DEFAULT_GAME,
     recalled: Sequence[EventRecord] | None = None,
     *,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
     consolidation: bool = False,
 ) -> list[B.Section]:
     """The actor's memory: EVENTS YOU KNOW ABOUT, and with ``consolidation`` (``[memory]``, TASK-055) before it
     WHAT YOU REMEMBER OF EARLIER SCENES, which takes the place of that many raw events of the scenes the character
     has memories of (``K.memories_shown``). Without it, or without memories yet, the one section as before."""
-    listed, omitted = K.listed_events(game, cid, settings, nlp, recalled)
+    listed, omitted = K.listed_events(game, cid, settings, mem, recalled)
     _, always, _ = K.known(game, cid)
     out = []
     if consolidation:
@@ -461,12 +461,12 @@ def listed_raw(
     settings: GameSettings = DEFAULT_GAME,
     recalled: Sequence[EventRecord] | None = None,
     *,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
     consolidation: bool = False,
 ) -> set[str]:
     """The ids of the events the actor's prompt lists raw before any budget cut: EVENTS YOU KNOW ABOUT as
     ``memory_sections`` builds it, and the recalled older events (TASK-067: WHAT YOU HOLD leaves their facts out)."""
-    listed, _ = K.listed_events(game, cid, settings, nlp, recalled)
+    listed, _ = K.listed_events(game, cid, settings, mem, recalled)
     if consolidation:
         _, always, _ = K.known(game, cid)
         raw, shown = K.memories_shown(game, cid, listed, always)
@@ -1265,7 +1265,7 @@ def actor_user(
     recalled: Sequence[EventRecord] | None = None,
     *,
     settings: GameSettings = DEFAULT_GAME,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
     budget: int = 0,
     consolidation: bool = False,
     held: B.Section | None = None,
@@ -1286,7 +1286,7 @@ def actor_user(
     return B.fit(
         [
             # memories change only at a scene's close; the events are append-only: they grow at the end
-            *memory_sections(game, cid, settings, recalled, nlp=nlp, consolidation=consolidation),
+            *memory_sections(game, cid, settings, recalled, mem=mem, consolidation=consolidation),
             B.Section(f"WHERE YOU ARE:\n{public_scene(game, viewer=cid)}\n\n"),
             transcript_section(game, "WHAT YOU HAVE WITNESSED RECENTLY:\n", viewer=cid),
             B.Section(
@@ -1511,11 +1511,11 @@ def adjudicator_user(
     recalled: dict[str, list[EventRecord]] | None = None,
     *,
     settings: GameSettings = DEFAULT_GAME,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
     budget: int = 0,
     read: FinaleRead | None = None,
 ) -> str:
-    """``recalled``: [nlp] memory for the present people introduced in play whom the adjudicator voices.
+    """``recalled``: [memory] recall for the present people introduced in play whom the adjudicator voices.
     ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``read``: the player's answer to the finale's
     open question this turn, read on its own (``answer_read_user``)."""
     props = {
@@ -1621,7 +1621,7 @@ def adjudicator_user(
         )
     threads = [{k: t[k] for k in ("id", "title", "status")} for t in thread_list(game)]
     memory = npc_memory(game, proposals)
-    introduced = introduced_memory(game, recalled, settings=settings, nlp=nlp)
+    introduced = introduced_memory(game, recalled, settings=settings, mem=mem)
     return B.fit(
         [
             B.Section(
@@ -1803,10 +1803,10 @@ def introduced_memory(
     recalled: dict[str, list[EventRecord]] | None = None,
     *,
     settings: GameSettings = DEFAULT_GAME,
-    nlp: NlpSettings = DEFAULT_NLP,
+    mem: MemorySettings = DEFAULT_MEMORY,
 ) -> str:
     """Per present voiced newcomer, the events they know as an actor would see them (``K.listed_events``, plus the
-    older events [nlp] memory recalled for them), in ledger order.
+    older events [memory] recall chose for them), in ledger order.
 
     TASK-065.2: of those, the seed events and the newest reveals made to them (``K.known``), and the
     ``INTRODUCED_ITEMS`` newest of the
@@ -1817,7 +1817,7 @@ def introduced_memory(
     blocks = []
     for cid in (c for c in people if c in shown):
         mine = (recalled or {}).get(cid)
-        listed, omitted = K.listed_events(game, cid, settings, nlp, mine)
+        listed, omitted = K.listed_events(game, cid, settings, mem, mine)
         keep = {e.id for e in listed} | {e.id for e in mine or ()}
         omitted -= len(mine or ())
         _, always, _ = K.known(game, cid)
@@ -1914,7 +1914,6 @@ def continuity_user(
     facts: list[str],
     previous: str,
     suspects: Sequence[str] = (),
-    missing: Sequence[str] = (),
     *,
     voice: str = "",
 ) -> str:
@@ -1931,12 +1930,6 @@ def continuity_user(
             "player_agency only if the prose really makes the player say, do, decide or feel something they did "
             'not write ("she waits until you answer" does not):\n'
             + "\n".join(f"- …{s}…" for s in suspects)
-        )
-    if missing:
-        flagged += (
-            "\n\nA MODEL CHECK SUGGESTS THESE PLANNED MOMENTS MAY BE MISSING FROM THE PROSE — verify each against "
-            "the prose: flag missing_moment only if it is really absent (a paraphrase or an implied action counts as "
-            "present):\n" + "\n".join(f"- {m}" for m in missing)
         )
     if voice:
         flagged += (

@@ -6,7 +6,8 @@ Sections:
   ``[planner]``, ``[writer]`` and each of their stages pick with ``use = "<alias>"`` (TASK-008).
 - ``[planner]`` the rational model: ingestion and every JSON / decision role in the game loop (required).
 - ``[writer]``  the artistic model that writes the story prose as plain text (optional: else the planner writes).
-- ``[game]``    engine knobs; ``[nlp]`` the optional local-model checks; ``[server]`` where ``agentic-tavern`` listens.
+- ``[game]``    engine knobs; ``[memory]`` what an actor remembers (recall, consolidation); ``[facts]`` the fact
+  store; ``[server]`` where ``agentic-tavern`` listens. ``[nlp]`` is read for its old keys (TASK-079).
 
 Environment variables only say where things are: ``TAVERN_CONFIG`` (the settings file), ``TAVERN_DATA_DIR`` (the
 user's data: ``cards/``, ``players/``, ``games/``, ``runs/``, ``cache/``), each of those folders on its own
@@ -16,6 +17,7 @@ env var that ``api_key_env`` names.
 """
 
 import dataclasses
+import logging
 import os
 import tomllib
 from dataclasses import dataclass, field, replace
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 CONFIG_NAME = "tavern.toml"
+log = logging.getLogger(__name__)
 GAME_MODES = ("staged", "chat")  # TASK-047: ``game.enums.GameMode``
 _PACKAGE = Path(__file__).resolve().parent
 _SOURCE = _PACKAGE.parents[1]  # the checkout, when running from one
@@ -338,7 +341,7 @@ def _writer(
     )
 
 
-# --- engine, NLP, server ---------------------------------------------------------------------------------------
+# --- engine, memory, server --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -432,57 +435,105 @@ class ChatSettings:
         return path if path.is_absolute() else config.parent / path
 
 
-@dataclass(frozen=True)
-class NlpSettings:
-    """Optional local-model checks from ``[nlp]`` (need ``uv sync --extra nlp``; all off by default).
-
-    See devel/docs/experiments/classic-nlp-offline.md (offline) and 0.3.1-nlp-long-games.md (live A/B): ``memory`` paid off
-    clearly; ``names``, ``agency`` and ``moments`` did not, and stay experimental.
-    """
-
-    memory: bool = (
-        False  # actors: the recent events, plus older ones retrieved by similarity (same budget)
-    )
-    names: bool = (
-        False  # the player's coined names: NER in addition to the capitalised-word heuristic
-    )
-    agency: bool = (
-        False  # editor suspects: a dependency-parse rule in addition to the verb keywords
-    )
-    moments: bool = (
-        False  # editor hints: beat-sheet moments an NLI model finds missing from the prose
-    )
-    memory_recent: int = (
-        30  # of the [game] budget, this many most recent events (chunked); the rest is retrieved
-    )
-    memory_chunk: int = 10
-    embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
-    ner_model: str = "en_core_web_trf"
-    nli_model: str = "dleemiller/finecat-nli-v2-m"
-    nli_int8: bool = True  # dynamic INT8 on CPU: ~3x faster, same accuracy (offline benchmark)
-    moment_threshold: float = (
-        0.8  # "missing" score (1 - entailment) above which a moment is reported
-    )
-    threads: int = 0  # torch CPU threads (0: torch's default)
-
-    def __post_init__(self) -> None:
-        if self.memory_chunk < 1 or not 0.0 <= self.moment_threshold <= 1.0:
-            msg = "need memory_chunk >= 1 and 0 <= moment_threshold <= 1"
-            raise ValueError(msg)
-
-    @property
-    def enabled(self) -> bool:
-        return self.memory or self.names or self.agency or self.moments
+MEMORY_RECALLS = ("recent", "similarity")
 
 
 @dataclass(frozen=True)
 class MemorySettings:
-    """``[memory]`` (TASK-055): consolidation at scene close. On, the record lane writes one to five memories for each
-    character who witnessed a closing scene (a planner call each, stage ``consolidate``), and the actors are shown
-    those memories of earlier scenes in place of that many of their raw events. Off (the default until E10), no call
-    is made and every prompt is as without it."""
+    """``[memory]``: what an actor remembers of the story (TASK-079 gathered it here). Two mechanisms, each off by
+    default; the fact store is ``[facts]``.
 
+    - **Recall** (``recall``; before TASK-079 ``[nlp] memory``): which of the actor's older raw events fill its event
+      budget (``[game]``). ``"recent"``: the most recent ones, the cap alone. ``"similarity"``: the ``recall_recent``
+      most recent (dropped ``recall_chunk`` at a time) and the older ones most similar to the beat, ranked by
+      ``embed_model`` on the CPU (``uv sync --extra nlp``; no LLM call), in the actor's section OLDER EVENTS YOU NOW
+      RECALL. It writes nothing, and a model that cannot be loaded leaves the cap alone.
+    - **Consolidation** (``consolidation``, TASK-055): at a scene's close the record lane writes one to five memories
+      for each character who witnessed it (a planner call each, stage ``consolidate``), shown in WHAT YOU REMEMBER OF
+      EARLIER SCENES in place of that many raw events. Off, no call is made and every prompt is as without it.
+
+    ``embed_model`` and ``embed_threads`` (torch CPU threads; 0: torch's default) serve recall and ``[facts] asked =
+    "similarity"`` alike.
+    """
+
+    recall: str = "recent"
+    recall_recent: int = (
+        30  # of the [game] budget, this many most recent events (chunked); the rest is recalled
+    )
+    recall_chunk: int = 10
     consolidation: bool = False
+    embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    embed_threads: int = 0
+
+    def __post_init__(self) -> None:
+        if self.recall not in MEMORY_RECALLS:
+            msg = f"recall must be one of {', '.join(MEMORY_RECALLS)}, got {self.recall!r}"
+            raise ValueError(msg)
+        if self.recall_chunk < 1:
+            msg = "need recall_chunk >= 1"
+            raise ValueError(msg)
+
+    @property
+    def recalls(self) -> bool:
+        """Recall by similarity is on."""
+        return self.recall == "similarity"
+
+
+# TASK-079: the [nlp] keys that moved to [memory], and those of the checks that were removed
+NLP_MOVED = {
+    "memory": "recall",
+    "memory_recent": "recall_recent",
+    "memory_chunk": "recall_chunk",
+    "embed_model": "embed_model",
+    "threads": "embed_threads",
+}
+NLP_REMOVED = frozenset(
+    {"names", "agency", "moments", "ner_model", "nli_model", "nli_int8", "moment_threshold"}
+)
+_noted: set[str] = set()  # the old keys the log has noted, once each per process
+
+
+def _note_once(key: str, message: str) -> None:
+    if key not in _noted:
+        _noted.add(key)
+        log.warning("%s %s", CONFIG_NAME, message)
+
+
+def _memory_table(table: dict) -> dict[str, Any]:
+    """``[memory]`` with the old ``[nlp]`` keys mapped in (TASK-079, ``NLP_MOVED``): ``[nlp] memory = true`` is
+    ``recall = "similarity"``, false is ``"recent"``. An old key whose new key is set too is an error that names both;
+    a removed check's key is noted in the log and ignored."""
+    memory = dict(table.get("memory") or {})
+    old = dict(table.get("nlp") or {})
+    unknown = sorted(set(old) - set(NLP_MOVED) - NLP_REMOVED)
+    if unknown:
+        raise SettingsError(
+            f"{CONFIG_NAME} [nlp]: unknown setting(s) {', '.join(unknown)}; the section's settings moved to "
+            "[memory] (TASK-079): " + ", ".join(f"{k} is {v}" for k, v in NLP_MOVED.items())
+        )
+    defaults = MemorySettings()
+    for key, value in old.items():
+        if key in NLP_REMOVED:
+            _note_once(
+                f"nlp.{key}",
+                f"[nlp] {key}: that check was removed (TASK-079); the setting is ignored",
+            )
+            continue
+        new = NLP_MOVED[key]
+        if new in memory:
+            raise SettingsError(
+                f"{CONFIG_NAME}: [nlp] {key} and [memory] {new} are the same setting; keep [memory] {new}"
+            )
+        want = bool if key == "memory" else type(getattr(defaults, new))
+        if not isinstance(value, want) or (want is not bool and isinstance(value, bool)):
+            raise SettingsError(
+                f"{CONFIG_NAME} [nlp]: {key} must be a {want.__name__}, got {value!r}"
+            )
+        memory[new] = ("similarity" if value else "recent") if key == "memory" else value
+        _note_once(
+            f"nlp.{key}", f"[nlp] {key} is now [memory] {new} (TASK-079); the old key still loads"
+        )
+    return memory
 
 
 FACT_CADENCES = ("turn", "scene")
@@ -503,7 +554,7 @@ class FactsSettings:
 
     ``asked`` (TASK-070): what brings into an actor's block a fact the turn asks about whose subject is not here:
     ``"words"`` (the default), two content words shared with what the actor perceived; ``"similarity"``, the
-    [nlp] embedding model (``embed_model``, on the CPU) ranks the facts against the turn, the words standing in when
+    [memory] embedding model (``embed_model``, on the CPU) ranks the facts against the turn, the words standing in when
     the model cannot be used.
 
     ``close`` (TASK-072): closing a fact that has ended without an event that says so (a plan carried out, a
@@ -592,7 +643,6 @@ class Settings:
     writer: LLMConfig | None = None  # the planner itself without a [writer] endpoint
     game: GameSettings = field(default_factory=GameSettings)
     chat: ChatSettings = field(default_factory=ChatSettings)
-    nlp: NlpSettings = field(default_factory=NlpSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
     facts: FactsSettings = field(default_factory=FactsSettings)
     server: ServerSettings = field(default_factory=ServerSettings)
@@ -635,8 +685,7 @@ def load_settings(paths: Paths | None = None) -> Settings:
         writer=_writer(table.get("writer") or {}, planner, aliases),
         game=_section(table, "game", GameSettings),
         chat=_section(table, "chat", ChatSettings),
-        nlp=_section(table, "nlp", NlpSettings),
-        memory=_section(table, "memory", MemorySettings),
+        memory=_section({"memory": _memory_table(table)}, "memory", MemorySettings),
         facts=_section(table, "facts", FactsSettings),
         server=_section(table, "server", ServerSettings),
     )

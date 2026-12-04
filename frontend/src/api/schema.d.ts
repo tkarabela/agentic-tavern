@@ -4413,7 +4413,7 @@ export interface components {
     };
     /**
      * MemoryTrace
-     * @description [nlp] memory: the older events recalled for an actor.
+     * @description [memory] recall: the older events recalled for an actor.
      */
     MemoryTrace: {
       /**

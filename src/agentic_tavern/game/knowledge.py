@@ -2,7 +2,7 @@
 
 The ledger is the authority for what happened; ``game.knowledge`` says who knows each event (witnesses, actors,
 reveal recipients). This module decides what a role may be shown: the events a character remembers (capped, and
-with ``[nlp] memory`` partly recalled by similarity), what an NPC perceived of the player's turn and of the
+with ``[memory] recall`` partly recalled by similarity), what an NPC perceived of the player's turn and of the
 transcript, what it can see the player carry, and which earlier events back an NPC's recall. ``prompts.py`` only
 turns these into text.
 """
@@ -19,7 +19,7 @@ from .enums import EntryKind, EventSource
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from agentic_tavern.settings import GameSettings, NlpSettings
+    from agentic_tavern.settings import GameSettings, MemorySettings
 
     from .llm_schemas import ActorProposal, CarriedItem, PlayerAction, UnshownEvent
     from .state import Entry, EventRecord, GameState, MemoryRecord, StruckEvent
@@ -268,15 +268,15 @@ def _capped(rest: list[EventRecord], cid: str, s: GameSettings) -> list[EventRec
 
 
 def recall_candidates(
-    game: GameState, cid: str, settings: GameSettings, nlp: NlpSettings
+    game: GameState, cid: str, settings: GameSettings, memory: MemorySettings
 ) -> tuple[list[EventRecord], int]:
-    """[nlp] memory: the older events ``cid`` knows that its recent window leaves out, and how many of them to recall.
+    """[memory] recall: the older events ``cid`` knows that its recent window leaves out, and how many of them to recall.
 
     The budget is the [game] cap's: the recalled events fill what the cap would have listed beyond the (shorter)
     recent window, so the prompt stays the same size and only the selection changes.
     """
     _, _, rest = known(game, cid)
-    dropped = _recent_window(rest, nlp.memory_recent, nlp.memory_chunk)
+    dropped = _recent_window(rest, memory.recall_recent, memory.recall_chunk)
     budget = len(_capped(rest, cid, settings))
     return rest[:dropped], max(0, budget - (len(rest) - dropped))
 
@@ -285,7 +285,7 @@ def listed_events(
     game: GameState,
     cid: str,
     settings: GameSettings,
-    nlp: NlpSettings,
+    memory: MemorySettings,
     recalled: Sequence[EventRecord] | None = None,
 ) -> tuple[list[EventRecord], int]:
     """The events a character's actor prompt lists as known, in ledger order, and how many it leaves out.
@@ -295,14 +295,14 @@ def listed_events(
     events are dropped a whole chunk at a time, so the list only grows at its end between drops and a server's prefix
     cache keeps matching), plus the actor_own_events most recent dropped ones the character acted in itself (``[game]``).
 
-    ``recalled`` (``[nlp] memory``; None: off): the recent window is ``memory_recent`` events instead; the recalled
+    ``recalled`` (``[memory] recall``; None: off): the recent window is ``recall_recent`` events instead; the recalled
     older events are listed apart (and counted as left out here, so the count does not change the cached prefix).
     """
     events, always, rest = known(game, cid)
     if recalled is None:
         keep = always | {e.id for e in _capped(rest, cid, settings)}
     else:
-        dropped = _recent_window(rest, nlp.memory_recent, nlp.memory_chunk)
+        dropped = _recent_window(rest, memory.recall_recent, memory.recall_chunk)
         keep = always | {e.id for e in rest[dropped:]}
     listed = [e for e in events if e.id in keep]
     return listed, len(events) - len(listed)

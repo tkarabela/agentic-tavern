@@ -1,5 +1,5 @@
 """Actors: each scheduled NPC proposes what it does, in parallel, each seeing only its own view of the world
-(``[nlp] memory`` adds the older events most like this beat)."""
+(``[memory] recall`` adds the older events most like this beat)."""
 
 import asyncio
 from typing import TYPE_CHECKING
@@ -25,18 +25,18 @@ if TYPE_CHECKING:
 async def recall(
     game: GameState, ctx: TurnContext, picked: list[str], action: PlayerAction
 ) -> tuple[dict[str, list[EventRecord]], dict[str, dict]]:
-    """[nlp] memory: for each acting NPC, the older events most similar to this beat, filling the [game] budget its
+    """[memory] recall: for each acting NPC, the older events most similar to this beat, filling the [game] budget its
     shorter recent window leaves (``recall_candidates``). An NPC is left out (the plain cap) if the model fails."""
     recalled: dict[str, list[EventRecord]] = {}
     trace: dict[str, dict] = {}
     for cid in picked:
-        older, k = recall_candidates(game, cid, ctx.game, ctx.nlp)
+        older, k = recall_candidates(game, cid, ctx.game, ctx.memory)
         if not older or not k:
             recalled[cid], trace[cid] = [], {"recalled": [], "candidates": len(older), "ms": 0}
             continue
         sims, ms = await nlp.run(
             nlp.rank,
-            ctx.nlp,
+            ctx.memory,
             ctx.cache_dir,
             P.memory_query(game, cid, action),
             [e.description for e in older],
@@ -58,7 +58,11 @@ async def similarity(
     if not cands:
         return {}
     sims, _ = await nlp.run(
-        nlp.rank, ctx.nlp, ctx.cache_dir, P.memory_query(game, cid, action), [b for _, b in cands]
+        nlp.rank,
+        ctx.memory,
+        ctx.cache_dir,
+        P.memory_query(game, cid, action),
+        [b for _, b in cands],
     )
     if sims is None:
         return None
@@ -78,7 +82,12 @@ async def _act(
         held = None
         if reads:
             listed = P.listed_raw(
-                game, cid, ctx.game, recalled, nlp=ctx.nlp, consolidation=ctx.memory.consolidation
+                game,
+                cid,
+                ctx.game,
+                recalled,
+                mem=ctx.memory,
+                consolidation=ctx.memory.consolidation,
             )
             sims = (
                 await similarity(game, ctx, cid, turn.action, listed)
@@ -104,7 +113,7 @@ async def _act(
                 turn.action,
                 recalled,
                 settings=ctx.game,
-                nlp=ctx.nlp,
+                mem=ctx.memory,
                 budget=planner_budget(ctx, "actor", system, ActorProposal),
                 consolidation=ctx.memory.consolidation,
                 held=held.section if held else None,
@@ -136,7 +145,7 @@ async def _act(
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     """A failed actor only drops out of the beat (its step shows the error)."""
     recalled, memory = (
-        await recall(game, ctx, turn.picked, turn.action) if ctx.nlp.memory else ({}, {})
+        await recall(game, ctx, turn.picked, turn.action) if ctx.memory.recalls else ({}, {})
     )
     await asyncio.gather(
         *(_act(game, ctx, turn, c, recalled.get(c), memory.get(c)) for c in turn.picked),

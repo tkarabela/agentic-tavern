@@ -94,10 +94,10 @@ def _fix_calendar(game: GameState, res: Adjudication) -> list[str]:
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
-    # the present people introduced in play speak through the adjudicator: [nlp] memory recalls for them as for actors
+    # the present people introduced in play speak through the adjudicator: [memory] recall serves them as actors
     voiced = P.voiced_present(game)
     recalled = (
-        (await recall(game, ctx, voiced, turn.action))[0] if ctx.nlp.memory and voiced else None
+        (await recall(game, ctx, voiced, turn.action))[0] if ctx.memory.recalls and voiced else None
     )
     async with step(game, StepKind.ADJUDICATOR) as st:
         read = await read_answer(game, ctx, turn, st.calls)
@@ -121,7 +121,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 turn.exits,
                 recalled,
                 settings=ctx.game,
-                nlp=ctx.nlp,
+                mem=ctx.memory,
                 budget=planner_budget(ctx, "adjudicator", system, output),
                 read=read,
             ),
