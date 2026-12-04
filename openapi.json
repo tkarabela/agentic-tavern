@@ -2786,6 +2786,14 @@
             "title": "Character Id",
             "type": "string"
           },
+          "cut": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Cut",
+            "type": "object"
+          },
           "dropped": {
             "default": [],
             "items": {
@@ -2834,6 +2842,7 @@
           "events",
           "memories",
           "dropped",
+          "cut",
           "error"
         ],
         "title": "ConsolidateStep",
@@ -6483,6 +6492,14 @@
             "title": "Candidates",
             "type": "integer"
           },
+          "gave_way": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gave Way",
+            "type": "array"
+          },
           "ms": {
             "default": 0,
             "title": "Ms",
@@ -6500,7 +6517,8 @@
         "required": [
           "recalled",
           "candidates",
-          "ms"
+          "ms",
+          "gave_way"
         ],
         "title": "MemoryTrace",
         "type": "object"

@@ -207,7 +207,8 @@ keeper_context = 1
 #   [planner.roles.consolidate] can route) after the closing prose, while the player reads; the next turn waits for it
 #   if it has not finished. Checked in code: every memory cites events its character knows, and holds no name, number
 #   or code that only events it does not know have. The actors are then shown them in the section WHAT YOU REMEMBER OF
-#   EARLIER SCENES, in place of that many raw events.
+#   EARLIER SCENES, in place of raw events: the oldest events of the remembered scenes give way until they cover
+#   the memories, so the prompt is no larger (TASK-082). A memory is kept to two sentences.
 #   The fact store ([facts] below; planner calls): the lasting facts and who holds which version, in the section WHAT
 #   YOU HOLD.
 #
@@ -246,12 +247,15 @@ embed_threads = 0
 # ended; an ending of the kinds it often gets wrong (a state changed, an occasion over, a thing moved, a plan dropped,
 # a time passed) goes to a second call that asks whether the fact still stands, and is closed only if not. An end
 # the chronicler gives per turn then closes only the fact its words name. "off": as before TASK-072.
+# in_place_of_recalled (TASK-082): an actor's notes take the place of its recalled events ([memory] recall) by
+# size, the oldest giving way first, so they add nothing to the prompt. false (the default): they sit beside them.
 [facts]
 enabled = false
 cadence = "turn"
 prompts = []
 asked = "words"
 close = "scene"
+in_place_of_recalled = false
 
 # Where `agentic-tavern` listens (read at startup).
 [server]

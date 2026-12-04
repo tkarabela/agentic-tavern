@@ -1,5 +1,5 @@
 """Consolidation at scene close (TASK-055): each character who witnessed a closing scene gets one to five memories of
-it, and its actor is shown them in place of that many raw events of earlier scenes.
+it, and its actor is shown them in place of raw events of earlier scenes, by size (TASK-082).
 
 One planner call per principal (a card character or a person promoted to an actor) who knows any event of the scene,
 run by the record lane (``record_lane``) after the closing prose. The request holds only what that character knows of
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from .state import GameState
 
 MAX_MEMORIES = 5  # per character and scene
+MEMORY_SENTENCES = 2  # TASK-082: the length CONSOLIDATE_SYSTEM asks for ("in one or two sentences")
 EARLIER_MEMORIES = 5  # the character's latest memories of earlier scenes, shown for continuity
 IMPORTANCE = (1, 10)
 
@@ -160,12 +161,33 @@ def problems(game: GameState, req: Request, ans: SceneMemories) -> list[str]:
     return out
 
 
+# a sentence ends at . ! ? or … (and a closing quote or bracket), before a space and a capital, a digit or an opening
+# quote; not after a title or an initial ("Dr. Sato", "J. Pell")
+_SENTENCE_END = re.compile(r"([.!?…]+)[\"”’')\]]*(?=\s+[\"“‘(]?[A-Z0-9])")  # noqa: RUF001 - curly quotes
+_NOT_AN_END = re.compile(r"(?<![\w.])(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof|Mt|[A-Z])\.$")
+
+
+def capped(text: str, sentences: int = MEMORY_SENTENCES) -> tuple[str, str]:
+    """(``text`` cut after its first ``sentences`` sentences, the rest; empty when it has no more). TASK-082: a memory
+    longer than the consolidation prompt asks for costs the actor's prompt more raw events."""
+    count = 0
+    for m in _SENTENCE_END.finditer(text):
+        if _NOT_AN_END.search(text[: m.end(1)]):
+            continue
+        count += 1
+        if count == sentences:
+            return text[: m.end()], text[m.end() :].strip()
+    return text, ""
+
+
 def kept(
     game: GameState, req: Request, ans: SceneMemories
-) -> tuple[list[MemoryRecord], list[DroppedMemory]]:
-    """The answer's memories that pass every check (at most ``MAX_MEMORIES``), and the dropped ones with why."""
+) -> tuple[list[MemoryRecord], list[DroppedMemory], dict[str, str]]:
+    """The answer's memories that pass every check (at most ``MAX_MEMORIES``), each cut to ``MEMORY_SENTENCES``
+    (TASK-082); the dropped ones with why; and what was cut off, by memory id."""
     keep: list[MemoryRecord] = []
     drop: list[DroppedMemory] = []
+    cut: dict[str, str] = {}
     lo, hi = IMPORTANCE
     for m in ans.memories:
         why = faults(game, req, m)
@@ -184,13 +206,17 @@ def kept(
                 )
             )
             continue
+        text, rest = capped(m.text.strip())
+        mid = f"M{req.scene}.{req.cid}.{len(keep) + 1}"
+        if rest:
+            cut[mid] = rest
         keep.append(
             MemoryRecord(
-                id=f"M{req.scene}.{req.cid}.{len(keep) + 1}",
+                id=mid,
                 character_id=req.cid,
                 scene=req.scene,
                 turn=game.turn,
-                text=m.text.strip(),
+                text=text,
                 importance=min(hi, max(lo, m.importance)),
                 source_event_ids=list(dict.fromkeys(sources)),
                 about=list(
@@ -199,7 +225,7 @@ def kept(
                 claim_by=req.people[m.claim_by - 1] if 1 <= m.claim_by <= len(req.people) else "",
             )
         )
-    return keep, drop
+    return keep, drop, cut
 
 
 async def consolidate(game: GameState, ctx: TurnContext, cid: str, scene: int) -> None:
@@ -225,12 +251,14 @@ async def consolidate(game: GameState, ctx: TurnContext, cid: str, scene: int) -
             data.error = f"{type(exc).__name__}: {exc}"[:500]
             st.data = data.model_dump()
             raise
-        data.memories, data.dropped = kept(game, req, ans)
+        data.memories, data.dropped, data.cut = kept(game, req, ans)
         game.memories += data.memories
         game.dropped_memories += data.dropped
         st.data = data.model_dump()
-        st.summary = f"scene {scene + 1}: {len(data.memories)} memory(ies)" + (
-            f" · {len(data.dropped)} dropped" if data.dropped else ""
+        st.summary = (
+            f"scene {scene + 1}: {len(data.memories)} memory(ies)"
+            + (f" · {len(data.dropped)} dropped" if data.dropped else "")
+            + (f" · {len(data.cut)} cut" if data.cut else "")
         )
     game.touch()
 

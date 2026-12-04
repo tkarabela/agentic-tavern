@@ -2283,6 +2283,13 @@ export interface components {
        */
       character_id: string;
       /**
+       * Cut
+       * @default {}
+       */
+      cut: {
+        [key: string]: string;
+      };
+      /**
        * Dropped
        * @default []
        */
@@ -4426,6 +4433,11 @@ export interface components {
        * @default 0
        */
       candidates: number;
+      /**
+       * Gave Way
+       * @default []
+       */
+      gave_way: string[];
       /**
        * Ms
        * @default 0

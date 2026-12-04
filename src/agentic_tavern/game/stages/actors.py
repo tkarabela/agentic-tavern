@@ -102,6 +102,10 @@ async def _act(
                 cadence=ctx.facts.cadence,
                 sims=sims,
             )
+            if recalled and ctx.facts.in_place_of_recalled:  # TASK-082
+                recalled, gave_way = P.recalled_beside(held.section, recalled)
+                if memory is not None:
+                    memory = {**memory, "gave_way": gave_way}
         system = P.actor_system(game, cid, facts=reads)
         proposal = await ctx.planner.structured(
             stage="actor",

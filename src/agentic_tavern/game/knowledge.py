@@ -18,7 +18,7 @@ from agentic_tavern.models import PLAYER_ID
 from .enums import EntryKind, EventSource
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from agentic_tavern.settings import GameSettings, MemorySettings
 
@@ -238,19 +238,54 @@ def name_pattern(name: str) -> re.Pattern[str]:
 
 
 def memories_shown(
-    game: GameState, cid: str, listed: Sequence[EventRecord], always: set[str]
+    game: GameState,
+    cid: str,
+    listed: Sequence[EventRecord],
+    always: set[str],
+    event_size: Callable[[EventRecord], int],
+    memory_size: Callable[[MemoryRecord], int],
+    overhead: int = 0,
 ) -> tuple[list[EventRecord], list[MemoryRecord]]:
     """TASK-055 (``[memory] consolidation``): of the events an actor's prompt lists (``listed_events``), those it
-    keeps raw (the always-listed ones, and those of scenes the character has no memories of, the current scene among
-    them), and the memories shown in place of the rest: as many as the events they replace, the most important
-    first and among equals the most recent, in the order they were made."""
+    keeps raw, and the memories shown in place of the others.
+
+    TASK-082: a memory takes the place of raw events by size, not one for one. The events it may replace are those
+    of scenes the character has memories of (never the always-listed ones, nor the current scene's, which has none
+    yet); their sizes (``event_size``, ``memory_size``: a line's length as the prompt renders it) are the memories'
+    room. The memories go in the most important first, among equals the most recent, each that still fits
+    (``overhead``, what the memories' section adds besides its lines, counts first); then the replaceable events give
+    way oldest first until what they free covers the memories (``give_way``). So the memories and the events left are
+    never larger than the events alone. The memories are returned in the order they were made."""
     mine = [m for m in game.memories if m.character_id == cid]
     scenes = {m.scene for m in mine}
-    raw = [e for e in listed if e.id in always or e.scene not in scenes]
-    slots = len(listed) - len(raw)
+    movable = [e for e in listed if e.id not in always and e.scene in scenes]
+    room = sum(event_size(e) for e in movable)
     order = {m.id: i for i, m in enumerate(mine)}
-    best = sorted(mine, key=lambda m: (-m.importance, -order[m.id]))[: max(slots, 0)]
-    return raw, sorted(best, key=lambda m: order[m.id])
+    best: list[MemoryRecord] = []
+    spent = overhead
+    for m in sorted(mine, key=lambda m: (-m.importance, -order[m.id])):
+        if spent + memory_size(m) <= room:
+            best.append(m)
+            spent += memory_size(m)
+    if not best:
+        return list(listed), []
+    gone = give_way(movable, spent, event_size)
+    return [e for e in listed if e.id not in gone], sorted(best, key=lambda m: order[m.id])
+
+
+def give_way(
+    events: Sequence[EventRecord], need: int, size: Callable[[EventRecord], int]
+) -> set[str]:
+    """TASK-082: the ids of the first of ``events`` (oldest first) whose sizes together cover ``need`` (all of them
+    if they do not)."""
+    gone: set[str] = set()
+    freed = 0
+    for e in events:
+        if freed >= need:
+            break
+        gone.add(e.id)
+        freed += size(e)
+    return gone
 
 
 def _recent_window(rest: list[EventRecord], recent: int, chunk: int) -> int:
