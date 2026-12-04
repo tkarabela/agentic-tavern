@@ -4423,6 +4423,11 @@
             "title": "Asks",
             "type": "object"
           },
+          "asks_due": {
+            "default": false,
+            "title": "Asks Due",
+            "type": "boolean"
+          },
           "asks_failed_turn": {
             "default": -1,
             "title": "Asks Failed Turn",
@@ -5070,6 +5075,7 @@
           "asks",
           "asks_turn",
           "asks_failed_turn",
+          "asks_due",
           "pending_acts",
           "calendar",
           "calendar_day",

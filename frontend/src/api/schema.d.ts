@@ -3207,6 +3207,11 @@ export interface components {
         [key: string]: components["schemas"]["AskItem"][];
       };
       /**
+       * Asks Due
+       * @default false
+       */
+      asks_due: boolean;
+      /**
        * Asks Failed Turn
        * @default -1
        */

@@ -356,6 +356,18 @@ class ReplayClient(LLMClient):
     def _note_served(self, call: LLMCall, response: object) -> None:
         """Nothing: ``_create`` has already given ``call`` what the recording says answered it."""
 
+    def _adopt(self, call: LLMCall, ahead: LLMCall) -> None:
+        """As ``_create`` would have: the recording that answered the call made ahead answers ``call`` (TASK-084)."""
+        rec = self._served.get(id(ahead))
+        if rec is not None:
+            self._served[id(call)] = rec
+        call.served_model, call.fingerprint, call.host = (
+            ahead.served_model,
+            ahead.fingerprint,
+            ahead.host,
+        )
+        call.model, call.replayed = ahead.model, ahead.replayed
+
     async def _create(self, call: LLMCall, **request: Any) -> Any:  # noqa: ANN401 - as the SDK's
         rec = self.cassette.take(call)
         self._served[id(call)] = rec

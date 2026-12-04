@@ -364,6 +364,9 @@ class GameSettings:
     # undo snapshots kept for this many latest turns (0: all); those of scene and chapter starts stay for good
     # (a stopgap while games are JSON files: revisit once storage moves to rows / SQLite, so forks reach any turn)
     undo_turns: int = 10
+    # TASK-084: while the record lane of the turn before still runs, the next turn's interpreter and director calls
+    # are made ahead on a copy of the game; the real turn takes an answer only for the same request (llm/speculation)
+    calls_ahead: bool = True
     # a chapter's turn budget (0: none): the director sees it and is called when the arc falls behind it, and at
     # twice the budget the chapter goes to its finale (devel/docs/experiments/0.4.x-chapter-pacing.md)
     chapter_turns: int = 20

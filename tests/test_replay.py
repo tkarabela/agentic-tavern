@@ -27,6 +27,7 @@ from agentic_tavern.game.llm_schemas import (
     NarrationPlan,
     PlayerAction,
 )
+from agentic_tavern.game.record_lane import run_pending
 from agentic_tavern.game.stages.director import apply_director
 from agentic_tavern.game.state import LastAction
 from agentic_tavern.game.turn import run_turn
@@ -210,6 +211,9 @@ def play(game, tmp_path, planner_config: LLMConfig = PLANNER) -> Settings:
     asyncio.run(story.start_game(game, ctx))
     game.last_action = LastAction(text="Give it back.")  # as ``GameSessions.take_turn`` records it
     asyncio.run(run_turn(game, "Give it back.", ctx))
+    asyncio.run(
+        run_pending(game, ctx)
+    )  # the record lane, as ``GameSessions`` runs it after the turn (TASK-084: asks)
     return settings
 
 

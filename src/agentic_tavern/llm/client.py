@@ -22,6 +22,7 @@ from openai import (
 from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 
+from . import speculation as S
 from .context import (
     CHARS_PER_TOKEN,
     RECOMMENDED_CONTEXT,
@@ -487,6 +488,28 @@ class LLMClient:
         del call
         return await self._client.chat.completions.create(**request)
 
+    async def _send(self, call: LLMCall, **request: Any) -> Any:  # noqa: ANN401 - the SDK's completion or stream
+        """``_create``, or TASK-084's calls made ahead (``llm.speculation``): the copy's call is sent and kept; the
+        real turn's call takes the answer of the one made ahead with the same request, else is sent. A call made
+        ahead that failed is sent again."""
+        if not request.get("stream"):
+            if (spec := S.recording()) is not None:
+                return await spec.ahead(call, request, lambda: self._create(call, **request))
+            if (spec := S.serving()) is not None and (item := spec.take(request)) is not None:
+                try:
+                    answer = await item.answer
+                except Exception:  # noqa: BLE001 - the call made ahead failed or was dropped: send it as usual
+                    return await self._create(call, **request)
+                self._adopt(call, item.call)
+                spec.taken += 1
+                spec.stages_taken.append(call.stage)
+                return answer
+        return await self._create(call, **request)
+
+    def _adopt(self, call: LLMCall, ahead: LLMCall) -> None:
+        """``call`` takes the answer of ``ahead`` (TASK-084): what ``_create`` recorded on it."""
+        call.served_model, call.fingerprint = ahead.served_model, ahead.fingerprint
+
     def _elapsed(self, call: LLMCall, started: float, *, first_token: bool = False) -> float:
         """Seconds since ``started`` (``perf_counter``), for ``call``'s latency or its first token."""
         del call, first_token
@@ -562,7 +585,7 @@ class LLMClient:
             text, finish = "", None
             thought: list[str] = []  # the reasoning streamed apart from the text
             try:
-                stream = await self._create(
+                stream = await self._send(
                     call,
                     model=cfg.model,
                     # Callers build plain role/content dicts, which is exactly the OpenAI message shape.
@@ -595,6 +618,8 @@ class LLMClient:
                 _note_reasoning(call, "".join(thought))
                 call.error = _error_text(exc)
                 last_error = call.error
+                if isinstance(exc, S.ClosedError):  # TASK-084: the copy stops; nothing to retry
+                    raise
                 if isinstance(exc, _CONFIG_ERRORS):
                     raise self.config_error(exc) from exc
                 continue
@@ -698,7 +723,7 @@ class LLMClient:
             trace.append(call)
             started = time.perf_counter()
             try:
-                response = await self._create(
+                response = await self._send(
                     call,
                     model=self.config.model,
                     messages=messages,
@@ -710,6 +735,8 @@ class LLMClient:
                 call.latency_s = self._elapsed(call, started)
                 call.error = _error_text(exc)
                 last_error = call.error
+                if isinstance(exc, S.ClosedError):  # TASK-084: the copy stops; nothing to retry
+                    raise
                 if isinstance(exc, _CONFIG_ERRORS):
                     raise self.config_error(exc) from exc
                 continue

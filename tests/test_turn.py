@@ -15,6 +15,7 @@ from agentic_tavern.game.llm_schemas import (
     PlayerAction,
     SceneUpdate,
 )
+from agentic_tavern.game.record_lane import run_pending
 from agentic_tavern.game.stages.director import apply_director, director_reason
 from agentic_tavern.game.stages.validate import planner_cuts
 from agentic_tavern.game.state import StepInfo
@@ -87,6 +88,9 @@ def test_full_opening_and_turn_with_fake_llm(game):
     )
 
     asyncio.run(run_turn(game, "Give it back.", m))
+    assert game.asks_due  # TASK-084: queued for the record lane, which makes it after the turn
+    asyncio.run(run_pending(game, m))
+    assert not game.asks_due
     steps = [e.step for e in game.transcript if e.kind == "step"]
     names = [s.name for s in steps]
     assert names[4:7] == ["interpreter", "director", "scheduler"]

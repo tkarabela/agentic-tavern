@@ -122,6 +122,11 @@ temperature = 0.9          # overrides the engine default for prose
 # swipes; older copies are deleted except those from the start of a scene or a chapter, which stay so a fork can
 # start there. 0 keeps every copy (a 100-turn game then takes a few hundred MB).
 #
+# calls_ahead: while the record lane of the last turn still runs (the fact store, consolidation, the asks list), a
+# new turn's first calls (the interpreter, the director) are sent ahead on a copy of the game. The turn itself still
+# runs after the lane, in order; it takes an answer sent ahead only when its request is the same, so play is the
+# same, and it starts sooner. False sends nothing ahead (a call sent ahead whose request then differs costs tokens).
+#
 # chapter_turns: a chapter's turn budget. The director sees how far the chapter is into it and is called when the
 # arc falls behind; at twice the budget the chapter goes to its finale. 0 turns the budget off (a chapter then ends
 # only when its milestones are done or the player asks).
@@ -143,6 +148,7 @@ actor_own_events = 20
 continuity_check = true
 strike_unshown_events = true
 undo_turns = 10
+calls_ahead = true
 chapter_turns = 20
 planner_prompt_tokens = 0
 writer_prompt_tokens = 0

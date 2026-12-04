@@ -547,6 +547,9 @@ class GameWorld(BaseModel):
     ] = {}  # character id -> items, the most recent or most pressed first
     asks_turn: int = -1  # the turn the list was last built at (-1: never)
     asks_failed_turn: int = -1  # the turn its last build failed (-1: never)
+    asks_due: bool = (
+        False  # TASK-084: a build is queued for the record lane (``stages.asks.queue``)
+    )
     # --- TASK-004: what the player announced, made conditional, proposed, asked or offered and has not done; the
     # adjudicator may not carry it out for them (set by the interpreter, cleared when the scene closes) ---
     pending_acts: list[PendingRecord] = []
