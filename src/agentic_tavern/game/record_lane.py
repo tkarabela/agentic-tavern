@@ -15,9 +15,9 @@ TASK-072: with ``[facts] close = "scene"``, each closed scene's facts that ended
 read: at turn cadence as a ``c<scene>`` key in ``game.facts_due``, after the closing turn's; at scene cadence after
 the scene's own call, in the scene queue.
 
-A failed call shows in its step and leaves today's behaviour (RES-006 rule 8). The two queues are independent and run
-side by side: the memories of each closed scene (``memory``) and the facts of each turn or scene, in order
-(``facts``).
+A failed call shows in its step and leaves today's behaviour (RES-006 rule 8). The queues are independent and run
+side by side: the memories of each closed scene (``memory``), the facts of each turn or scene, in order (``facts``),
+and since TASK-084 the asks list when a build is due (``stages.asks``), which ran after the prose before.
 """
 
 import asyncio
@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from . import facts as F
 from . import memory as M
+from .stages import asks as A
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -80,7 +81,7 @@ def queue_seed(game: GameState, ctx: TurnContext, key: str) -> None:
 
 
 def pending(game: GameState) -> bool:
-    return bool(game.record_due or game.facts_due)
+    return bool(game.record_due or game.facts_due or game.asks_due)
 
 
 async def _quiet(work: Awaitable[None]) -> None:
@@ -124,6 +125,6 @@ async def run_pending(game: GameState, ctx: TurnContext) -> None:
     """Run the queued record work, oldest first in each queue. Never raises: each call records its own failure."""
     if not pending(game):
         return
-    await asyncio.gather(_turns(game, ctx), _scenes(game, ctx))
+    await asyncio.gather(_turns(game, ctx), _scenes(game, ctx), A.run_queued(game, ctx))
     game.current_step = ""
     game.touch()

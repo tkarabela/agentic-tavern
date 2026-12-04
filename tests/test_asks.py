@@ -85,8 +85,9 @@ def test_after_a_failure_it_waits_two_turns(game):
     assert asks.due(game)
 
 
-def test_it_runs_last_in_the_turn_after_promote():
-    assert STAGES[-2:] == (promote.run, asks.run)
+def test_it_is_queued_last_in_the_turn_after_promote():
+    # TASK-084: the turn queues it; the record lane makes it (test_record_lane)
+    assert STAGES[-2:] == (promote.run, asks.queue)
 
 
 # --- the call -------------------------------------------------------------------------------------------------------

@@ -868,3 +868,66 @@ def test_a_fork_cuts_the_fact_log(client, services, base_state, monkeypatch):
     assert facts_of(services, fork) == ["turn 1, run 1"]
     got = client.get(f"/api/games/{fork}/facts").json()
     assert [v["fact"]["value"] for v in got["now"]] == ["turn 1, run 1"] and got["outdated"] == []
+
+
+def test_a_turn_sent_while_the_lane_runs_makes_its_first_calls_ahead(
+    client, services, base_state, monkeypatch
+):
+    """TASK-084: with the lane of turn one still running, turn two's first stages run ahead on a copy (with a
+    speculation recording) and the real turn runs after the lane with the same speculation serving; with the lane
+    done, nothing runs ahead."""
+    from agentic_tavern.game import record_lane
+    from agentic_tavern.game.state import MemoryRecord
+    from agentic_tavern.llm import speculation as S
+
+    lane_turns(monkeypatch)
+
+    async def slow_lane(game, ctx):  # long enough that turn two always arrives while it runs
+        while game.record_due:
+            await asyncio.sleep(1.0)
+            s = game.record_due.pop(0)
+            game.memories.append(
+                MemoryRecord(
+                    id=f"M{s}.lucy.1",
+                    character_id="lucy",
+                    scene=s,
+                    turn=game.turn,
+                    text=f"scene {s}",
+                )
+            )
+            game.touch()
+
+    monkeypatch.setattr(record_lane, "run_pending", slow_lane)
+    seen: list[tuple[str, object, int]] = []
+    real_turn = sessions.run_turn  # lane_turns' fake
+
+    async def fake_ahead(game, text, ctx):
+        seen.append(("ahead", S.recording(), game.turn))
+        game.turn += 1  # the copy's own change, never the live game's
+
+    async def turn(game, text, ctx):
+        seen.append(("turn", S.serving(), len(mems_now(game))))
+        await real_turn(game, text, ctx)
+
+    def mems_now(game):
+        return [m.text for m in game.memories]
+
+    monkeypatch.setattr(sessions, "speculate", fake_ahead)
+    monkeypatch.setattr(sessions, "run_turn", turn)
+    gid = saved_game(services.storage.games, base_state)
+    play(client, gid, "one")  # no lane yet: nothing ahead
+    assert (
+        client.post(f"/api/games/{gid}/turn", json={"text": "two"}).status_code == 202
+    )  # the lane sleeps: ahead
+    for _ in range(500):
+        if len(mems(services, gid)) >= 2:
+            break
+        time.sleep(0.01)
+    kinds = [k for k, _, _ in seen]
+    assert kinds == ["turn", "ahead", "turn"]
+    assert seen[0][1] is None
+    ahead, real = seen[1], seen[2]
+    assert isinstance(ahead[1], S.Speculation) and real[1] is ahead[1]
+    assert ahead[2] == 1  # the copy starts where the live game is
+    assert real[2] == 1  # the real turn ran after the lane: turn one's memory is in
+    assert services.storage.games.load(gid).turn == 2  # the copy's change never reached the game

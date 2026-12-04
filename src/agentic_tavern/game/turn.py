@@ -1,6 +1,7 @@
 """The game loop: one player turn.
 
-interpret -> [direct] -> schedule -> act -> adjudicate -> commit -> [time away] -> [outcome] -> write -> validate -> [promote] -> [asks]
+interpret -> [direct] -> schedule -> act -> adjudicate -> commit -> [time away] -> [outcome] -> write -> validate -> [promote]
+-> [asks queued for the record lane]
 
 Decision roles run on the *planner* model (JSON); the prose the player reads is written by the *writer* model
 (plain text, streamed) from the Adjudicator's beat sheet. Every step is recorded as a ``step`` transcript entry
@@ -143,18 +144,41 @@ STAGES: tuple[Stage, ...] = (
     _write,
     validate.run,
     promote.run,  # 0.4.1: after the prose, so it never delays it
-    asks.run,  # TASK-022: every few turns, after the prose
+    asks.queue,  # TASK-022: every few turns, after the prose; made in the record lane since TASK-084
 )
 
 
-async def run_turn(game: GameState, text: str, ctx: TurnContext) -> None:
+# TASK-084: the stages that may run ahead, on a copy of the game, while the record lane of the turn before runs
+# (``speculate``); they must be the first ones, and they must not read what the lane writes for their calls to be taken
+AHEAD: tuple[Stage, ...] = (interpreter.run, _threads_named, director.run)
+
+
+def _start(game: GameState, text: str) -> Turn:
     game.turn += 1
     game.version = VERSION
-    turn = Turn(
+    return Turn(
         text=text,
         first=len(game.transcript),
         player_entry=add(game, EntryKind.PLAYER, text=text, audience=audience(game)),
     )
+
+
+async def run_turn(game: GameState, text: str, ctx: TurnContext) -> None:
+    turn = _start(game, text)
     for stage in STAGES:
         await stage(game, ctx, turn)
     game.current_step = ""
+
+
+async def speculate(game: GameState, text: str, ctx: TurnContext) -> None:
+    """TASK-084: the turn's first stages (``AHEAD``) on ``game``, a copy of the live game thrown away after, with a
+    ``llm.speculation.Speculation`` recording: their calls are made ahead for the real turn to take. Stops quietly
+    when the real turn starts (``speculation.ClosedError``) or a stage fails.
+
+    With an asks build queued for the lane, only the interpreter runs ahead: the director reads the asks list the lane
+    is about to change, so its call would not be taken (EXP-105's game: all 25 turns whose director call was not
+    taken followed an asks build)."""
+    stages = AHEAD[:2] if game.asks_due else AHEAD
+    turn = _start(game, text)
+    for stage in stages:
+        await stage(game, ctx, turn)

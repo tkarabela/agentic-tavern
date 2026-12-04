@@ -12,6 +12,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundError
+from agentic_tavern.llm.speculation import Speculation
 from agentic_tavern.models import SessionState
 
 from . import gauges as G
@@ -24,7 +25,7 @@ from .stages.promote import promote_character
 from .state import GameState, LastAction
 from .story import continue_story, end_story, new_game, opening_missing, start_game
 from .transcript import add_system
-from .turn import run_turn
+from .turn import run_turn, speculate
 from .world import chapter_end_offered
 
 if TYPE_CHECKING:
@@ -130,22 +131,44 @@ class GameSessions:
         *,
         variant: bool = False,
         begin: Callable[[], None] | None = None,
+        ahead: Callable[[GameState], Coroutine[object, object, None]] | None = None,
     ) -> None:
         """Run ``coro`` in the background, the game busy meanwhile. First the record lane's work is settled (TASK-055):
         the lane still running after the last turn is waited for, and a queue left without one (a fork, a server
         restart) is run; then ``begin`` (a new turn's snapshot for undo, which must hold what the lane wrote). After
-        it, the lane starts on what ``coro`` queued."""
+        it, the lane starts on what ``coro`` queued.
+
+        TASK-084: ``ahead`` (a new turn's first stages, ``turn.speculate``) runs on a copy of the game while the lane
+        is waited for, its calls made ahead; ``coro`` takes their answers where its requests are the same
+        (``llm.speculation``). Only while a lane runs and ``[game] calls_ahead`` is on."""
         lane = self._lanes.get(game.game_id)
+        spec = self._ahead(game, lane, ahead)
 
         async def run() -> None:
             try:
                 await self._settle(game, lane)
                 if begin is not None:
                     begin()
-                await coro
+                if spec is None:
+                    await coro
+                else:
+                    spec.close()
+                    with spec.serving():
+                        await coro
+                    log.info(
+                        "%s: %d of %d call(s) made ahead taken (%s; not taken: %s)",
+                        game.game_id,
+                        spec.taken,
+                        spec.sent,
+                        ", ".join(spec.stages_taken) or "none",
+                        ", ".join(spec.left()) or "none",
+                    )
             except Exception as exc:  # noqa: BLE001 - background task: report any failure in the transcript
                 add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
             finally:
+                if spec is not None:
+                    spec.close()
+                    spec.discard()
                 game.busy = False
                 game.current_step = ""
                 game.touch()
@@ -159,6 +182,31 @@ class GameSessions:
         task = asyncio.create_task(run())
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def _ahead(
+        self,
+        game: GameState,
+        lane: asyncio.Task | None,
+        ahead: Callable[[GameState], Coroutine[object, object, None]] | None,
+    ) -> Speculation | None:
+        """TASK-084: start ``ahead`` on a copy of ``game`` when the record lane is still running; its speculation."""
+        if ahead is None or lane is None or lane.done() or not self.settings.get().game.calls_ahead:
+            return None
+        spec = Speculation(turn=game.turn + 1)
+        copy = game.model_copy(deep=True)
+        copy.follow(None)  # the copy is nobody's to follow, and is never saved
+
+        async def go() -> None:
+            with (
+                spec.recording(),
+                suppress(Exception),
+            ):  # a failure ahead costs only the time it would have saved
+                await ahead(copy)
+
+        spec.task = task = asyncio.create_task(go())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return spec
 
     async def _settle(self, game: GameState, lane: asyncio.Task | None) -> None:
         """Wait for ``lane``, then run whatever record work is still queued (``record_lane``; it never raises)."""
@@ -423,7 +471,12 @@ class GameSessions:
         ctx = self._context(game)
         play = run_chat_turn if game.mode == GameMode.CHAT else run_turn
         action = LastAction(kind=ActionKind.TURN, text=text)
-        self._spawn(game, play(game, text, ctx), begin=lambda: self._begin(game, ctx, action))
+        self._spawn(
+            game,
+            play(game, text, ctx),
+            begin=lambda: self._begin(game, ctx, action),
+            ahead=None if game.mode == GameMode.CHAT else lambda copy: speculate(copy, text, ctx),
+        )
         return game.turn + 1
 
     def choose_chapter(self, game_id: str, choice: ChapterChoice) -> None:

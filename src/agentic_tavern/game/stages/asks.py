@@ -5,7 +5,9 @@ nothing. Shown its own list and ``prompts.ACTOR_NO_REPEAT`` on every turn, an ac
 an offline replay (EXP-045); the director is shown every character's list too.
 
 One planner call every ``ASKS_EVERY`` turns brings the lists up to date, after the turn's prose, so it never delays
-it. It is given the lists as last built and the turn log (the player's inputs and the ledger's events) of the turns
+it. Since TASK-084 the turn only queues it (``queue``, ``game.asks_due``) and the record lane makes it
+(``run_queued``), beside the chronicler: its inputs are the turn as committed, as before, and the next action waits
+for the lane, so the next turn reads the same list. A failed build shows in its step, as before. It is given the lists as last built and the turn log (the player's inputs and the ledger's events) of the turns
 since, so its prompt does not grow with the game (TASK-064); the first build reads the whole log. A failed call shows in its step, keeps the list there is and
 never fails the turn; the next try waits ``RETRY_AFTER`` turns."""
 
@@ -90,6 +92,23 @@ async def build(game: GameState, ctx: TurnContext) -> None:
             f" · left out unknown id(s): {', '.join(data.dropped_ids)}" if data.dropped_ids else ""
         )
     game.touch()
+
+
+async def queue(game: GameState, ctx: TurnContext, turn: Turn) -> None:  # noqa: ARG001 - a stage
+    """TASK-084: the turn's stage: when a build is due, queue it for the record lane."""
+    if due(game):
+        game.asks_due = True
+
+
+async def run_queued(game: GameState, ctx: TurnContext) -> None:
+    """TASK-084: the record lane's part: the queued build, as ``run`` makes it. Never raises."""
+    if not game.asks_due:
+        return
+    try:
+        with contextlib.suppress(Exception):  # recorded in the step; the list built before stays
+            await build(game, ctx)
+    finally:
+        game.asks_due = False
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:  # noqa: ARG001 - the uniform stage signature
