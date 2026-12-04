@@ -166,6 +166,8 @@ class MemoryTrace(BaseModel):
     recalled: list[str] = []
     candidates: int = 0
     ms: float = 0
+    # TASK-082, [facts] in_place_of_recalled: the recalled events that gave way to WHAT YOU HOLD (not in the prompt)
+    gave_way: list[str] = []
 
 
 class ActorStep(ActorProposal):
@@ -283,6 +285,8 @@ class ConsolidateStep(BaseModel):
     events: list[str] = []  # the scene's events it knows, as numbered in the request
     memories: list[MemoryRecord] = []
     dropped: list[DroppedMemory] = []
+    # TASK-082: a kept memory longer than the prompt asks for, cut at a sentence end: its id and the words cut off
+    cut: dict[str, str] = {}
     error: str = ""
 
 

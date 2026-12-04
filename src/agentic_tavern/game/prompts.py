@@ -417,6 +417,58 @@ def known_events_section(
 ACTOR_KEEP_MEMORIES = 10  # TASK-055: memories of earlier scenes an actor keeps over budget
 
 
+MEMORIES_HEAD = "WHAT YOU REMEMBER OF EARLIER SCENES:\n"
+
+
+def memory_line(game: GameState, m: MemoryRecord) -> str:
+    return f"- (scene {m.scene + 1}) {m.text}" + (
+        f" (as {name_of(game, m.claim_by)} told it)" if m.claim_by else ""
+    )
+
+
+def event_line(e: EventRecord) -> str:
+    return f"- [{e.id}] {e.description}"
+
+
+def _left_out(n: int) -> str:
+    return f"(…{n} older events you witnessed are not listed; you remember them only vaguely)"
+
+
+def _with_memories(
+    game: GameState, cid: str, listed: list[EventRecord], omitted: int
+) -> tuple[list[EventRecord], list[MemoryRecord]]:
+    """``K.memories_shown`` with the sizes of the lines as this module renders them (TASK-082: a memory takes the
+    place of raw events by size). The section's head and tail, and the left-out line the events section gains or
+    lengthens, count against the memories, so the two sections are never longer than the events alone."""
+    _, always, _ = K.known(game, cid)
+    overhead = len(MEMORIES_HEAD) + len("\n\n") + len(_left_out(omitted + len(listed))) + 1
+    if omitted:
+        overhead -= len(_left_out(omitted)) + 1
+    return K.memories_shown(
+        game,
+        cid,
+        listed,
+        always,
+        _line_size,
+        lambda m: len(memory_line(game, m)) + 1,
+        overhead,
+    )
+
+
+def _line_size(e: EventRecord) -> int:
+    return len(event_line(e)) + 1  # + the line break
+
+
+def recalled_beside(
+    held: B.Section, recalled: Sequence[EventRecord]
+) -> tuple[list[EventRecord], list[str]]:
+    """TASK-082, ``[facts] in_place_of_recalled``: (the recalled events left once WHAT YOU HOLD, and its rules in the
+    actor's system prompt (``ACTOR_FACTS_RULES``), have taken their place by size, the oldest giving way first; the
+    ids of those that gave way)."""
+    gone = K.give_way(recalled, len(held.render()) + len(ACTOR_FACTS_RULES), _line_size)
+    return [e for e in recalled if e.id not in gone], [e.id for e in recalled if e.id in gone]
+
+
 def memory_sections(
     game: GameState,
     cid: str,
@@ -427,24 +479,20 @@ def memory_sections(
     consolidation: bool = False,
 ) -> list[B.Section]:
     """The actor's memory: EVENTS YOU KNOW ABOUT, and with ``consolidation`` (``[memory]``, TASK-055) before it
-    WHAT YOU REMEMBER OF EARLIER SCENES, which takes the place of that many raw events of the scenes the character
-    has memories of (``K.memories_shown``). Without it, or without memories yet, the one section as before."""
+    WHAT YOU REMEMBER OF EARLIER SCENES, which takes the place of raw events of the scenes the character has memories
+    of, by size (TASK-082, ``K.memories_shown``). Without it, or without memories yet, the one section as before."""
     listed, omitted = K.listed_events(game, cid, settings, mem, recalled)
     _, always, _ = K.known(game, cid)
     out = []
     if consolidation:
-        raw, shown = K.memories_shown(game, cid, listed, always)
+        raw, shown = _with_memories(game, cid, listed, omitted)
         if shown:
             omitted += len(listed) - len(raw)
             listed = raw
             out.append(
                 B.Section(
-                    "WHAT YOU REMEMBER OF EARLIER SCENES:\n",
-                    [
-                        f"- (scene {m.scene + 1}) {m.text}"
-                        + (f" (as {name_of(game, m.claim_by)} told it)" if m.claim_by else "")
-                        for m in shown
-                    ],
+                    MEMORIES_HEAD,
+                    [memory_line(game, m) for m in shown],
                     "\n\n",
                     priority=1,
                     keep=ACTOR_KEEP_MEMORIES,
@@ -466,28 +514,23 @@ def listed_raw(
 ) -> set[str]:
     """The ids of the events the actor's prompt lists raw before any budget cut: EVENTS YOU KNOW ABOUT as
     ``memory_sections`` builds it, and the recalled older events (TASK-067: WHAT YOU HOLD leaves their facts out)."""
-    listed, _ = K.listed_events(game, cid, settings, mem, recalled)
+    listed, omitted = K.listed_events(game, cid, settings, mem, recalled)
     if consolidation:
-        _, always, _ = K.known(game, cid)
-        raw, shown = K.memories_shown(game, cid, listed, always)
-        if shown:
-            listed = raw
+        listed, _ = _with_memories(game, cid, listed, omitted)
     return {e.id for e in listed} | {e.id for e in recalled or ()}
 
 
 def _events_section(listed: Sequence[EventRecord], always: set[str], omitted: int) -> B.Section:
     return B.Section(
         "EVENTS YOU KNOW ABOUT:\n",
-        [f"- [{e.id}] {e.description}" for e in listed],
+        [event_line(e) for e in listed],
         "\n\n",
         priority=1,
         keep=ACTOR_KEEP_EVENTS,
         chunk=10,
         pinned=[e.id in always for e in listed],
         left_out=omitted,
-        omitted=lambda n: (
-            f"(…{n} older events you witnessed are not listed; you remember them only vaguely)"
-        ),
+        omitted=_left_out,
         empty="(nothing recorded)",
     )
 
@@ -1300,7 +1343,7 @@ def actor_user(
             *([held] if held is not None else []),
             B.Section(  # after the stable prefix: this list changes every beat
                 "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n",
-                [f"- [{e.id}] {e.description}" for e in recalled or ()],
+                [event_line(e) for e in recalled or ()],
                 "\n\n",
                 priority=2,
                 keep=ACTOR_KEEP_RECALLED,

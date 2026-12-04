@@ -454,7 +454,7 @@ class MemorySettings:
       cannot be loaded later leaves the cap alone.
     - **Consolidation** (``consolidation``, TASK-055): at a scene's close the record lane writes one to five memories
       for each character who witnessed it (a planner call each, stage ``consolidate``), shown in WHAT YOU REMEMBER OF
-      EARLIER SCENES in place of that many raw events. Off, no call is made and every prompt is as without it.
+      EARLIER SCENES in place of raw events by size (TASK-082). Off, no call is made and every prompt is as without it.
 
     ``embed_model`` (one with a pinned ONNX export, ``nlp.EXPORTS``) and ``embed_threads`` (onnxruntime's CPU threads;
     0: its default) serve recall and ``[facts] asked = "similarity"`` alike.
@@ -571,13 +571,19 @@ class FactsSettings:
     ``chronicler``) lists the open facts about the scene's people, places and things that can end and asks which the
     scene's events show ended; an ending of the kinds it often gets wrong goes to a second call that asks whether the
     fact still stands, and is closed only if not; and an end the chronicler gives per turn closes only the fact its
-    value names. ``"off"``: as before it."""
+    value names. ``"off"``: as before it.
+
+    ``in_place_of_recalled`` (TASK-082): an actor's WHAT YOU HOLD takes the place of its recalled events
+    (``[memory] recall``) by size, the oldest giving way first, so the block adds nothing to the prompt. Off (the
+    default), the block sits beside them: EXP-103.F5 found the recalled events carried more of the asked facts than
+    the block in their place."""
 
     enabled: bool = False
     cadence: str = "turn"
     prompts: tuple[str, ...] = ()
     asked: str = "words"
     close: str = "scene"
+    in_place_of_recalled: bool = False
 
     def __post_init__(self) -> None:
         if self.cadence not in FACT_CADENCES:

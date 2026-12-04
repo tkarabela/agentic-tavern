@@ -4,6 +4,7 @@ guard; reading the memories in the actor prompt; and the lane's log cut by undo,
 import asyncio
 
 from agentic_tavern import replay as R
+from agentic_tavern.game import budget as B
 from agentic_tavern.game import knowledge as K
 from agentic_tavern.game import memory as M
 from agentic_tavern.game import prompts as P
@@ -24,7 +25,7 @@ from agentic_tavern.game.state import Entity, EventRecord, LastAction, MemoryRec
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.llm.models import Models
 from agentic_tavern.models import PLAYER_ID
-from agentic_tavern.settings import MemorySettings, Paths, Settings
+from agentic_tavern.settings import FactsSettings, MemorySettings, Paths, Settings
 from tests.fakes import sheet
 from tests.test_replay import PLANNER, WRITER, Scripted, saved
 
@@ -360,35 +361,110 @@ def test_off_or_without_memories_the_actor_prompt_is_unchanged(game):
     assert actor_prompt(g, consolidation=False) == before
 
 
-def test_memories_take_the_place_of_the_raw_events_of_their_scene(game):
-    g = two_scenes(game)
-    g.memories += [
-        MemoryRecord(
-            id="M0.maine.1",
-            character_id="maine",
-            scene=0,
-            turn=2,
-            text="Lucy paid me forty eddies.",
-            importance=8,
-        ),
-        MemoryRecord(
-            id="M0.maine.2", character_id="maine", scene=0, turn=2, text="I spat.", importance=2
-        ),
-        MemoryRecord(
-            id="M0.maine.3", character_id="maine", scene=0, turn=2, text="A third.", importance=1
-        ),
-        MemoryRecord(id="M0.lucy.1", character_id="lucy", scene=0, turn=2, text="Lucy's own."),
+LONG = ", while the band plays on and the bar fills up with the evening crowd from the docks"
+
+
+def four_long(game):
+    """Scene 0: four long events Maine saw (T1.1 to T4.1); scene 1, the present: one (T5.1)."""
+    texts = [
+        "Lucy pays Maine forty eddies",
+        "Maine spits on the floor",
+        "Lucy laughs",
+        "Maine pays",
     ]
-    text = actor_prompt(g, consolidation=True)
-    assert (
-        "WHAT YOU REMEMBER OF EARLIER SCENES:\n- (scene 1) Lucy paid me forty eddies.\n- (scene 1) I spat."
-        in text
+    for i, (scene, text) in enumerate([*((0, t + LONG) for t in texts), (1, "Kiwi comes in")], 1):
+        game.ledger.append(
+            EventRecord(
+                id=f"T{i}.1",
+                turn=i,
+                scene=scene,
+                actor_ids=["lucy"],
+                witness_ids=["maine", PLAYER_ID],
+                description=text,
+            )
+        )
+        game.knowledge.setdefault("maine", []).append(f"T{i}.1")
+    game.scene_index = 1
+    return game
+
+
+def memory(n: int, text: str, importance: int, cid: str = "maine") -> MemoryRecord:
+    return MemoryRecord(
+        id=f"M0.{cid}.{n}", character_id=cid, scene=0, turn=4, text=text, importance=importance
     )
-    assert "A third." not in text  # two raw events give two places
+
+
+def test_memories_take_the_place_of_the_raw_events_of_their_scene_by_size(game):
+    """TASK-082: the oldest events of a remembered scene give way until they cover the memories; a memory that does
+    not fit is left out, the next that does goes in; the two sections are no longer than the events alone."""
+    g = four_long(game)
+    alone = P.memory_sections(g, "maine")
+    g.memories += [
+        memory(1, "Lucy paid me forty eddies.", 8),
+        memory(2, "A long one. " * 40, 5),  # more than the four events: it cannot fit
+        memory(3, "I spat.", 2),
+        memory(4, "A third.", 1),
+        memory(1, "Lucy's own.", 9, cid="lucy"),
+    ]
+    sections = P.memory_sections(g, "maine", consolidation=True)
+    text = actor_prompt(g, consolidation=True)
+    assert sections[0].render() == (
+        "WHAT YOU REMEMBER OF EARLIER SCENES:\n- (scene 1) Lucy paid me forty eddies.\n"
+        "- (scene 1) I spat.\n- (scene 1) A third.\n\n"
+    )
+    assert "A long one." not in text
     assert "Lucy's own." not in text
-    assert "forty eddies\n" not in text.split("EVENTS YOU KNOW ABOUT")[1].split("\n\n")[0]
-    assert "[T3.1] Kiwi comes in" in text  # the present scene stays raw
-    assert "[T1.1]" not in text and "[T2.1]" not in text
+    assert "[T1.1]" not in text and "[T2.1]" not in text  # the two oldest cover the three memories
+    assert "[T3.1] Lucy laughs" in text and "[T4.1] Maine pays" in text
+    assert "[T5.1] Kiwi comes in" in text  # the present scene stays raw
+    assert "(…2 older events you witnessed are not listed" in text
+    assert sum(len(s.render()) for s in sections) <= len(alone[0].render())
+    assert P.listed_raw(g, "maine", consolidation=True) == {"T3.1", "T4.1", "T5.1"}
+
+
+def test_memories_with_no_room_leave_the_raw_events(game):
+    """Two short events of a remembered scene cannot carry the section's head: the events stay, as with no memory."""
+    g = two_scenes(game)
+    g.memories.append(memory(1, "Lucy paid me forty eddies.", 8))
+    assert actor_prompt(g, consolidation=True) == actor_prompt(g, consolidation=False)
+
+
+def test_a_memory_is_cut_after_two_sentences_and_the_cut_recorded(game, tmp_path):
+    """TASK-082: the consolidation prompt asks for one or two sentences; a longer memory keeps its first two."""
+    assert M.capped("Lucy paid. Dr. Sato saw it. J. Pell left. Then more.") == (
+        "Lucy paid. Dr. Sato saw it.",
+        "J. Pell left. Then more.",
+    )
+    assert M.capped('He said "No." She said "Yes." Fin.') == (
+        'He said "No." She said "Yes."',
+        "Fin.",
+    )
+    assert M.capped("One long one; paid 4.50, no end") == ("One long one; paid 4.50, no end", "")
+    long = f"{PROMISE}. She meant it. Kael doubted it."
+    play_closing(game, tmp_path, _json(memories(long)) * 2)
+    steps = [s for s in consolidate_steps(game) if s.data["memories"]]
+    assert steps
+    for s in steps:
+        mid = s.data["memories"][0]["id"]
+        assert s.data["memories"][0]["text"] == f"{PROMISE}. She meant it."
+        assert s.data["cut"] == {mid: "Kael doubted it."}
+    assert all(m.text == f"{PROMISE}. She meant it." for m in game.memories)
+
+
+def test_the_held_block_takes_the_place_of_recalled_events_by_size_only_when_asked():
+    """TASK-082, [facts] in_place_of_recalled (off by default): the oldest recalled events give way to the block and
+    its rules in the system prompt."""
+    assert not FactsSettings().in_place_of_recalled
+    recalled = [
+        EventRecord(id=f"T{i}.1", turn=i, scene=0, description="x" * (41 - len(str(i))))
+        for i in range(1, 21)
+    ]  # each line 50 characters with its line break
+    block = B.Section("WHAT YOU HOLD:\n", ["- " + "y" * 60], "\n\n")  # 79 characters
+    need = 79 + len(P.ACTOR_FACTS_RULES)
+    left, gone = P.recalled_beside(block, recalled)
+    assert len(gone) == -(-need // 50)
+    assert gone == [e.id for e in recalled[: len(gone)]]
+    assert left == recalled[len(gone) :]
 
 
 def test_the_token_rules_take_possessives_spelled_words_and_compatibility_forms():
