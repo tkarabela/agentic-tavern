@@ -34,6 +34,8 @@ EVIDENCE_EVENTS = 3  # per proposing NPC: earlier player-established events show
 # share of the best event's score. A recalled fact stands well above the rest (0.3.1 + NLP games: 35 vs 17).
 EVIDENCE_MIN_SCORE = 8.0
 EVIDENCE_RELATIVE = 0.5
+# TASK-087: before those, the first telling of each coined word the NPC says (``first_tellings``), at most this many
+EVIDENCE_COINED = 4
 # A character saying it does not remember, or that the player never told it something. Listed only within its scene:
 # carried on as memory, a (possibly mistaken) denial outlives the fact it denies (0.3.1 + NLP long games).
 MEMORY_DENIAL = re.compile(
@@ -386,7 +388,49 @@ def proposal_evidence(game: GameState, cid: str, proposal: ActorProposal) -> lis
             scored.append((score, e))
     scored.sort(key=lambda x: (-x[0], -x[1].turn))
     floor = scored[0][0] * EVIDENCE_RELATIVE if scored else 0.0
-    return [e for score, e in scored[:EVIDENCE_EVENTS] if score >= floor]
+    best = [e for score, e in scored[:EVIDENCE_EVENTS] if score >= floor]
+    first = first_tellings(game, proposal, events, docs, df)
+    return [*first, *(e for e in best if e not in first)]
+
+
+def first_tellings(
+    game: GameState,
+    proposal: ActorProposal,
+    events: Sequence[EventRecord],
+    docs: Sequence[set[str]],
+    df: dict[str, int],
+) -> list[EventRecord]:
+    """TASK-087: for each coined word the NPC says (``distinctive`` in its speech, key phrase, exact words, action and
+    reveals, a character's name aside), the oldest of ``events`` that holds it: where the player first said it. The
+    rarest words first, at most ``EVIDENCE_COINED``.
+
+    The summed-rarity ranking above misses that event when the word is repeated in play (re-asked, restated) and the
+    proposal is long: an actor that said the plant had it rejected or dropped by the adjudicator in 61 of EXP-107's
+    probe turns, each time with the plant event missing from NPC MEMORY, and kept it in 88 % of replayed calls with the
+    event listed (EXP-108)."""
+    said = " ".join(
+        [
+            proposal.speech_intent,
+            proposal.key_phrase,
+            proposal.exact_words,
+            proposal.action,
+            *(r.fact for r in proposal.reveals),
+        ]
+    )
+    names = _words(game.player.name)
+    for c in [*game.base.characters, *game.extras]:
+        names |= _words(c.name)
+    coined = sorted(
+        (w for w in distinctive(said, initial=True) - names if df.get(w)), key=lambda w: (df[w], w)
+    )
+    out: list[EventRecord] = []
+    for w in coined:
+        e = next(e for e, d in zip(events, docs, strict=True) if w in d)
+        if e not in out:
+            out.append(e)
+        if len(out) == EVIDENCE_COINED:
+            break
+    return out
 
 
 # --- the leak guard (TASK-055.3) ------------------------------------------------------------------
