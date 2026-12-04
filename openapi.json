@@ -6470,7 +6470,7 @@
         "type": "object"
       },
       "MemoryTrace": {
-        "description": "[nlp] memory: the older events recalled for an actor.",
+        "description": "[memory] recall: the older events recalled for an actor.",
         "properties": {
           "candidates": {
             "default": 0,

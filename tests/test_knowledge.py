@@ -110,7 +110,7 @@ def test_only_the_newest_reveals_are_always_listed(game):
     assert "told 36\n" in text and "told 60" in text and "told 35\n" not in text + "\n"
     for n in range(61, 161):  # however many more
         add(n)
-        listed, _ = K.listed_events(game, "lucy", small, P.DEFAULT_NLP)
+        listed, _ = K.listed_events(game, "lucy", small, P.DEFAULT_MEMORY)
         assert len(listed) <= 1 + K.ALWAYS_REVEALS + small.actor_recent_events
 
 

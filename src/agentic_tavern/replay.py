@@ -9,8 +9,8 @@ from the game's trace files (``llm.replay``). A game recorded by this engine rep
 engine change the replay lists where the requests drifted (``Divergence``) and how the resulting state differs.
 
 What a replay cannot reproduce is masked when states are compared: wall-clock times (``created_at``, step
-``seconds``, call ``latency_s`` and ``first_token_s``, the ``ms`` of the [nlp] stages' traces), the change counters (``seq``, ``epoch``) and the trace keys
-built from them, and the swipe and busy flags. The settings matter: replay with the ``tavern.toml`` the game was
+``seconds``, call ``latency_s`` and ``first_token_s``, the ``ms`` of the local model's traces), the change counters
+(``seq``, ``epoch``) and the trace keys built from them, and the swipe and busy flags. The settings matter: replay with the ``tavern.toml`` the game was
 played with (its per-stage parameters are part of each request), else every call shows a ``params`` divergence.
 
 ``--until N --save DIR`` stops after turn N and saves the state there: a game can then be forked at any turn, however
@@ -322,8 +322,9 @@ CALL_MASK: frozenset[str] = frozenset({"replayed"})
 
 
 def _mask_timings(data: object) -> None:
-    """Drop the wall-clock ``ms`` of the [nlp] stages' traces from a step's data (an actor's ``memory``, the commit's
-    ``nlp_names``, the editor's ``nlp``): the time a model took is not part of the game's state."""
+    """Drop the wall-clock ``ms`` of the local model's traces from a step's data (an actor's ``memory``; in games
+    before TASK-079 also the commit's ``nlp_names`` and the editor's ``nlp``): the time a model took is not part of
+    the game's state."""
     if not isinstance(data, dict):
         return
     nlp, names = data.get("nlp"), data.get("nlp_names")

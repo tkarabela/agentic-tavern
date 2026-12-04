@@ -7,7 +7,7 @@ from agentic_tavern.llm.client import TIMEOUT_S, LLMClient, clean_prose
 from agentic_tavern.llm.models import Models, ModelsProvider
 from agentic_tavern.settings import (
     GameSettings,
-    NlpSettings,
+    MemorySettings,
     Paths,
     ServerSettings,
     SettingsError,
@@ -24,7 +24,7 @@ def _load(tmp_path, text: str) -> S.Settings:
 
 def test_without_a_file_there_are_defaults_but_no_models(tmp_path):
     settings = load_settings(Paths.under(tmp_path))
-    assert settings.game == GameSettings() and settings.nlp == NlpSettings()
+    assert settings.game == GameSettings() and settings.memory == MemorySettings()
     assert settings.server == ServerSettings()
     with pytest.raises(SettingsError, match=r"\[planner\]"):
         settings.models()
@@ -128,27 +128,85 @@ def test_game_settings(tmp_path):
             _load(tmp_path, f"[game]\n{bad}\n")
 
 
-def test_nlp_settings(tmp_path):
-    assert not NlpSettings().enabled
-    s = _load(tmp_path, "[nlp]\nmemory = true\nmoment_threshold = 1\nmemory_recent = 40\n").nlp
-    assert s.memory and s.enabled and s.moment_threshold == 1.0 and s.memory_recent == 40
+def test_memory_settings(tmp_path):
+    assert not MemorySettings().recalls
+    s = _load(
+        tmp_path, '[memory]\nrecall = "similarity"\nrecall_recent = 40\nconsolidation = true\n'
+    ).memory
+    assert s.recalls and s.recall_recent == 40 and s.consolidation and s.recall_chunk == 10
     for bad in (
-        "memory = 1",
-        "memory_recent = true",
-        "memory_recent = -1",
-        "nli_model = 3",
+        'recall = "yes"',
+        "recall = true",
+        "recall_recent = true",
+        "recall_recent = -1",
+        "recall_chunk = 0",
+        "embed_model = 3",
         "colour = 1",
-        "moment_threshold = 2",
     ):
+        with pytest.raises(SettingsError, match=r"\[memory\]"):
+            _load(tmp_path, f"[memory]\n{bad}\n")
+
+
+# TASK-079: [nlp]'s old keys, and the same settings in [memory]'s new ones
+OLD_NLP = (
+    "[nlp]\nmemory = true\nmemory_recent = 20\nmemory_chunk = 5\n"
+    'embed_model = "some/model"\nthreads = 4\n'
+    "[memory]\nconsolidation = true\n"
+)
+NEW_MEMORY = (
+    '[memory]\nrecall = "similarity"\nrecall_recent = 20\nrecall_chunk = 5\n'
+    'embed_model = "some/model"\nembed_threads = 4\nconsolidation = true\n'
+)
+
+
+def test_the_old_nlp_keys_load_to_the_same_settings(tmp_path):
+    old, new = _load(tmp_path, OLD_NLP), _load(tmp_path, NEW_MEMORY)
+    assert old == new and new.memory.recalls and new.memory.embed_threads == 4
+    assert _load(tmp_path, "[nlp]\nmemory = false\n") == _load(tmp_path, "")
+    assert _load(tmp_path, "[nlp]\nmemory = false\n").memory.recall == "recent"
+
+
+def test_an_old_key_beside_its_new_one_is_an_error_naming_both(tmp_path):
+    for old, new in (
+        ("memory = true", 'recall = "similarity"'),
+        ("memory_recent = 20", "recall_recent = 20"),
+        ("threads = 2", "embed_threads = 2"),
+        ('embed_model = "a"', 'embed_model = "a"'),
+    ):
+        key, new_key = old.split(" =")[0], new.split(" =")[0]
+        with pytest.raises(SettingsError, match=rf"\[nlp\] {key} and \[memory\] {new_key}"):
+            _load(tmp_path, f"[nlp]\n{old}\n[memory]\n{new}\n")
+
+
+def test_old_nlp_keys_are_checked_and_noted_once(tmp_path, monkeypatch, caplog):
+    for bad in ("memory = 1", "memory_recent = true", "colour = 1"):
         with pytest.raises(SettingsError, match=r"\[nlp\]"):
             _load(tmp_path, f"[nlp]\n{bad}\n")
+    monkeypatch.setattr(S, "_noted", set())
+    with caplog.at_level("WARNING", logger="agentic_tavern.settings"):
+        _load(tmp_path, OLD_NLP)
+        _load(tmp_path, OLD_NLP)
+    notes = [r.getMessage() for r in caplog.records]
+    assert sum("[nlp] memory is now [memory] recall" in n for n in notes) == 1
+    assert sum("[nlp] threads is now [memory] embed_threads" in n for n in notes) == 1
+
+
+def test_the_removed_checks_load_with_a_note(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(S, "_noted", set())
+    old = (
+        "[nlp]\nnames = true\nagency = true\nmoments = true\n"
+        'ner_model = "en_core_web_trf"\nnli_model = "x"\nnli_int8 = true\nmoment_threshold = 0.8\n'
+    )
+    with caplog.at_level("WARNING", logger="agentic_tavern.settings"):
+        assert _load(tmp_path, old) == _load(tmp_path, "")
+    assert "[nlp] moments: that check was removed (TASK-079)" in caplog.text
 
 
 def test_the_example_file_holds_the_defaults():
     example = load_settings(
         Paths.from_env({"TAVERN_CONFIG": str(S.PROJECT_ROOT / "tavern.example.toml")})
     )
-    assert example.game == GameSettings() and example.nlp == NlpSettings()
+    assert example.game == GameSettings() and example.memory == MemorySettings()
     assert example.server == ServerSettings()
     assert (
         example.planner is not None and example.planner.roles

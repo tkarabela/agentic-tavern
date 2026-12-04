@@ -13,8 +13,7 @@ from agentic_tavern.game.llm_schemas import (
 )
 from agentic_tavern.game.stages.validate import validate_turn
 from agentic_tavern.llm.client import LLMError
-from agentic_tavern.settings import NlpSettings, Settings
-from tests.fakes import NO_EDITOR, SETTINGS, FakeLLM, last_prose, models, sheet
+from tests.fakes import NO_EDITOR, FakeLLM, last_prose, models, sheet
 
 
 def test_agency_violations():
@@ -241,34 +240,6 @@ def test_unnamed_speakers_keep_their_own_label(game):
     assert "- the archivist: clips a badge" in note
     assert validate_turn(game, {}, Adjudication(beat_sheet=s)) == []
     assert W.sheet_speakers(game, s) == []
-
-
-def test_model_hints_reach_the_editor_and_never_force_a_rewrite(game, monkeypatch):
-    from agentic_tavern import nlp
-
-    hints = Settings(paths=SETTINGS.paths, nlp=NlpSettings(agency=True, moments=True))
-    monkeypatch.setattr(nlp, "agency", lambda s, text, player, typed: ["You draw your knife."])
-    monkeypatch.setattr(nlp, "moment_scores", lambda s, prose, player, hyps: [0.95] * len(hyps))
-    planner = FakeLLM({"continuity": [ContinuityCheck(verdict="ok")]})
-    writer = FakeLLM({}, prose=['Lucy leans in. "What is it worth?" You draw your knife.'])
-    beat = sheet(moments=[Moment(who="lucy", does="leans in", says="asks what it is worth")])
-    asyncio.run(narration.write_prose(game, models(planner, writer, hints), beat, player_text="hi"))
-    step = next(e.step for e in game.transcript if e.kind == "step" and e.step.name == "continuity")
-    user = step.calls[0].messages[0]["content"]
-    assert "…You draw your knife.…" in user
-    assert (
-        "MAY BE MISSING FROM THE PROSE" in user
-        and "- Lucy Kushinada: leans in; says: asks what it is worth" in user
-    )
-    assert step.data["nlp"]["agency"]["hits"] and step.data["nlp"]["moments"]["scores"] == [0.95]
-    assert not step.data["rewrite"] and len(writer.prose_messages) == 1
-    # without the editor, a model-only suspect is not a problem
-    no_editor = Settings(paths=SETTINGS.paths, game=NO_EDITOR.game, nlp=hints.nlp)
-    writer = FakeLLM({}, prose=['Lucy leans in. "What is it worth?" You draw your knife.'])
-    asyncio.run(
-        narration.write_prose(game, models(FakeLLM({}), writer, no_editor), beat, player_text="hi")
-    )
-    assert len(writer.prose_messages) == 1
 
 
 def test_constrained_speech_reaches_the_writer_as_exact_words(game):

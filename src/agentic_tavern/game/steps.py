@@ -161,7 +161,7 @@ class SchedulerStep(BaseModel):
 
 
 class MemoryTrace(BaseModel):
-    """[nlp] memory: the older events recalled for an actor."""
+    """[memory] recall: the older events recalled for an actor."""
 
     recalled: list[str] = []
     candidates: int = 0
@@ -207,7 +207,9 @@ class CommitStep(BaseModel):
         str
     ] = []  # TASK-036: the gauges' changes, each with its cause, and the thresholds crossed
     clock: list[str] = []  # TASK-042: the clock's step, the times set, and the label rendered
-    nlp_names: dict[str, Any] = {}  # [nlp] names: the trace of the NER run over the player's speech
+    nlp_names: dict[
+        str, Any
+    ] = {}  # before TASK-079 ([nlp] names): the NER run over the speech; now empty
 
 
 class WriterStep(BaseModel):
@@ -231,7 +233,7 @@ class ContinuityStep(BaseModel):
     final: bool = False
     rewrite_on: ReviewMode | Literal[""] = ""  # empty: not recorded (before the re-check)
     llm: bool = True  # whether the planner editor ran (TAVERN_CONTINUITY_CHECK)
-    nlp: dict[str, Any] = {}  # [nlp] agency / moments traces
+    nlp: dict[str, Any] = {}  # before TASK-079 ([nlp] agency, moments): their traces; now empty
     unshown: list[
         UnshownEvent
     ] = []  # TASK-060: the events the editor named as not shown in this draft

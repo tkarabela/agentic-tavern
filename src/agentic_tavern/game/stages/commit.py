@@ -4,7 +4,6 @@ state, pacing, the arc state machine). It runs before the writer, so a writer fa
 import re
 from typing import TYPE_CHECKING
 
-from agentic_tavern import nlp
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
 from agentic_tavern.game import places as PL
@@ -58,32 +57,10 @@ if TYPE_CHECKING:
     from . import Turn
 
 
-async def speech_names(
-    ctx: TurnContext, action: PlayerAction
-) -> tuple[dict[str, list[str]] | None, dict]:
-    """[nlp] names: NER over the player's speech, by utterance (None if the model cannot run: the heuristic)."""
-    out: dict[str, list[str]] = {}
-    trace: dict = {}
-    for words in {action.speech.strip(), action.private_speech.strip()} - {""}:
-        found, ms = await nlp.run(nlp.names, ctx.nlp, words)
-        if found is None:
-            return None, {"error": "model unavailable"}
-        out[words] = found
-        trace[words[:80]] = {"names": found, "ms": ms}
-    return out, trace
-
-
-def not_cast(names: list[str], cast: list[str]) -> list[str]:
-    """Names that are not (made only of words of) the cast's or the player's names."""
-    words = {w.lower() for c in cast for w in re.findall(r"[\w'-]+", c)}
-    return [n for n in names if not all(w.lower() in words for w in re.findall(r"[\w'-]+", n))]
-
-
 def _unrecorded_speech(
     game: GameState,
     action: PlayerAction,
     res: Adjudication,
-    names: dict[str, list[str]] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """The player's words that name something (a person, a place, a thing they coined) no accepted event mentions,
     with who heard them. The adjudicator should record such facts; this is the backstop that keeps the names."""
@@ -98,11 +75,7 @@ def _unrecorded_speech(
         (speech, audience(game)),
         (private, [*action.private_to_ids, PLAYER_ID]),
     ):
-        # NER adds what the regex misses (a one-word name opening a sentence) but misses coined names the regex keeps
-        # ("the Ashwren Page"; 0.3.1 + NLP long games), so it only ever adds to the regex
         found = proper_nouns(words, exclude=cast)
-        if names is not None and words in names:
-            found = list(dict.fromkeys([*not_cast(names[words], cast), *found]))
         if any(not re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", recorded) for n in found):
             out.append((words, heard))
     return out
@@ -118,12 +91,10 @@ def commit(
     proposals: dict[str, ActorProposal],
     res: Adjudication,
     action: PlayerAction | None = None,
-    names: dict[str, list[str]] | None = None,
     chapter_turns: int = 0,
 ) -> CommitStep:
     """Apply an adjudicated beat to the state. ``action`` is the player's interpreted input (None: a beat without one).
 
-    ``names``: the names in the player's speech found by NER (``[nlp] names``), by utterance; None: the heuristic.
     ``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none).
     """
     ooc = action.ooc_request if action else OOCRequest.NONE
@@ -217,7 +188,7 @@ def commit(
     gauges += G.apply(game, res.gauge_changes, res.accepted_events)
 
     whisper = action.private_speech.strip() if action else ""
-    for words, heard in _unrecorded_speech(game, action, res, names) if action else []:
+    for words, heard in _unrecorded_speech(game, action, res) if action else []:
         add_event(
             f'{game.player.name} said: "{words}"',
             [PLAYER_ID],
@@ -611,13 +582,11 @@ def commit(
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     async with step(game, StepKind.COMMIT) as st:
-        names, names_trace = await speech_names(ctx, turn.action) if ctx.nlp.names else (None, {})
         changes = commit(
             game,
             turn.proposals,
             turn.res,
             turn.action,
-            names=names,
             chapter_turns=ctx.game.chapter_turns,
         )
         changes.planned_exits = [P.name_of(game, c) for c in turn.exits]
@@ -628,7 +597,6 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
         if changes.scene_closed:
             # TASK-055: the closed scene's record work goes to the lane, after the prose (TASK-072: after its facts)
             queue_scene(game, ctx, game.scene_index - 1)
-        changes.nlp_names = names_trace
         lines = changes.model_dump(exclude={"kind", "nlp_names"})
         st.summary = (
             "; ".join(f"{k}: {len(v) if isinstance(v, list) else v}" for k, v in lines.items() if v)
