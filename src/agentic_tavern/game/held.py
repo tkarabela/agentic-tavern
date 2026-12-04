@@ -422,8 +422,9 @@ def actor_block(
     "similarity", TASK-070); None: the turn's words choose."""
     texts = list(texts)
     listed = set(listed)
-    # what the actor knows, and what its prompt shows it of where it is (the place, who is here)
-    known_text = K.viewer_text(game, cid) + "\n" + P.public_scene(game, viewer=cid)
+    # what the actor knows, and what its prompt shows it of where it is (the place, who is here); one guard for every
+    # line (TASK-081)
+    guard = K.Guard(game, cid, K.viewer_text(game, cid) + "\n" + P.public_scene(game, viewer=cid))
     data = FactsShown(asked_by="similarity" if sims is not None else "words")
     clean = []
     chosen: set[str] = set()
@@ -434,7 +435,7 @@ def actor_block(
         if f.event_id in listed and f.predicate not in _NAMES:
             data.listed.append(f.id)
             continue
-        leaks = K.leaks(game, cid, body, known_text)
+        leaks = guard.leaks(body)
         if leaks:
             data.guarded.append(LeftOut(fact=f.id, span=leaks[0].span, reason=leaks[0].reason))
             continue

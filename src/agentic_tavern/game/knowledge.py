@@ -7,6 +7,7 @@ transcript, what it can see the player carry, and which earlier events back an N
 turns these into text.
 """
 
+import functools
 import math
 import re
 import unicodedata
@@ -403,8 +404,58 @@ def _entity_names(game: GameState) -> list[str]:
     return names
 
 
+# a long game has more names and words than ``re``'s own cache of patterns holds (TASK-081)
+@functools.lru_cache(maxsize=8192)
 def phrase(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+
+
+# the only characters ``re.IGNORECASE`` matches with an ASCII letter besides its two cases, and the only one whose lower
+# case is two characters ('İ'): folded to the letter, a text keeps its length and every place a name may match
+_ASCII_FOLD = str.maketrans({"İ": "i", "ı": "i", "ſ": "s", "K": "k"})  # noqa: RUF001 - deliberate look-alikes
+_NOT_ASCII = re.compile(r"[^\x00-\x7f]+")
+
+
+@functools.lru_cache(maxsize=16)
+def _named_in(text: str, names: tuple[str, ...]) -> frozenset[str]:
+    """The ``names`` that ``phrase`` finds in ``text``, worked out with fewer searches of it. TASK-081: a search of a
+    long game's whole known text (276k characters at turn 290) for each of the registry's names held the event loop
+    for seconds at a time. A name is first looked for in a folded copy of the text, and ``phrase`` is tried only where
+    it may match; a name with other characters, only if its longest ASCII run is there. The result is the same, and
+    kept for the next guard of the same viewer (consolidation checks each memory of a character with what it knows)."""
+    folded = text.translate(_ASCII_FOLD).lower()
+    out = set()
+    for name in names:
+        if not name.isascii():
+            # a match holds the name's longest ASCII run too, where the folded text has it in lower case
+            run = max(_NOT_ASCII.split(name), key=len).lower()
+            if (not run or run in folded) and phrase(name).search(text):
+                out.add(name)
+            continue
+        low = name.lower()
+        at = folded.find(low)
+        while at >= 0:
+            if phrase(name).match(text, at):
+                out.add(name)
+                break
+            at = folded.find(low, at + 1)
+    return frozenset(out)
+
+
+_DISTINCTIVE: dict[
+    str, set[str]
+] = {}  # an event's description: its ``distinctive`` tokens (never changed in place)
+_DISTINCTIVE_KEPT = 50_000
+
+
+def _event_tokens(description: str) -> set[str]:
+    """``distinctive(description)``, kept: the guards of one turn ask for the same events' tokens (TASK-081)."""
+    found = _DISTINCTIVE.get(description)
+    if found is None:
+        if len(_DISTINCTIVE) >= _DISTINCTIVE_KEPT:
+            _DISTINCTIVE.clear()
+        found = _DISTINCTIVE[description] = distinctive(description)
+    return found
 
 
 # a word spelled out letter by letter, as a board or a code spells it: 'W-A-T-E-R', 'K, A, E, L', 'S. A. L. T'
@@ -482,43 +533,87 @@ class Leak(NamedTuple):
     reason: str
 
 
+class Guard:
+    """The leak guard of one viewer, for checking several of its texts in a row (``leaks``). What does not depend on
+    the text checked (the tokens of what the viewer knows, the events it does not know and their tokens, the names its
+    text never has) is worked out once, on first need. TASK-081: worked out again for each of an actor's held facts,
+    it held the server's event loop for about a minute a turn by turn 270 of a long game (EXP-105.F4). The game must
+    not change while a guard is in use."""
+
+    def __init__(
+        self,
+        game: GameState,
+        viewer: str,
+        known_text: str | None = None,
+        known_tokens: set[str] | None = None,
+    ) -> None:
+        self.game = game
+        self.knows = known_text if known_text is not None else viewer_text(game, viewer)
+        ids = set(game.knowledge.get(viewer, []))
+        self.hidden = [e for e in game.ledger if e.id not in ids]
+        self._known_tokens = known_tokens  # ``tokens(knows)``, when the caller has it
+        self._names: list[re.Pattern[str]] | None = None  # the registry's names ``knows`` never has
+        self._named: dict[
+            int, list[EventRecord]
+        ] = {}  # by index in _names: the hidden events with the name
+        self._tokens: list[set[str]] = []  # by index in hidden: the event's distinctive tokens
+        self._index: dict[
+            str, list[int]
+        ] = {}  # a token: the indexes of the hidden events that have it
+
+    def _setup(self) -> None:
+        if self._known_tokens is None:
+            self._known_tokens = tokens(self.knows)
+        names = tuple(_entity_names(self.game))
+        known = _named_in(self.knows, names)
+        self._names = [phrase(name) for name in names if name not in known]
+        self._tokens = [_event_tokens(e.description) for e in self.hidden]
+        for i, toks in enumerate(self._tokens):
+            for tok in toks:
+                self._index.setdefault(tok, []).append(i)
+
+    def leaks(self, text: str) -> list[Leak]:
+        """``leaks`` of ``text``, for this guard's viewer."""
+        if not self.hidden or not text.strip():
+            return []
+        if self._names is None:
+            self._setup()
+        names, known_tokens = self._names or [], self._known_tokens or set()
+        out: list[Leak] = []
+        seen: set[str] = set()
+
+        def report(span: str, where: list[EventRecord]) -> None:
+            if span.lower() in seen:
+                return
+            seen.add(span.lower())
+            out.append(
+                Leak(
+                    span,
+                    f"only in events the character does not know ({', '.join(e.id for e in where[:3])})",
+                )
+            )
+
+        for n, pattern in enumerate(names):
+            if m := pattern.search(text):
+                if n not in self._named:
+                    self._named[n] = [e for e in self.hidden if pattern.search(e.description)]
+                if self._named[n]:
+                    report(m.group(), self._named[n])
+        mine = distinctive(text, initial=True) - known_tokens
+        if mine:
+            found: dict[str, list[EventRecord]] = {}
+            # the hidden events in their order, as if each were searched; those with none of the tokens add nothing
+            for i in sorted({i for tok in mine for i in self._index.get(tok, ())}):
+                for tok in self._tokens[i] & mine:
+                    found.setdefault(tok, []).append(self.hidden[i])
+            for tok, where in found.items():
+                m = phrase(tok).search(text)
+                report(m.group() if m else tok, where)
+        return out
+
+
 def leaks(game: GameState, viewer: str, text: str, known_text: str | None = None) -> list[Leak]:
     """The spans of ``text`` that ``viewer`` cannot know: a registry name or alias, a capitalised name, a number or a
     code that occurs in events of the game ``viewer`` does not know, and nowhere in what it knows (``viewer_text``;
-    ``known_text`` passes it in when one viewer's texts are checked in a row)."""
-    knows = known_text if known_text is not None else viewer_text(game, viewer)
-    ids = set(game.knowledge.get(viewer, []))
-    hidden = [e for e in game.ledger if e.id not in ids]
-    if not hidden or not text.strip():
-        return []
-    known_tokens = tokens(knows)
-    out: list[Leak] = []
-    seen: set[str] = set()
-
-    def report(span: str, where: list[EventRecord]) -> None:
-        if span.lower() in seen:
-            return
-        seen.add(span.lower())
-        out.append(
-            Leak(
-                span,
-                f"only in events the character does not know ({', '.join(e.id for e in where[:3])})",
-            )
-        )
-
-    for name in _entity_names(game):
-        pattern = phrase(name)
-        if (m := pattern.search(text)) and not pattern.search(knows):
-            where = [e for e in hidden if pattern.search(e.description)]
-            if where:
-                report(m.group(), where)
-    mine = distinctive(text, initial=True) - known_tokens
-    if mine:
-        found: dict[str, list[EventRecord]] = {}
-        for e in hidden:
-            for tok in distinctive(e.description) & mine:
-                found.setdefault(tok, []).append(e)
-        for tok, where in found.items():
-            m = phrase(tok).search(text)
-            report(m.group() if m else tok, where)
-    return out
+    ``known_text`` passes it in). Several texts of one viewer in a row are checked with one ``Guard``."""
+    return Guard(game, viewer, known_text).leaks(text)
