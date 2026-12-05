@@ -416,6 +416,8 @@ class Chapter(BaseModel):
     ending: str = ""
     arc: DirectorArc = Field(default_factory=DirectorArc)
     milestone_status: dict[str, MilestoneStatus] = {}
+    # TASK-089: with the fact store off, the set times, deadlines, standing terms and promises still open as it ended
+    open_terms: list[str] = []
 
 
 class LastAction(BaseModel):

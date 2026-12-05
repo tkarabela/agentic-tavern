@@ -4,7 +4,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agentic_tavern.game.context import TurnContext
-from agentic_tavern.game.llm_schemas import AsksList, BeatSheet, ContinuityCheck, Moment, TimeAway
+from agentic_tavern.game.llm_schemas import (
+    AsksList,
+    BeatSheet,
+    ContinuityCheck,
+    Moment,
+    OpenTerms,
+    TimeAway,
+)
 from agentic_tavern.llm.models import Models
 from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.settings import GameSettings, LLMConfig, Paths, Settings
@@ -61,6 +68,8 @@ class FakeLLM:
             return ContinuityCheck()
         if stage == "asks" and not self.outputs.get("asks"):
             return AsksList()
+        if stage == "terms" and not self.outputs.get("terms"):
+            return OpenTerms()
         if stage == "time_away" and not self.outputs.get("time_away"):
             return TimeAway()
         result = self.outputs[stage].pop(0)

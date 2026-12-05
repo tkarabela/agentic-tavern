@@ -1827,6 +1827,11 @@ export interface components {
       /** Number */
       number: number;
       /**
+       * Open Terms
+       * @default []
+       */
+      open_terms: string[];
+      /**
        * Summary
        * @default
        */
