@@ -31,7 +31,8 @@ use = "cloud"
 
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
-# arc_planner, outcome, promote, asks, consolidate, chronicler, and the ingestion stages analyze, characters, player, director.
+# arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler, and the ingestion stages analyze,
+# characters, player, director.
 # Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]), and use = "<name>" to run the stage on
 # another model. A stage on another model takes that model's settings, then its own table's; the [planner] settings
 # are for the planner's model and do not reach it. A profile that is local except for the director:
@@ -41,8 +42,9 @@ use = "cloud"
 # max_tokens: a structured answer's cap, thinking included. By default 16000, or a quarter of a smaller context
 # (8192 on 32k), so the prompt keeps the rest; raise it per stage for a model that thinks longer on a small context.
 # Reasoning models spend most of their time thinking, so this is the main latency lever. The tuned cloud profile:
-# no thinking for the interpreter, low effort for the actor, adjudicator, continuity and asks stages, and the provider's
-# default for the rest (director, arc_planner, opening, chapter_opening, epilogue, answer) and for the writer.
+# no thinking for the interpreter, low effort for the actor, adjudicator, continuity, asks, arc_planner and
+# choice_check stages, and the provider's default for the rest (director, opening, chapter_opening, epilogue, answer)
+# and for the writer.
 # Each backend names the setting differently, and some ignore a form they do not know without an error, so check
 # the reasoning tokens in a trace after changing it. The lines below are for opencode go through LiteLLM, which
 # refuses `thinking` and `reasoning_effort` unless they are listed in `allowed_openai_params`.
@@ -58,6 +60,11 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 [planner.roles.continuity]       # a checklist review
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.asks]             # the list of what each NPC asked for, rebuilt every few turns after the prose
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+[planner.roles.arc_planner]      # the next chapter's plan: at the provider's default it thought to its 16000 cap on a
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+# third of the closes; at low effort on DeepSeek Flash none of 51 (TASK-088)
+[planner.roles.choice_check]     # after the arc planner: does its plan put a choice made to the player again
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }

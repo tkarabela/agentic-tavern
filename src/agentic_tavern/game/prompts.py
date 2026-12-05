@@ -17,7 +17,7 @@ import re
 from typing import TYPE_CHECKING
 
 from agentic_tavern.cards import render_macros
-from agentic_tavern.models import PLAYER_ID, CharacterRecord
+from agentic_tavern.models import PLAYER_ID, CharacterRecord, DirectorArc
 from agentic_tavern.prompts import MILESTONE_WEIGHT_RULE, player_profile_text
 from agentic_tavern.settings import GameSettings, MemorySettings
 
@@ -2419,6 +2419,41 @@ def last_scene(game: GameState) -> str:
     return f"{LAST_SCENE_HEAD}\n" + "\n".join(lines) + "\n\n" if lines else ""
 
 
+def chapter_ending(game: GameState) -> str:
+    """How the chapter ended, as the arc planner's input opens: the ended arc, its ending, the player's last turns, the
+    last scene and the open terms. Also the choice check's evidence (TASK-088.3)."""
+    return (
+        f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
+        f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
+        f"{last_scene(game)}"
+        f"{open_terms_section(game)}"
+    )
+
+
+CHOICE_CHECK_SYSTEM = """You check the plan for the next chapter of an interactive story against how the last chapter \
+ended. A choice the player character made in the ended chapter (a yes or no given, a name put down or refused, who \
+speaks or signs, a thing given away or kept, a debt paid) is made. The new chapter may ask what follows from it, raise \
+its cost, or have others react to it; it must not put the same choice to the player again as if it were still open.
+Read the ending's evidence and list the choices the player made in it. Then read the plan's central question, each \
+milestone and each possible ending, and name every one that puts one of those choices back to the player as still \
+open: asks them again to say yes or no to the same thing, to sign or not, to choose again who speaks, or offers an \
+ending in which the choice is taken back. A new decision about something new is fine; a decision that only follows \
+from the choice is fine. When in doubt, it is fine."""
+
+
+def choice_check_user(ending: str, arc: DirectorArc) -> str:
+    """TASK-088.3: the choice check's input: how the chapter ended (``chapter_ending``) and the plan's questions."""
+    lines = [f"CENTRAL QUESTION: {arc.central_question}", "MILESTONES:"]
+    lines += [
+        f"- '{m.title}': {m.summary} | done when: {m.completion_condition}" for m in arc.milestones
+    ]
+    lines += [
+        "POSSIBLE ENDINGS:",
+        *(f"- '{e.title}': {e.description}" for e in arc.possible_endings),
+    ]
+    return f"THE ENDING'S EVIDENCE:\n{ending.strip()}\n\nTHE PLAN:\n" + "\n".join(lines)
+
+
 def chapter_user(game: GameState) -> str:
     used = set(game.used_surprise_ids)
     npcs = [
@@ -2436,10 +2471,7 @@ def chapter_user(game: GameState) -> str:
         if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     ]
     return (
-        f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
-        f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
-        f"{last_scene(game)}"
-        f"{open_terms_section(game)}"
+        f"{chapter_ending(game)}"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"

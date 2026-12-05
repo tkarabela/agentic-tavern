@@ -2,6 +2,7 @@
 OpenAI-compatible endpoint, with retries and trace capture; its online check and context size."""
 
 import asyncio
+import inspect
 import json
 import re
 import time
@@ -37,7 +38,7 @@ from .status import OnlineStatus
 from .trace import LLMCall
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from openai.types import CompletionUsage
     from openai.types.chat import ChatCompletionMessageParam
@@ -657,7 +658,7 @@ class LLMClient:
         temperature: float = 0.4,
         retries: int = 2,
         require: tuple[str, ...] = (),
-        check: Callable[[T], Sequence[str]] | None = None,
+        check: Callable[[T], Sequence[str] | Awaitable[Sequence[str]]] | None = None,
         session: str | None = None,
     ) -> T:
         """Call the model and parse its JSON into ``output``.
@@ -665,7 +666,8 @@ class LLMClient:
         ``require`` lists dotted field paths that must be non-empty for the answer to count.
         ``check`` lists rule breaks in a valid answer (soft): the answer is shown back once with them to fix (twice
         when the fix breaks a rule the answer before it kept), and the answer with the fewest breaks is returned if
-        no fix comes back clean (the earliest on a tie).
+        no fix comes back clean (the earliest on a tie). It may be a coroutine function (TASK-088: a model's reading of
+        the answer).
         """
         if (routed := self.routes.get(stage)) is not None:
             return await routed.structured(
@@ -790,7 +792,8 @@ class LLMClient:
                     },
                 ]
                 continue
-            problems = list(check(result)) if check else []
+            found = check(result) if check else []
+            problems = list(await found if inspect.isawaitable(found) else found)
             checked.append((result, call, problems))
             if not problems:
                 call.ok = True

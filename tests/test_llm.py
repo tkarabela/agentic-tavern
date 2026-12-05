@@ -646,3 +646,21 @@ def test_a_routed_model_that_is_down_is_the_role_s_status():
     assert status["message"].startswith(
         "[models.cloud] (director, adjudicator): RuntimeError: no route"
     )
+
+
+def test_a_check_may_be_a_coroutine_function():
+    """TASK-088.3: the choice check is a model call, so ``check`` may be awaited."""
+
+    async def check(r: Reply) -> list[str]:
+        await asyncio.sleep(0)
+        return [] if r.count > 0 else ["count must be positive"]
+
+    llm, sent = client_answering(('{"count": 0}', "stop"), ('{"count": 3}', "stop"))
+    trace: list[LLMCall] = []
+    result = asyncio.run(
+        llm.structured(
+            stage="s", label="l", system="S", user="U", output=Reply, trace=trace, check=check
+        )
+    )
+    assert result.count == 3 and trace[0].error == "check: count must be positive" and trace[1].ok
+    assert "breaks these rules:\n- count must be positive" in sent[1][3]["content"]

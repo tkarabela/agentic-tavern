@@ -792,6 +792,26 @@ class ChapterPlan(BaseModel):
     arc: DirectorArc = Field(default_factory=DirectorArc)
 
 
+class ReopenedChoice(BaseModel):
+    """TASK-088.3: one place a chapter plan puts a choice the player already made to them again."""
+
+    where: str = _f(
+        "Where the plan puts it: the central question, milestone '<title>' or ending '<title>'"
+    )
+    choice: str = _f("The choice the player already made")
+    how: str = _f("The plan's words that put it again")
+
+
+class ChoiceCheck(BaseModel):
+    """TASK-088.3: the reading of a chapter plan against the choices made in the ended chapter."""
+
+    choices_made: list[str] = _f("The choices the player made in the ended chapter", [])
+    reopened: list[ReopenedChoice] = _f(
+        "Each place the plan puts one of those choices to the player again (empty when none does)",
+        [],
+    )
+
+
 class AskedPoint(BaseModel):
     """TASK-022: one point a character put to someone (kept as ``state.AskItem``)."""
 
