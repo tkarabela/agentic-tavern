@@ -50,8 +50,7 @@ use = "cloud"
 # refuses `thinking` and `reasoning_effort` unless they are listed in `allowed_openai_params`.
 #   OpenRouter:  interpreter  extra = { reasoning = { enabled = false } }
 #                others       extra = { reasoning = { effort = "low" } }
-#   llama.cpp:   interpreter, terms  extra = { chat_template_kwargs = { enable_thinking = false } }
-#                (terms: with thinking on, Gemma 4 31B thought to its cap at a close; TASK-089)
+#   llama.cpp:   interpreter  extra = { chat_template_kwargs = { enable_thinking = false } }
 [planner.roles.interpreter]      # parsing the player's input: no deliberation needed
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
 [planner.roles.actor]            # one short in-character decision
@@ -69,7 +68,8 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.terms]            # at a chapter's close with [facts] off: the times and terms still open
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
-# low effort: thinking off lists as many terms but four times as many settled ones (TASK-089); local: see above
+# low effort: thinking off lists as many terms but four times as many settled ones (TASK-089). On a local planner
+# leave thinking on: Gemma 4 31B without it lists 41 % of the open terms against 56 % (it may think to its cap)
 [planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
 [planner.roles.chronicler]       # the fact store's reader ([facts]): use a cloud model. Measured on DeepSeek Flash
