@@ -792,6 +792,28 @@ class ChapterPlan(BaseModel):
     arc: DirectorArc = Field(default_factory=DirectorArc)
 
 
+class OpenTerm(BaseModel):
+    """TASK-089: one set time, deadline, standing term or promise still open as a chapter ends."""
+
+    what: str = _f(
+        "The term in a few words: the meeting, the deadline, the rule agreed, the thing promised"
+    )
+    kind: Literal["set_time", "deadline", "standing_term", "promise"] = _f(
+        "set_time, deadline, standing_term (a rule, price or condition agreed) or promise (an undertaking owed)",
+        "standing_term",
+    )
+    when: str = _f("Its time, or the condition on which it falls due or holds")
+    binds: str = _f("Who it binds, by name")
+
+
+class OpenTerms(BaseModel):
+    """TASK-089: what is still open as the chapter ends, soonest or most binding first."""
+
+    terms: list[OpenTerm] = _f(
+        "Each term still open, soonest due or most binding first; empty if none", []
+    )
+
+
 class ReopenedChoice(BaseModel):
     """TASK-088.3: one place a chapter plan puts a choice the player already made to them again."""
 

@@ -89,6 +89,10 @@ HISTORY_SCENE_TOKENS = 1500  # this chapter's closed scenes
 # one item. At 1500 each it grew to 2.6k tokens by turn 300 of EXP-105's soak (EXP-105.F2); the calls made once a
 # chapter or for one person (the arc planner, the chapter's opening and close, promote) keep the larger ceilings
 TURN_HISTORY_CHAPTER_TOKENS = 400
+OPEN_TERMS_KEPT_TOKENS = 300  # TASK-089: the newest chapter's open terms, a line of their own
+TERMS_VERBATIM = (
+    TRANSCRIPT_VERBATIM + 1
+)  # TASK-089: the close's last turns in full (the turn has moved on)
 TURN_HISTORY_SCENE_TOKENS = 400
 CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
 INTRODUCED_TOKENS = 600  # people introduced in play listed for planner roles (present ones always)
@@ -368,9 +372,19 @@ def history_items(
     return (
         ([older] if titles else [])
         + chapters[cut:]
+        + kept_terms_items(game)
         + ([f"(…{skip} earlier scenes of this chapter are not listed)"] if skip else [])
         + scenes[skip:]
     )
+
+
+def kept_terms_items(game: GameState) -> list[str]:
+    """TASK-089: the open terms kept at the last chapter's close, one line after the chapter summaries; none
+    without them."""
+    if not game.chapters or not game.chapters[-1].open_terms:
+        return []
+    last = game.chapters[-1]
+    return [f"Still open as chapter {last.number} ended: " + "; ".join(last.open_terms)]
 
 
 def turn_history_items(game: GameState) -> list[str]:
@@ -2402,11 +2416,13 @@ OPEN_TERMS_HEAD = (
 )
 
 
-def open_terms_section(game: GameState) -> str:
-    """TASK-085: the fact store's open terms and clocks for the next chapter's planning; empty without any."""
+def open_terms_section(game: GameState, lines: Sequence[str] | None = None) -> str:
+    """TASK-085: the fact store's open terms and clocks for the next chapter's planning; empty without any.
+    ``lines``: the terms listed at the close with the store off (TASK-089), in place of the store's."""
     from . import facts as F  # noqa: PLC0415 - facts imports this module
 
-    lines = F.open_terms(game)
+    if lines is None:
+        lines = F.open_terms(game)
     return f"{OPEN_TERMS_HEAD}\n" + "\n".join(f"- {x}" for x in lines) + "\n\n" if lines else ""
 
 
@@ -2419,14 +2435,54 @@ def last_scene(game: GameState) -> str:
     return f"{LAST_SCENE_HEAD}\n" + "\n".join(lines) + "\n\n" if lines else ""
 
 
-def chapter_ending(game: GameState) -> str:
+TERMS_SYSTEM = """You keep the record of what is still open as a chapter of an interactive story ends. From the \
+chapter's turn summaries, its last turns and the clock, list every set time (a meeting at nine), deadline (by \
+Friday, before the ship sails), standing term (a rule, price or condition people agreed: who reports to whom, what \
+is not said until when, a code word) and promise or undertaking still owed, that the story set and has not settled: \
+not fulfilled, expired, called off or refused.
+- Keep each item of THE LIST KEPT AT THE LAST CLOSE that is still open; leave it out once the chapter settled it.
+- Each item: what it is, its time or the condition on which it falls due or holds, and who it binds, by name.
+- Only what the story set, in the characters' own terms; nothing you expect, suggest or infer would be wise.
+- Soonest due or most binding first; at most 12 items, each a short line."""
+
+
+def terms_user(game: GameState) -> str:
+    """TASK-089: the input of the call that lists the open terms at a chapter's close: the chapter's turn summaries,
+    its last turns in full, the clock and the list kept at the close before."""
+    summaries = [
+        f"[turn {t}] {s}"
+        for t, s in sorted(game.turn_summaries.items())
+        if t >= game.chapter_start_turn
+    ]
+    kept = game.chapters[-1].open_terms if game.chapters else []
+    lines = transcript_lines(game, verbatim=TERMS_VERBATIM)
+    clock = SC.planner_lines(game)
+    return (
+        f"THE LIST KEPT AT THE LAST CLOSE:\n{_lines(kept) if kept else '(none)'}\n\n"
+        f"THE CHAPTER'S TURNS (summaries):\n{_lines(summaries) if summaries else '(none)'}\n\n"
+        f"ITS LAST TURNS:\n{_lines(lines) if lines else '(none)'}\n\n"
+        + (f"{clock}\n\n" if clock else "")
+        + f"HOW IT ENDED: {game.finale_ending or '(see the last turns)'}"
+    )
+
+
+def _lines(items: Sequence[str]) -> str:
+    return "\n".join(f"- {x}" if not x.startswith("[") else x for x in items)
+
+
+def term_line(what: str, when: str, binds: str) -> str:
+    """TASK-089: one open term as the prompts show it."""
+    return f"{what.strip()} ({'; '.join(p for p in (when.strip(), f'binds {binds.strip()}' if binds.strip() else '') if p)})"
+
+
+def chapter_ending(game: GameState, terms: Sequence[str] | None = None) -> str:
     """How the chapter ended, as the arc planner's input opens: the ended arc, its ending, the player's last turns, the
     last scene and the open terms. Also the choice check's evidence (TASK-088.3)."""
     return (
         f"ENDED {_chapter_arc(game)}\nHOW IT ENDED: {game.finale_ending or '(see the story so far)'}\n\n"
         f"THE PLAYER'S LAST TURNS (what they said and did as it ended):\n{last_player_turns(game)}\n\n"
         f"{last_scene(game)}"
-        f"{open_terms_section(game)}"
+        f"{open_terms_section(game, terms)}"
     )
 
 
@@ -2454,7 +2510,7 @@ def choice_check_user(ending: str, arc: DirectorArc) -> str:
     return f"THE ENDING'S EVIDENCE:\n{ending.strip()}\n\nTHE PLAN:\n" + "\n".join(lines)
 
 
-def chapter_user(game: GameState) -> str:
+def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     used = set(game.used_surprise_ids)
     npcs = [
         c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
@@ -2471,7 +2527,7 @@ def chapter_user(game: GameState) -> str:
         if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     ]
     return (
-        f"{chapter_ending(game)}"
+        f"{chapter_ending(game, terms)}"
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"

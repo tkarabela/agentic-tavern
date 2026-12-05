@@ -8,6 +8,7 @@ from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState
 from agentic_tavern.util import local_time
 
+from . import budget as B
 from . import card_calendar as cal
 from . import entities as E
 from . import facts as F
@@ -31,7 +32,7 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import resolve
-from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan
+from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
@@ -41,6 +42,8 @@ from .transcript import add, step
 from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from agentic_tavern.cards import NormalizedCard
     from agentic_tavern.llm.trace import LLMCall
 
@@ -236,7 +239,8 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
         opens_on = cal.opening_day(
             game
         )  # TASK-034: the day the new chapter's milestones start from
-        told = P.chapter_ending(game)
+        terms = None if ctx.facts.enabled else await kept_terms(game, ctx, st.calls)
+        told = P.chapter_ending(game, terms)
         calls = st.calls
 
         async def problems(plan: ChapterPlan) -> list[str]:
@@ -251,7 +255,7 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
             stage="arc_planner",
             label="plan next chapter",
             system=P.system(game, P.ARC_PLANNER_SYSTEM),
-            user=P.chapter_user(game),
+            user=P.chapter_user(game, terms),
             output=ChapterPlan if calendar is None else DatedChapterPlan,
             trace=st.calls,
             temperature=0.8,
@@ -260,7 +264,7 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
             session=game.game_id,
         )
         dated = cal.fix_plan(calendar, opens_on, plan.arc.milestones)
-        changes = apply_chapter(game, plan) + dated
+        changes = apply_chapter(game, plan, terms or []) + dated
         st.summary = (
             f"Chapter {game.chapter}: {plan.title} · {len(plan.arc.milestones)} milestones · {', '.join(changes)}"
             + (
@@ -291,6 +295,30 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
     game.current_step = ""
 
 
+async def kept_terms(game: GameState, ctx: TurnContext, trace: list[LLMCall]) -> list[str]:
+    """TASK-089: with the fact store off, the set times, deadlines, standing terms and promises still open as the
+    chapter ends, one line each, soonest or most binding first within ``P.OPEN_TERMS_KEPT_TOKENS``; read from the
+    chapter's turns, its last turns, the clock and the list kept at the close before. A failed call keeps the list
+    from the close before."""
+    kept = game.chapters[-1].open_terms if game.chapters else []
+    try:
+        found = await ctx.planner.structured(
+            stage="terms",
+            label="open terms at the close",
+            system=P.TERMS_SYSTEM,
+            user=P.terms_user(game),
+            output=OpenTerms,
+            trace=trace,
+            temperature=0.2,
+            session=game.game_id,
+        )
+    except LLMError:
+        return list(kept)
+    lines = [P.term_line(t.what, t.when, t.binds) for t in found.terms if t.what.strip()]
+    # the first lines that fit: what is due soonest or binds most comes first
+    return lines[: len(lines) - B.drop_oldest(lines[::-1], P.OPEN_TERMS_KEPT_TOKENS)]
+
+
 async def choice_problems(
     game: GameState, ctx: TurnContext, trace: list[LLMCall], ending: str, plan: ChapterPlan
 ) -> list[str]:
@@ -317,7 +345,7 @@ async def choice_problems(
     ]
 
 
-def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
+def apply_chapter(game: GameState, plan: ChapterPlan, terms: Sequence[str] = ()) -> list[str]:
     game.chapters.append(
         Chapter(
             number=game.chapter,
@@ -326,6 +354,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:
             ending=game.finale_ending,
             arc=game.arc,
             milestone_status=dict(game.milestone_status),
+            open_terms=list(terms),
         )
     )
     game.chapter += 1

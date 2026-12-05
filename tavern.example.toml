@@ -31,7 +31,7 @@ use = "cloud"
 
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
-# arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler, and the ingestion stages analyze,
+# terms, arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler, and the ingestion stages analyze,
 # characters, player, director.
 # Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]), and use = "<name>" to run the stage on
 # another model. A stage on another model takes that model's settings, then its own table's; the [planner] settings
@@ -65,6 +65,8 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 # third of the closes; at low effort on DeepSeek Flash none of 51 (TASK-088)
 [planner.roles.choice_check]     # after the arc planner: does its plan put a choice made to the player again
+extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+[planner.roles.terms]            # at a chapter's close with [facts] off: the times and terms still open
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
