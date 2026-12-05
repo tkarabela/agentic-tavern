@@ -41,7 +41,7 @@ from .status import OnlineStatus
 from .trace import LLMCall
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 
     from pydantic import BaseModel
 
@@ -319,7 +319,7 @@ class ReplayClient(LLMClient):
         temperature: float = 0.4,
         retries: int = 2,
         require: tuple[str, ...] = (),
-        check: Callable[[T], Sequence[str]] | None = None,
+        check: Callable[[T], Sequence[str] | Awaitable[Sequence[str]]] | None = None,
         session: str | None = None,
     ) -> T:
         """As live, but a call of a stage with a neutral answer that the recording lacks gets that answer (TASK-075):

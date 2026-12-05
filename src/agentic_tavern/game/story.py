@@ -4,6 +4,7 @@ chapter either the epilogue or the next chapter."""
 from typing import TYPE_CHECKING
 
 from agentic_tavern import ingest
+from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import PLAYER_ID, DirectorArc, SceneSnapshot, SessionState
 from agentic_tavern.util import local_time
 
@@ -30,7 +31,7 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import resolve
-from .llm_schemas import ChapterPlan, DatedChapterPlan
+from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
@@ -41,6 +42,7 @@ from .world import add_threads, chapter_end_offered, climax, reset_finale, settl
 
 if TYPE_CHECKING:
     from agentic_tavern.cards import NormalizedCard
+    from agentic_tavern.llm.trace import LLMCall
 
     from .context import TurnContext
 
@@ -234,6 +236,17 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
         opens_on = cal.opening_day(
             game
         )  # TASK-034: the day the new chapter's milestones start from
+        told = P.chapter_ending(game)
+        calls = st.calls
+
+        async def problems(plan: ChapterPlan) -> list[str]:
+            dated = (
+                []
+                if calendar is None
+                else cal.plan_problems(calendar, opens_on, plan.arc.milestones)
+            )
+            return [*dated, *await choice_problems(game, ctx, calls, told, plan)]
+
         plan = await ctx.planner.structured(
             stage="arc_planner",
             label="plan next chapter",
@@ -243,9 +256,7 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
             trace=st.calls,
             temperature=0.8,
             require=CHAPTER_PLAN_REQUIRED,
-            check=None
-            if calendar is None
-            else lambda p: cal.plan_problems(calendar, opens_on, p.arc.milestones),
+            check=problems,
             session=game.game_id,
         )
         dated = cal.fix_plan(calendar, opens_on, plan.arc.milestones)
@@ -278,6 +289,32 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
     ]
     await write_prose(game, ctx, plan_open.beat_sheet, purpose=Purpose.CHAPTER, facts=ending)
     game.current_step = ""
+
+
+async def choice_problems(
+    game: GameState, ctx: TurnContext, trace: list[LLMCall], ending: str, plan: ChapterPlan
+) -> list[str]:
+    """TASK-088.3: each place the plan puts a choice the player made in the ended chapter to them again, as a model
+    reads it against how the chapter ended (``P.chapter_ending``); the arc planner is shown them once to fix. A
+    failed check finds nothing: the plan stands."""
+    try:
+        found = await ctx.planner.structured(
+            stage="choice_check",
+            label="choices kept",
+            system=P.CHOICE_CHECK_SYSTEM,
+            user=P.choice_check_user(ending, plan.arc),
+            output=ChoiceCheck,
+            trace=trace,
+            temperature=0.2,
+            session=game.game_id,
+        )
+    except LLMError:
+        return []
+    return [
+        f"{r.where} puts to the player again a choice already made ({r.choice}). No milestone, central question or "
+        "possible ending offers it again; the chapter asks what follows from it."
+        for r in found.reopened
+    ]
 
 
 def apply_chapter(game: GameState, plan: ChapterPlan) -> list[str]:

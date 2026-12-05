@@ -291,6 +291,8 @@ async def replay(
     cassette = Cassette([(t, c) for t, c in recorded_calls(recorded, calls) if t > first])
     cassette.bind(lambda: game.turn)
     cassette.neutral["director"] = lambda: no_direction(game)
+    # TASK-088.3: a game recorded before the choice check finds nothing to fix
+    cassette.neutral["choice_check"] = lambda: {"choices_made": [], "reopened": []}
     ctx = TurnContext(replay_models(settings, cassette, recorded), settings)
     todo = [
         a
