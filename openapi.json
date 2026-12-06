@@ -2107,6 +2107,29 @@
         "title": "ChapterChoice",
         "type": "string"
       },
+      "ChapterLine": {
+        "description": "TASK-091: what one chapter did for the whole story.",
+        "properties": {
+          "chapter": {
+            "default": 0,
+            "description": "The chapter's number",
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "line": {
+            "default": "",
+            "description": "One sentence: what this chapter did for the story",
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter",
+          "line"
+        ],
+        "title": "ChapterLine",
+        "type": "object"
+      },
       "ChapterRequest": {
         "properties": {
           "choice": {
@@ -4618,6 +4641,16 @@
             "title": "Current Step",
             "type": "string"
           },
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryDirection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dropped_memories": {
             "default": [],
             "items": {
@@ -5037,6 +5070,7 @@
           "milestone_status",
           "arc",
           "arc_revisions",
+          "direction",
           "current_beat",
           "actor_directions",
           "ledger",
@@ -9028,6 +9062,54 @@
           "call_count"
         ],
         "title": "StepView",
+        "type": "object"
+      },
+      "StoryDirection": {
+        "description": "TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could\nend, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule.",
+        "properties": {
+          "central_question": {
+            "default": "",
+            "description": "The one question the whole story turns on (not a chapter's)",
+            "title": "Central Question",
+            "type": "string"
+          },
+          "chapters": {
+            "description": "One line for each chapter so far, in order",
+            "items": {
+              "$ref": "#/components/schemas/ChapterLine"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "next_chapter": {
+            "default": "",
+            "description": "The next chapter's job in the story, in one or two sentences: what it should move or test",
+            "title": "Next Chapter",
+            "type": "string"
+          },
+          "possible_endings": {
+            "description": "2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go",
+            "items": {
+              "type": "string"
+            },
+            "title": "Possible Endings",
+            "type": "array"
+          },
+          "premise": {
+            "default": "",
+            "description": "The story's premise as play has made it, in one or two sentences",
+            "title": "Premise",
+            "type": "string"
+          }
+        },
+        "required": [
+          "premise",
+          "central_question",
+          "possible_endings",
+          "chapters",
+          "next_chapter"
+        ],
+        "title": "StoryDirection",
         "type": "object"
       },
       "StruckEvent": {

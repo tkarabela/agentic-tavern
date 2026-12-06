@@ -47,7 +47,7 @@ from .enums import (
     ThreadStatus,
     UnshownKind,
 )
-from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
+from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct, StoryDirection
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
 VERSION = "0.6.2"
@@ -457,6 +457,9 @@ class GameWorld(BaseModel):
     milestone_status: dict[str, MilestoneStatus] = {}
     arc: DirectorArc = Field(default_factory=DirectorArc)
     arc_revisions: list[ArcRevision] = []
+    # TASK-091: the direction above the chapters, the newest version (written at each close; None before the first).
+    # Earlier versions are in the trace only. Planner state: the debug panels show it, the player's view does not
+    direction: StoryDirection | None = None
     current_beat: BeatCandidate | None = None
     actor_directions: dict[str, str] = {}
     ledger: list[EventRecord] = []

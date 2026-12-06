@@ -83,6 +83,21 @@ const reads = computed(() =>
       <KvRow v-if="reads.length" label="Player's answers"><PlainList :items="reads" /></KvRow>
     </dl>
   </div>
+  <template v-if="world.direction">
+    <!-- TASK-091: the direction above the chapters, planner state (never in the player's view) -->
+    <h3>Story direction</h3>
+    <div class="box">
+      <dl class="kv">
+        <KvRow label="Premise" :text="world.direction.premise" />
+        <KvRow label="Central question" :text="world.direction.central_question" />
+        <KvRow label="Possible endings"><PlainList :items="world.direction.possible_endings" /></KvRow>
+        <KvRow label="Chapters">
+          <PlainList :items="world.direction.chapters.map((c) => `${String(c.chapter)}: ${c.line}`)" />
+        </KvRow>
+        <KvRow label="This chapter's job" :text="world.direction.next_chapter" />
+      </dl>
+    </div>
+  </template>
   <h3>Milestones</h3>
   <div v-for="m in world.arc.milestones" :key="m.id" class="milestone box">
     <StatusChip :status="world.milestone_status[m.id] ?? 'pending'" />{{ " " }}

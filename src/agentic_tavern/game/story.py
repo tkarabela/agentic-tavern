@@ -32,7 +32,7 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import resolve
-from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms
+from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms, StoryDirection
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
@@ -241,6 +241,8 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
         )  # TASK-034: the day the new chapter's milestones start from
         terms = None if ctx.facts.enabled else await kept_terms(game, ctx, st.calls)
         told = P.chapter_ending(game, terms)
+        # TASK-091: the direction above the chapters, revised from how this one ended; the plan is made under it
+        game.direction = await revised_direction(game, ctx, st.calls, terms)
         calls = st.calls
 
         async def problems(plan: ChapterPlan) -> list[str]:
@@ -317,6 +319,32 @@ async def kept_terms(game: GameState, ctx: TurnContext, trace: list[LLMCall]) ->
     lines = [P.term_line(t.what, t.when, t.binds) for t in found.terms if t.what.strip()]
     # the first lines that fit: what is due soonest or binds most comes first
     return lines[: len(lines) - B.drop_oldest(lines[::-1], P.OPEN_TERMS_KEPT_TOKENS)]
+
+
+async def revised_direction(
+    game: GameState, ctx: TurnContext, trace: list[LLMCall], terms: Sequence[str] | None
+) -> StoryDirection | None:
+    """TASK-091: the direction above the chapters as it stands after this close: the story's premise, central question
+    and possible endings, a line for each chapter so far and the next chapter's job, within ``P.DIRECTION_TOKENS``.
+    Read from its last version (at the first close, the card's arc), the card's intent, how the chapter ended and its
+    scenes. Made with the fact store on or off. A failed call, or an empty answer (a replay of an older recording),
+    keeps the version before."""
+    try:
+        found = await ctx.planner.structured(
+            stage="direction",
+            label="the story's direction",
+            system=P.DIRECTION_SYSTEM,
+            user=P.direction_user(game, terms),
+            output=StoryDirection,
+            trace=trace,
+            temperature=0.4,
+            session=game.game_id,
+        )
+    except LLMError:
+        return game.direction
+    if not found.premise.strip() and not found.central_question.strip():
+        return game.direction
+    return P.capped_direction(found)
 
 
 async def choice_problems(

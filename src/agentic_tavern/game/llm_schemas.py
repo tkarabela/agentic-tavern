@@ -814,6 +814,29 @@ class OpenTerms(BaseModel):
     )
 
 
+class ChapterLine(BaseModel):
+    """TASK-091: what one chapter did for the whole story."""
+
+    chapter: int = _f("The chapter's number", 0)
+    line: str = _f("One sentence: what this chapter did for the story")
+
+
+class StoryDirection(BaseModel):
+    """TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
+    end, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule."""
+
+    premise: str = _f("The story's premise as play has made it, in one or two sentences")
+    central_question: str = _f("The one question the whole story turns on (not a chapter's)")
+    possible_endings: list[str] = _f(
+        "2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go",
+        [],
+    )
+    chapters: list[ChapterLine] = _f("One line for each chapter so far, in order", [])
+    next_chapter: str = _f(
+        "The next chapter's job in the story, in one or two sentences: what it should move or test"
+    )
+
+
 class ReopenedChoice(BaseModel):
     """TASK-088.3: one place a chapter plan puts a choice the player already made to them again."""
 

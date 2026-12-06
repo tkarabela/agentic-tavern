@@ -1847,6 +1847,24 @@ export interface components {
      * @enum {string}
      */
     ChapterChoice: "end" | "continue";
+    /**
+     * ChapterLine
+     * @description TASK-091: what one chapter did for the whole story.
+     */
+    ChapterLine: {
+      /**
+       * Chapter
+       * @description The chapter's number
+       * @default 0
+       */
+      chapter: number;
+      /**
+       * Line
+       * @description One sentence: what this chapter did for the story
+       * @default
+       */
+      line: string;
+    };
     /** ChapterRequest */
     ChapterRequest: {
       choice: components["schemas"]["ChapterChoice"];
@@ -3340,6 +3358,7 @@ export interface components {
        * @default
        */
       current_step: string;
+      direction: components["schemas"]["StoryDirection"] | null;
       /**
        * Dropped Memories
        * @default []
@@ -5845,6 +5864,41 @@ export interface components {
       summary: string;
       /** Title */
       title: string;
+    };
+    /**
+     * StoryDirection
+     * @description TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
+     *     end, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule.
+     */
+    StoryDirection: {
+      /**
+       * Central Question
+       * @description The one question the whole story turns on (not a chapter's)
+       * @default
+       */
+      central_question: string;
+      /**
+       * Chapters
+       * @description One line for each chapter so far, in order
+       */
+      chapters: components["schemas"]["ChapterLine"][];
+      /**
+       * Next Chapter
+       * @description The next chapter's job in the story, in one or two sentences: what it should move or test
+       * @default
+       */
+      next_chapter: string;
+      /**
+       * Possible Endings
+       * @description 2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go
+       */
+      possible_endings: string[];
+      /**
+       * Premise
+       * @description The story's premise as play has made it, in one or two sentences
+       * @default
+       */
+      premise: string;
     };
     /**
      * StruckEvent

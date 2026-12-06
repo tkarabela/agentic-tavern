@@ -65,7 +65,14 @@ from .world import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .llm_schemas import ActorProposal, BeatSheet, CarriedItem, FinaleRead, PlayerAction
+    from .llm_schemas import (
+        ActorProposal,
+        BeatSheet,
+        CarriedItem,
+        FinaleRead,
+        PlayerAction,
+        StoryDirection,
+    )
     from .state import AskItem, Entry, EventRecord, GameState, MemoryRecord, PendingRecord
     from .world import Question
 
@@ -94,6 +101,11 @@ TERMS_VERBATIM = (
     TRANSCRIPT_VERBATIM + 1
 )  # TASK-089: the close's last turns in full (the turn has moved on)
 TURN_HISTORY_SCENE_TOKENS = 400
+# TASK-091: the direction above the chapters, as the model writes it (RES-016.F5 sizes it at about 400; five chapter
+# lines at turn 100 need the room), its extract on each director call, and the card's intent carried with it
+DIRECTION_TOKENS = 500
+DIRECTION_EXTRACT_TOKENS = 150
+CARD_INTENT_TOKENS = 200
 CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
 INTRODUCED_TOKENS = 600  # people introduced in play listed for planner roles (present ones always)
 NPC_STATE_NEWCOMERS = 6  # voiced newcomers in the director's NPC STATE NOW (the latest; present ones always; TASK-065.3)
@@ -1195,7 +1207,8 @@ def director_user(
         [
             # chapter-static
             B.Section(
-                f"{_chapter_arc(game)}\n\nPOSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
+                f"{_chapter_arc(game)}\n\n{direction_extract(game)}"  # TASK-091
+                f"POSSIBLE ENDINGS:\n{_json(endings)}\n\nPLANNED SURPRISES:\n{_json(surprises)}\n\n"
                 f"REPLAN TRIGGERS:\n"
                 + "\n".join(f"- {r}" for r in arc.replan_triggers)
                 + f"\n\nNPC PROFILES (private):\n{_json(profiles)}\n\n{others}"
@@ -2400,6 +2413,10 @@ have in this story (one who cannot speak or be seen answers by an act); whatever
 by someone who can be there. The possible endings are its answers. Use new milestone ids \
 (e.g. c{{n}}m1) and surprise ids (c{{n}}s1).
 - {MILESTONE_WEIGHT_RULE} The card here is the story's world and premise as given above, not this chapter's plan.
+- When THE STORY'S DIRECTION is given, plan the chapter under it, as a step in that one story: the chapter's \
+central question serves the story's, its possible endings lean toward the story's or follow from play, and it does \
+the next chapter's job. The direction is a guide, revised at each close, never a schedule: the rule that no \
+milestone requires a specific player decision stands, and HOW IT ENDED and the player's choices outrank it.
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""
 
@@ -2486,6 +2503,155 @@ def chapter_ending(game: GameState, terms: Sequence[str] | None = None) -> str:
     )
 
 
+# --- the direction above the chapters (TASK-091) -----------------------------------------------
+
+CARD_INTENT_HEAD = (
+    "THE CARD'S INTENT (from ingestion: how the card means its story to unfold and what it is about; a guide to the "
+    "order of events, their mood and the themes, never a schedule to keep, a turn count to meet or a reason to hurry):"
+)
+
+
+def card_intent(game: GameState) -> str:
+    """The card's pacing notes and themes as ingestion read them (TASK-025, from its kept commit ``2447bf4``): written
+    at ingestion and read by no stage of play before (EXP-038.F8.c: Leo's "keep the six days in order … do not
+    foreshadow Tuesday on Monday", spent in one night). TASK-091: they go into the first direction and are carried
+    with each revision, within ``CARD_INTENT_TOKENS``; not a section of the director's prompt. Empty without them."""
+    base = game.base.arc
+    notes = base.pacing_notes.strip() if base else ""
+    themes = [t.strip() for t in (base.themes if base else []) if t.strip()]
+    if not notes and not themes:
+        return ""
+    lines = ([f"Pacing: {notes}"] if notes else []) + (
+        ["Themes: " + "; ".join(themes)] if themes else []
+    )
+    return f"{CARD_INTENT_HEAD}\n" + _clip("\n".join(lines), CARD_INTENT_TOKENS) + "\n\n"
+
+
+def _clip(text: str, ceiling: int) -> str:
+    """``text`` within ``ceiling`` tokens (``budget.tokens``), cut at a word with an ellipsis."""
+    if B.tokens(text) <= ceiling:
+        return text
+    cut = text[: ceiling * B.CHARS_PER_TOKEN - 1].rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:.") + "…"
+
+
+def direction_lines(d: StoryDirection) -> list[str]:
+    """The direction as the prompts show it, one part a line."""
+    return [
+        f"Premise: {d.premise.strip()}",
+        f"Central question: {d.central_question.strip()}",
+        "Possible endings:",
+        *(f"- {e.strip()}" for e in d.possible_endings if e.strip()),
+        "Chapters so far:",
+        *(f"- Chapter {c.chapter}: {c.line.strip()}" for c in d.chapters if c.line.strip()),
+        f"The next chapter's job: {d.next_chapter.strip()}",
+    ]
+
+
+def capped_direction(d: StoryDirection) -> StoryDirection:
+    """TASK-091: the direction within ``DIRECTION_TOKENS``: the oldest chapter lines go first (the story so far holds
+    those chapters' summaries), then each part is cut to an equal share."""
+    d = d.model_copy(deep=True)
+    d.chapters = [c for c in d.chapters if c.line.strip()]
+    d.possible_endings = [e for e in d.possible_endings if e.strip()][:3]
+    while len(d.chapters) > 1 and B.tokens("\n".join(direction_lines(d))) > DIRECTION_TOKENS:
+        d.chapters.pop(0)
+    if B.tokens("\n".join(direction_lines(d))) > DIRECTION_TOKENS:
+        parts = 3 + len(d.possible_endings) + len(d.chapters)
+        share = (DIRECTION_TOKENS - 20) // parts  # the labels take about 20 tokens
+        d.premise, d.central_question, d.next_chapter = (
+            _clip(t, share) for t in (d.premise, d.central_question, d.next_chapter)
+        )
+        d.possible_endings = [_clip(e, share) for e in d.possible_endings]
+        for c in d.chapters:
+            c.line = _clip(c.line, share)
+    return d
+
+
+DIRECTION_HEAD = (
+    "THE STORY'S DIRECTION (above the chapters, revised at this close: what the whole story is about, how it could "
+    "end, what each chapter did for it and the next chapter's job; a guide to plan the chapter under, never a "
+    "schedule):"
+)
+
+
+def direction_section(game: GameState) -> str:
+    """TASK-091: the direction, whole, with the card's intent, for the arc planner; empty before the first one."""
+    d = game.direction
+    if d is None:
+        return ""
+    return f"{DIRECTION_HEAD}\n" + "\n".join(direction_lines(d)) + "\n\n" + card_intent(game)
+
+
+DIRECTION_EXTRACT_HEAD = "THE STORY ABOVE THIS CHAPTER (its direction; a guide, never a schedule):"
+
+
+def direction_extract(game: GameState) -> str:
+    """TASK-091: the director's extract of the direction, within ``DIRECTION_EXTRACT_TOKENS``: the story's premise and
+    question and this chapter's job. Fixed through the chapter, so it sits in the prompt's chapter-static part. Empty
+    before the first direction."""
+    d = game.direction
+    if d is None:
+        return ""
+    head = B.tokens(DIRECTION_EXTRACT_HEAD) + 8  # the labels and line breaks
+    share = (DIRECTION_EXTRACT_TOKENS - head) // 3
+    return (
+        f"{DIRECTION_EXTRACT_HEAD}\n"
+        f"Premise: {_clip(d.premise.strip(), share)}\n"
+        f"Question: {_clip(d.central_question.strip(), share)}\n"
+        f"This chapter's job: {_clip(d.next_chapter.strip(), share)}\n\n"
+    )
+
+
+DIRECTION_SYSTEM = """You keep the direction of an interactive story above its chapters: what the whole story is \
+about and how it could end. A chapter has just ended. From YOUR LAST VERSION (before the first revision, THE CARD'S \
+ARC, the story's opening plan), how the chapter ended and its scenes, write the direction as it now stands.
+- premise: the story's premise as play has made it, in one or two sentences.
+- central_question: the one question the whole story turns on, not this chapter's. Keep the last version's unless \
+play has changed what the story is about; then say what it turns on now.
+- possible_endings: 2 or 3 ways the whole story could end, one sentence each, saying what the ending turns on (a \
+choice, a bargain, a truth told or kept, a loss) and how it could go. They are possibilities, not a plan, and each \
+follows from what the player has done. A choice the player character made (a yes or no given, a name put down or \
+refused, who speaks or signs, a thing given away or kept, a debt paid) is made: no ending offers it again or takes \
+it back.
+- chapters: one line for each chapter so far, in order, saying what it did for the story. Keep the last version's \
+lines (correct one only if it is wrong) and add the ended chapter's.
+- next_chapter: the next chapter's job in the story, in one or two sentences: what it should move, test or bring \
+closer. Not events that must happen, not a decision the player must make, not a schedule.
+- Only what the story has: nothing in it says has happened what has not happened, and no ending rests on a person, \
+place or event that is neither in the story nor in the card's arc.
+- When THE CARD'S INTENT is given, keep within it: it guides the order of events and their mood, never a schedule.
+- About 400 tokens in all; short sentences."""
+
+
+def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
+    """TASK-091: the direction call's input: its last version, or at the first close the card's arc (premise, central
+    question, possible endings), with the card's intent; how the chapter ended (``chapter_ending``, with the open
+    terms); the ended chapter's scene summaries."""
+    if game.direction is not None:
+        last = "YOUR LAST VERSION:\n" + "\n".join(direction_lines(game.direction))
+    else:
+        arc = game.base.arc or DirectorArc()
+        endings = [f"- {e.title}: {e.description}".rstrip(": ") for e in arc.possible_endings]
+        last = (
+            "THE CARD'S ARC (the story's opening plan; there is no direction yet):\n"
+            f"Premise: {arc.premise}\nCentral question: {arc.central_question}\nPossible endings:\n"
+            + ("\n".join(endings) or "(none)")
+        )
+    scenes = [
+        f"Scene {i + 1}: {s}"
+        for i, s in enumerate(game.scene_summaries)
+        if i >= game.chapter_first_scene
+    ]
+    return (
+        f"{last}\n\n{card_intent(game)}"
+        f"{chapter_ending(game, terms)}"
+        f"THE ENDED CHAPTER'S SCENES (summaries; its last scene is above):\n"
+        + ("\n".join(scenes) or "(none)")
+        + f"\n\nThe chapter that ended is number {game.chapter}."
+    )
+
+
 CHOICE_CHECK_SYSTEM = """You check the plan for the next chapter of an interactive story against how the last chapter \
 ended. A choice the player character made in the ended chapter (a yes or no given, a name put down or refused, who \
 speaks or signs, a thing given away or kept, a debt paid) is made. The new chapter may ask what follows from it, raise \
@@ -2528,6 +2694,7 @@ def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     ]
     return (
         f"{chapter_ending(game, terms)}"
+        f"{direction_section(game)}"  # TASK-091
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"
