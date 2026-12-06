@@ -5883,6 +5883,11 @@ export interface components {
        */
       chapters: components["schemas"]["ChapterLine"][];
       /**
+       * Choices Made
+       * @description Each choice the player character has made so far, one short line each with its chapter: kept from the last version, and the ended chapter's added
+       */
+      choices_made: string[];
+      /**
        * Next Chapter
        * @description The next chapter's job in the story, in one or two sentences: what it should move or test
        * @default

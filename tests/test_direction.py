@@ -11,8 +11,10 @@ from agentic_tavern.game import story
 from agentic_tavern.game.llm_schemas import (
     ChapterLine,
     ChapterPlan,
+    ChoiceCheck,
     NarrationPlan,
     PlayerAction,
+    ReopenedChoice,
     StoryDirection,
 )
 from agentic_tavern.game.story import revised_direction
@@ -41,7 +43,7 @@ class _Planner:
 
 
 class _Ctx:
-    def __init__(self, planner: _Planner) -> None:
+    def __init__(self, planner: _Planner | _Checked) -> None:
         self.planner = planner
 
 
@@ -197,6 +199,74 @@ def test_undo_takes_the_direction_back_with_the_snapshot(game, tmp_path):
     assert loaded is not None and loaded.direction == _direction()
     previous = store.pop_snapshot(game)
     assert previous is not None and previous.direction is None
+
+
+class _Checked:
+    """The direction call runs its ``check`` on the answer, as ``LLMClient.structured`` does, and the check's own
+    call is answered with ``found``."""
+
+    def __init__(self, answer: StoryDirection, found: ChoiceCheck | None) -> None:
+        self.answer, self.found = answer, found
+        self.asked: list[dict] = []
+        self.problems: list[str] | None = None
+
+    async def structured(self, **kw):
+        self.asked.append(kw)
+        if kw["stage"] == "choice_check":
+            if self.found is None:
+                msg = "choices kept by the direction: failed after 3 attempts"
+                raise LLMError(msg)
+            return self.found
+        self.problems = list(await kw["check"](self.answer))
+        return self.answer
+
+
+def _checked(game, answer: StoryDirection, found: ChoiceCheck | None) -> _Checked:
+    planner = _Checked(answer, found)
+    trace: list[LLMCall] = []
+    asyncio.run(revised_direction(game, cast("TurnContext", _Ctx(planner)), trace, ["a term"]))
+    return planner
+
+
+def test_an_ending_that_reopens_a_choice_is_shown_back_to_fix(game):
+    d = _direction(endings=["She pays and walks.", "She takes the syndicate's offer after all."])
+    d.choices_made = ["Lucy refused the syndicate's offer (chapter 1)"]
+    found = ChoiceCheck(
+        choices_made=["Lucy refused the syndicate's offer"],
+        reopened=[
+            ReopenedChoice(
+                where="ending 2", choice="Lucy refused the offer", how="takes it after all"
+            )
+        ],
+    )
+    planner = _checked(game, d, found)
+    assert planner.problems == [
+        (
+            "ending 2 puts back as still open a choice already made (Lucy refused the offer). Drop that ending, or "
+            "write it to follow from the choice; the central question is not one a choice has answered."
+        )
+    ]
+    check = planner.asked[1]
+    assert check["stage"] == "choice_check" and check["system"] == P.DIRECTION_CHECK_SYSTEM
+    user = check["user"]
+    assert (
+        "THE CHOICES MADE SO FAR (as the direction lists them):\n- Lucy refused the syndicate's offer"
+        in user
+    )
+    assert (
+        P.chapter_ending(game, ["a term"]).strip() in user
+    )  # the ended chapter's evidence, with the open terms
+    assert "CENTRAL QUESTION: Will Lucy buy her freedom" in user
+    assert "- ending 2: She takes the syndicate's offer after all." in user
+
+
+def test_no_reopening_a_failed_check_or_an_empty_answer_leaves_the_direction(game):
+    assert _checked(game, _direction(), ChoiceCheck(choices_made=["x"])).problems == []
+    assert _checked(game, _direction(), None).problems == []
+    empty = _checked(game, StoryDirection(), ChoiceCheck(choices_made=["x"]))
+    assert (
+        empty.problems == [] and len(empty.asked) == 1
+    )  # nothing to check in a replay's empty answer
 
 
 def test_the_cap_cuts_only_the_longest_parts_and_little_more_than_the_overflow():

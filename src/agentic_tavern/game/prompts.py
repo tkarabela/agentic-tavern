@@ -2711,6 +2711,31 @@ def choice_check_user(ending: str, arc: DirectorArc) -> str:
     return f"THE ENDING'S EVIDENCE:\n{ending.strip()}\n\nTHE PLAN:\n" + "\n".join(lines)
 
 
+DIRECTION_CHECK_SYSTEM = """You check the direction of an interactive story (its central question and how the whole \
+story could end) against the choices the player character has made. A choice made (a yes or no given, an offer \
+refused or taken, a name put down or refused, who speaks or signs, a thing given away or kept, a debt paid, a word \
+given) is made. An ending may follow from it, raise its cost, or have others react to it; it must not put the same \
+choice to the player again as if it were still open, nor end the story by taking it back.
+Read the choices made so far and the ended chapter's evidence, and list the choices. Then read the central question \
+and each possible ending, and name every one that puts one of those choices back as still open: asks again the \
+question a choice answered, offers again an offer refused (or its like from someone else), or has the story end with \
+a choice reversed, a refusal turned to a yes, a word broken as the way out. A new decision about something new is \
+fine; an ending that only follows from the choice is fine. When in doubt, it is fine."""
+
+
+def direction_check_user(ending: str, direction: StoryDirection) -> str:
+    """TASK-091: the direction's choice check's input: the choices made so far (the direction's own list), how the
+    chapter ended (``chapter_ending``), and the direction's question and endings, numbered."""
+    made = "\n".join(f"- {c}" for c in direction.choices_made) or "(none listed)"
+    endings = [f"- ending {i}: {e}" for i, e in enumerate(direction.possible_endings, 1)]
+    return (
+        f"THE CHOICES MADE SO FAR (as the direction lists them):\n{made}\n\n"
+        f"THE ENDED CHAPTER'S EVIDENCE:\n{ending.strip()}\n\n"
+        f"THE DIRECTION:\nCENTRAL QUESTION: {direction.central_question}\nPOSSIBLE ENDINGS:\n"
+        + ("\n".join(endings) or "(none)")
+    )
+
+
 def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     used = set(game.used_surprise_ids)
     npcs = [

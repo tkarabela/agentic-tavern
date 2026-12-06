@@ -9081,6 +9081,14 @@
             "title": "Chapters",
             "type": "array"
           },
+          "choices_made": {
+            "description": "Each choice the player character has made so far, one short line each with its chapter: kept from the last version, and the ended chapter's added",
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices Made",
+            "type": "array"
+          },
           "next_chapter": {
             "default": "",
             "description": "The next chapter's job in the story, in one or two sentences: what it should move or test",
@@ -9103,10 +9111,11 @@
           }
         },
         "required": [
+          "choices_made",
           "premise",
           "central_question",
-          "possible_endings",
           "chapters",
+          "possible_endings",
           "next_chapter"
         ],
         "title": "StoryDirection",
