@@ -2583,9 +2583,11 @@ def _fit_parts(parts: Sequence[str], room: int) -> list[str]:
 
 def capped_direction(d: StoryDirection) -> StoryDirection:
     """TASK-091: the direction within ``DIRECTION_TOKENS``: the longest parts are cut (``_fit_parts``). TASK-096: at
-    most ``DIRECTION_CHOICES`` choices of the ended chapter, the first listed (they are asked for weightiest first)."""
+    most ``DIRECTION_CHOICES`` choices of the ended chapter, the first listed (they are asked for weightiest first);
+    the ended chapter's line is dropped: it grounds the answer it is written in, and is kept nowhere."""
     d = d.model_copy(deep=True)
     d.choices_made = [c.strip() for c in d.choices_made if c.strip()][:DIRECTION_CHOICES]
+    d.chapter_line = ""
     d.possible_endings = [e.strip() for e in d.possible_endings if e.strip()][:3]
     parts = [
         d.premise.strip(),
@@ -2667,6 +2669,8 @@ for you in CHOICES MADE SO FAR. At most 6, the weightiest first: a choice that s
 forward (a yes or no given, an offer refused or taken, a promise or their word given) comes before a detail of how \
 something was done (an errand run, a name put down, a thing given away or kept, a debt paid, whom they told or \
 trusted). One short line each. Everything after is written against these and the choices made so far.
+- chapter_line: one line saying what the ended chapter did for the story. Say only what its scenes and its ending \
+show, and where it ended; when unsure, say less.
 - premise: the story's premise as play has made it, in one or two sentences.
 - central_question: the one question the whole story turns on, not this chapter's. Keep the last version's unless \
 play has changed what the story is about; then say what it turns on now. It is not a question a choice made has \
@@ -2681,8 +2685,8 @@ an event that must happen, never a schedule.
 - Only what the story has: nothing in it says has happened what has not happened, and no ending rests on a person, \
 place, event or link between them that is neither in the story nor in the card's arc.
 - When THE CARD'S INTENT is given, keep within it: it guides the order of events and their mood, never a schedule.
-- Short, plain sentences, within these lengths: each choice at most 20 words, premise 40, central_question 25, \
-each ending 35, next_chapter 40."""
+- Short, plain sentences, within these lengths: each choice at most 20 words, chapter_line 30, premise 40, \
+central_question 25, each ending 35, next_chapter 40."""
 
 
 CHOICES_SO_FAR_HEAD = "CHOICES MADE SO FAR (the earlier chapters', kept as written at each close):"

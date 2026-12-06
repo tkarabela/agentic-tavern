@@ -826,6 +826,9 @@ class StoryDirection(BaseModel):
         "line each",
         [],
     )
+    # TASK-096: written before the rest, which it grounds (rung 1a: without it, first closes' endings and jobs rested
+    # on what the story does not have); kept nowhere and shown to no prompt, so nothing is carried by copying
+    chapter_line: str = _f("One sentence: what the ended chapter did for the story", "")
     premise: str = _f("The story's premise as play has made it, in one or two sentences")
     central_question: str = _f("The one question the whole story turns on (not a chapter's)")
     possible_endings: list[str] = _f(

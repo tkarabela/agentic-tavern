@@ -139,6 +139,20 @@ def test_the_direction_has_no_chapter_lines_and_is_capped():
     ]  # the first listed
 
 
+def test_the_ended_chapters_line_is_written_and_kept_nowhere(game):
+    assert list(StoryDirection.model_fields)[:3] == ["choices_made", "chapter_line", "premise"]
+    assert "- chapter_line:" in P.DIRECTION_SYSTEM
+    line = "The debt came due and Lucy said no to Bae."
+    answer = _direction(choices=["Lucy said no to Bae"]).model_copy(update={"chapter_line": line})
+    found, _ = _revise(game, answer)
+    assert found is not None and found.chapter_line == ""
+    game.direction = found
+    _, planner = _revise(game, _direction())
+    assert "debt came due" not in planner.asked[0]["user"]  # not in the next close's input
+    assert "debt came due" not in P.chapter_user(game)
+    assert "debt came due" not in P.director_user(game, PlayerAction(summary="x"), "r")
+
+
 def test_the_engine_keeps_the_choices_as_written_chapter_by_chapter(game):
     game.chapter = 1
     _revise(game, _direction(choices=["Lucy said no to Bae", "Lucy took the night train"]))

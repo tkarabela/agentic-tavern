@@ -5878,6 +5878,12 @@ export interface components {
        */
       central_question: string;
       /**
+       * Chapter Line
+       * @description One sentence: what the ended chapter did for the story
+       * @default
+       */
+      chapter_line: string;
+      /**
        * Choices Made
        * @description The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short line each
        */
