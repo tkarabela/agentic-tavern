@@ -2632,23 +2632,29 @@ def direction_extract(game: GameState) -> str:
 DIRECTION_SYSTEM = """You keep the direction of an interactive story above its chapters: what the whole story is \
 about and how it could end. A chapter has just ended. From YOUR LAST VERSION (before the first revision, THE CARD'S \
 ARC, the story's opening plan), how the chapter ended and its scenes, write the direction as it now stands.
+- choices_made, first: each choice the player character has made so far (a yes or no given, an offer refused or \
+taken, a promise or their word given, an errand taken on, a name put down, a thing given away or kept, a debt paid, \
+whom they told or trusted), one short line each with its chapter. Keep the last version's and add the ended \
+chapter's. Everything after is written against this list.
 - premise: the story's premise as play has made it, in one or two sentences.
 - central_question: the one question the whole story turns on, not this chapter's. Keep the last version's unless \
-play has changed what the story is about; then say what it turns on now.
+play has changed what the story is about; then say what it turns on now. It is not a question choices_made has \
+already answered.
+- chapters: one line for each chapter so far, in order, saying what it did for the story. Say only what its scenes \
+and its ending show, and where it ended; when unsure, say less. Keep the last version's lines (correct one only if \
+it is wrong) and add the ended chapter's.
 - possible_endings: 2 or 3 ways the whole story could end, one sentence each, saying what the ending turns on (a \
-choice, a bargain, a truth told or kept, a loss) and how it could go. They are possibilities, not a plan, and each \
-follows from what the player has done. A choice the player character made (a yes or no given, a name put down or \
-refused, who speaks or signs, a thing given away or kept, a debt paid) is made: no ending offers it again or takes \
-it back.
-- chapters: one line for each chapter so far, in order, saying what it did for the story. Keep the last version's \
-lines (correct one only if it is wrong) and add the ended chapter's.
-- next_chapter: the next chapter's job in the story, in one or two sentences: what it should move, test or bring \
-closer. Not events that must happen, not a decision the player must make, not a schedule.
+bargain, a truth told or kept, a loss, a price paid) and how it could go. They are possibilities, not a plan, and \
+each follows from what the player has done. No ending offers again, reverses or takes back a choice in \
+choices_made; an ending of the card's arc that a choice has closed is dropped, or rewritten to follow from it.
+- next_chapter: the next chapter's job in the story, in one or two sentences: what it should put in play or bring \
+closer (a pressure, a person, a truth coming out). Never a decision the player must make or be pressed into, never \
+an event that must happen, never a schedule.
 - Only what the story has: nothing in it says has happened what has not happened, and no ending rests on a person, \
-place or event that is neither in the story nor in the card's arc.
+place, event or link between them that is neither in the story nor in the card's arc.
 - When THE CARD'S INTENT is given, keep within it: it guides the order of events and their mood, never a schedule.
-- Short, plain sentences, within these lengths: premise at most 40 words, central_question 25, each ending 35, \
-each chapter line 30, next_chapter 40."""
+- Short, plain sentences, within these lengths: each choice at most 20 words, premise 40, central_question 25, \
+each chapter line 30, each ending 35, next_chapter 40."""
 
 
 def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
@@ -2656,7 +2662,9 @@ def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     question, possible endings), with the card's intent; how the chapter ended (``chapter_ending``, with the open
     terms); the ended chapter's scene summaries."""
     if game.direction is not None:
-        last = "YOUR LAST VERSION:\n" + "\n".join(direction_lines(game.direction))
+        d = game.direction
+        made = "\n".join(f"- {c}" for c in d.choices_made) or "(none)"
+        last = f"YOUR LAST VERSION:\nChoices made:\n{made}\n" + "\n".join(direction_lines(d))
     else:
         arc = game.base.arc or DirectorArc()
         endings = [f"- {e.title}: {e.description}".rstrip(": ") for e in arc.possible_endings]

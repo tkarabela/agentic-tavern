@@ -825,13 +825,19 @@ class StoryDirection(BaseModel):
     """TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
     end, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule."""
 
+    # written first, so the endings and the job are written against it (rung 1a: endings reopened made choices)
+    choices_made: list[str] = _f(
+        "Each choice the player character has made so far, one short line each with its chapter: kept from the last "
+        "version, and the ended chapter's added",
+        [],
+    )
     premise: str = _f("The story's premise as play has made it, in one or two sentences")
     central_question: str = _f("The one question the whole story turns on (not a chapter's)")
+    chapters: list[ChapterLine] = _f("One line for each chapter so far, in order", [])
     possible_endings: list[str] = _f(
         "2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go",
         [],
     )
-    chapters: list[ChapterLine] = _f("One line for each chapter so far, in order", [])
     next_chapter: str = _f(
         "The next chapter's job in the story, in one or two sentences: what it should move or test"
     )

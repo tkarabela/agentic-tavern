@@ -90,11 +90,16 @@ def test_the_first_close_reads_the_cards_arc_and_intent(game):
 def test_a_later_close_reads_its_last_version_with_the_intent(game):
     _intent(game)
     game.direction = _direction()
+    game.direction.choices_made = ["Lucy refused the syndicate's offer (chapter 1)"]
     game.scene_summaries = ["an older chapter's scene", "Lucy met Bae at the docks"]
     game.chapter_first_scene, game.chapter = 1, 2
     _, planner = _revise(game, _direction(job="Next."))
     user = planner.asked[0]["user"]
-    assert "YOUR LAST VERSION:\nPremise: A courier in debt" in user
+    assert "YOUR LAST VERSION:\nChoices made:\n- Lucy refused the syndicate's offer" in user
+    assert "\nPremise: A courier in debt" in user
+    assert "Lucy refused" not in P.chapter_user(
+        game
+    )  # the call's own record, not the planner's section
     assert "- Chapter 1: The debt came due." in user and P.CARD_INTENT_HEAD in user
     assert "Scene 2: Lucy met Bae at the docks" in user
     assert "an older chapter's scene" not in user  # only the chapter that ended
