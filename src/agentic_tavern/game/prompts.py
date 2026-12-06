@@ -73,7 +73,15 @@ if TYPE_CHECKING:
         PlayerAction,
         StoryDirection,
     )
-    from .state import AskItem, Entry, EventRecord, GameState, MemoryRecord, PendingRecord
+    from .state import (
+        AskItem,
+        Entry,
+        EventRecord,
+        GameState,
+        KeptChoice,
+        MemoryRecord,
+        PendingRecord,
+    )
     from .world import Question
 
 # turns of the current scene shown verbatim; older turns appear as one-line summaries
@@ -101,9 +109,15 @@ TERMS_VERBATIM = (
     TRANSCRIPT_VERBATIM + 1
 )  # TASK-089: the close's last turns in full (the turn has moved on)
 TURN_HISTORY_SCENE_TOKENS = 400
-# TASK-091: the direction above the chapters, as the model writes it (RES-016.F5 sizes it at about 400; five chapter
-# lines at turn 100 need the room), its extract on each director call, and the card's intent carried with it
-DIRECTION_TOKENS = 500
+# TASK-091: the direction above the chapters, as the model writes it, its extract on each director call, and the
+# card's intent carried with it. TASK-096: 350 without the chapter lines (premise 40 words, question 25, three endings
+# of 35, the job 40: about 210 words)
+DIRECTION_TOKENS = 350
+# TASK-096: the choices made, kept by the engine: at most this many written at a close (the weightiest first), and the
+# kept list within its tokens (the last-listed of the oldest chapters go first; a chapter keeps its first two)
+DIRECTION_CHOICES = 6
+KEPT_CHOICES_TOKENS = 500
+KEPT_CHOICES_A_CHAPTER = 2
 DIRECTION_EXTRACT_TOKENS = 150
 CARD_INTENT_TOKENS = 200
 CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
@@ -2548,8 +2562,6 @@ def direction_lines(d: StoryDirection) -> list[str]:
         f"Central question: {d.central_question.strip()}",
         "Possible endings:",
         *(f"- {e.strip()}" for e in d.possible_endings if e.strip()),
-        "Chapters so far:",
-        *(f"- Chapter {c.chapter}: {c.line.strip()}" for c in d.chapters if c.line.strip()),
         f"The next chapter's job: {d.next_chapter.strip()}",
     ]
 
@@ -2570,34 +2582,51 @@ def _fit_parts(parts: Sequence[str], room: int) -> list[str]:
 
 
 def capped_direction(d: StoryDirection) -> StoryDirection:
-    """TASK-091: the direction within ``DIRECTION_TOKENS``: the oldest chapter lines go first (the story so far holds
-    those chapters' summaries), then the longest parts are cut (``_fit_parts``)."""
+    """TASK-091: the direction within ``DIRECTION_TOKENS``: the longest parts are cut (``_fit_parts``). TASK-096: at
+    most ``DIRECTION_CHOICES`` choices of the ended chapter, the first listed (they are asked for weightiest first)."""
     d = d.model_copy(deep=True)
-    d.chapters = [c for c in d.chapters if c.line.strip()]
+    d.choices_made = [c.strip() for c in d.choices_made if c.strip()][:DIRECTION_CHOICES]
     d.possible_endings = [e.strip() for e in d.possible_endings if e.strip()][:3]
-    while len(d.chapters) > 1 and B.tokens("\n".join(direction_lines(d))) > DIRECTION_TOKENS:
-        d.chapters.pop(0)
     parts = [
         d.premise.strip(),
         d.central_question.strip(),
         d.next_chapter.strip(),
         *d.possible_endings,
-        *(c.line.strip() for c in d.chapters),
     ]
     # the labels and line breaks, and a token's rounding a part
     labels = B.tokens("\n".join(direction_lines(d))) - sum(B.tokens(x) for x in parts) + len(parts)
     parts = _fit_parts(parts, DIRECTION_TOKENS - labels)
     d.premise, d.central_question, d.next_chapter = parts[:3]
-    d.possible_endings = parts[3 : 3 + len(d.possible_endings)]
-    for c, line in zip(d.chapters, parts[3 + len(d.possible_endings) :], strict=True):
-        c.line = line
+    d.possible_endings = parts[3:]
     return d
+
+
+def kept_choice_lines(kept: Sequence[KeptChoice]) -> list[str]:
+    """TASK-096: the kept choices as the prompts show them, one a line with its chapter, in the order kept."""
+    return [f"- (chapter {c.chapter}) {c.choice.strip()}" for c in kept]
+
+
+def capped_choices(kept: Sequence[KeptChoice]) -> list[KeptChoice]:
+    """TASK-096: the kept choices within ``KEPT_CHOICES_TOKENS``. Over it, the last-listed choice of the oldest chapter
+    that has more than ``KEPT_CHOICES_A_CHAPTER`` goes first (a close lists its choices weightiest first); when every
+    chapter is down to that many, the oldest chapter's last-listed. Nothing is reworded."""
+    out = list(kept)
+
+    def size() -> int:
+        return B.tokens("\n".join(kept_choice_lines(out)))
+
+    while out and size() > KEPT_CHOICES_TOKENS:
+        by_chapter: dict[int, list[int]] = {}
+        for i, c in enumerate(out):
+            by_chapter.setdefault(c.chapter, []).append(i)
+        full = [ch for ch in sorted(by_chapter) if len(by_chapter[ch]) > KEPT_CHOICES_A_CHAPTER]
+        out.pop(by_chapter[full[0] if full else min(by_chapter)][-1])
+    return out
 
 
 DIRECTION_HEAD = (
     "THE STORY'S DIRECTION (above the chapters, revised at this close: what the whole story is about, how it could "
-    "end, what each chapter did for it and the next chapter's job; a guide to plan the chapter under, never a "
-    "schedule):"
+    "end and the next chapter's job; a guide to plan the chapter under, never a schedule):"
 )
 
 
@@ -2630,23 +2659,22 @@ def direction_extract(game: GameState) -> str:
 
 
 DIRECTION_SYSTEM = """You keep the direction of an interactive story above its chapters: what the whole story is \
-about and how it could end. A chapter has just ended. From YOUR LAST VERSION (before the first revision, THE CARD'S \
-ARC, the story's opening plan), how the chapter ended and its scenes, write the direction as it now stands.
-- choices_made, first: each choice the player character has made so far (a yes or no given, an offer refused or \
-taken, a promise or their word given, an errand taken on, a name put down, a thing given away or kept, a debt paid, \
-whom they told or trusted), one short line each with its chapter. Keep the last version's and add the ended \
-chapter's. Everything after is written against this list.
+about and how it could end. A chapter has just ended. From the choices made so far, YOUR LAST VERSION (before the \
+first revision, THE CARD'S ARC, the story's opening plan), how the chapter ended and its scenes, write the direction \
+as it now stands.
+- choices_made, first: the choices the player character made in the ended chapter only; the earlier ones are kept \
+for you in CHOICES MADE SO FAR. At most 6, the weightiest first: a choice that settles a question or closes a way \
+forward (a yes or no given, an offer refused or taken, a promise or their word given) comes before a detail of how \
+something was done (an errand run, a name put down, a thing given away or kept, a debt paid, whom they told or \
+trusted). One short line each. Everything after is written against these and the choices made so far.
 - premise: the story's premise as play has made it, in one or two sentences.
 - central_question: the one question the whole story turns on, not this chapter's. Keep the last version's unless \
-play has changed what the story is about; then say what it turns on now. It is not a question choices_made has \
+play has changed what the story is about; then say what it turns on now. It is not a question a choice made has \
 already answered.
-- chapters: one line for each chapter so far, in order, saying what it did for the story. Say only what its scenes \
-and its ending show, and where it ended; when unsure, say less. Keep the last version's lines (correct one only if \
-it is wrong) and add the ended chapter's.
 - possible_endings: 2 or 3 ways the whole story could end, one sentence each, saying what the ending turns on (a \
 bargain, a truth told or kept, a loss, a price paid) and how it could go. They are possibilities, not a plan, and \
-each follows from what the player has done. No ending offers again, reverses or takes back a choice in \
-choices_made; an ending of the card's arc that a choice has closed is dropped, or rewritten to follow from it.
+each follows from what the player has done. No ending offers again, reverses or takes back a choice made (so far or \
+in the ended chapter); an ending of the card's arc that a choice has closed is dropped, or rewritten to follow from it.
 - next_chapter: the next chapter's job in the story, in one or two sentences: what it should put in play or bring \
 closer (a pressure, a person, a truth coming out). Never a decision the player must make or be pressed into, never \
 an event that must happen, never a schedule.
@@ -2654,17 +2682,19 @@ an event that must happen, never a schedule.
 place, event or link between them that is neither in the story nor in the card's arc.
 - When THE CARD'S INTENT is given, keep within it: it guides the order of events and their mood, never a schedule.
 - Short, plain sentences, within these lengths: each choice at most 20 words, premise 40, central_question 25, \
-each chapter line 30, each ending 35, next_chapter 40."""
+each ending 35, next_chapter 40."""
+
+
+CHOICES_SO_FAR_HEAD = "CHOICES MADE SO FAR (the earlier chapters', kept as written at each close):"
 
 
 def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     """TASK-091: the direction call's input: its last version, or at the first close the card's arc (premise, central
     question, possible endings), with the card's intent; how the chapter ended (``chapter_ending``, with the open
-    terms); the ended chapter's scene summaries."""
+    terms); the ended chapter's scene summaries. TASK-096: the choices made so far, kept by the engine, before it."""
+    made = "\n".join(kept_choice_lines(game.kept_choices)) or "(none yet)"
     if game.direction is not None:
-        d = game.direction
-        made = "\n".join(f"- {c}" for c in d.choices_made) or "(none)"
-        last = f"YOUR LAST VERSION:\nChoices made:\n{made}\n" + "\n".join(direction_lines(d))
+        last = "YOUR LAST VERSION:\n" + "\n".join(direction_lines(game.direction))
     else:
         arc = game.base.arc or DirectorArc()
         endings = [f"- {e.title}: {e.description}".rstrip(": ") for e in arc.possible_endings]
@@ -2679,7 +2709,7 @@ def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
         if i >= game.chapter_first_scene
     ]
     return (
-        f"{last}\n\n{card_intent(game)}"
+        f"{CHOICES_SO_FAR_HEAD}\n{made}\n\n{last}\n\n{card_intent(game)}"
         f"{chapter_ending(game, terms)}"
         f"THE ENDED CHAPTER'S SCENES (summaries; its last scene is above):\n"
         + ("\n".join(scenes) or "(none)")
@@ -2723,13 +2753,18 @@ a choice reversed, a refusal turned to a yes, a word broken as the way out. A ne
 fine; an ending that only follows from the choice is fine. When in doubt, it is fine."""
 
 
-def direction_check_user(ending: str, direction: StoryDirection) -> str:
-    """TASK-091: the direction's choice check's input: the choices made so far (the direction's own list), how the
-    chapter ended (``chapter_ending``), and the direction's question and endings, numbered."""
-    made = "\n".join(f"- {c}" for c in direction.choices_made) or "(none listed)"
+def direction_check_user(
+    ending: str, direction: StoryDirection, kept: Sequence[KeptChoice] = (), chapter: int = 0
+) -> str:
+    """TASK-091: the direction's choice check's input: the choices made so far, how the chapter ended
+    (``chapter_ending``), and the direction's question and endings, numbered. TASK-096: the choices are the engine's
+    kept list and the ended chapter's as this answer lists them."""
+    made = kept_choice_lines(kept) + [
+        f"- (chapter {chapter}) {c.strip()}" for c in direction.choices_made if c.strip()
+    ]
     endings = [f"- ending {i}: {e}" for i, e in enumerate(direction.possible_endings, 1)]
     return (
-        f"THE CHOICES MADE SO FAR (as the direction lists them):\n{made}\n\n"
+        f"THE CHOICES MADE SO FAR:\n{chr(10).join(made) or '(none listed)'}\n\n"
         f"THE ENDED CHAPTER'S EVIDENCE:\n{ending.strip()}\n\n"
         f"THE DIRECTION:\nCENTRAL QUESTION: {direction.central_question}\nPOSSIBLE ENDINGS:\n"
         + ("\n".join(endings) or "(none)")

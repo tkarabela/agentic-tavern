@@ -36,7 +36,7 @@ from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms, 
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
-from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
+from .state import VERSION, Chapter, EventRecord, GameState, KeptChoice, NPCRuntime
 from .steps import SeedStep
 from .transcript import add, step
 from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
@@ -325,17 +325,20 @@ async def revised_direction(
     game: GameState, ctx: TurnContext, trace: list[LLMCall], terms: Sequence[str] | None
 ) -> StoryDirection | None:
     """TASK-091: the direction above the chapters as it stands after this close: the story's premise, central question
-    and possible endings, a line for each chapter so far and the next chapter's job, within ``P.DIRECTION_TOKENS``.
-    Read from its last version (at the first close, the card's arc), the card's intent, how the chapter ended and its
-    scenes. Made with the fact store on or off. A choice check reads its question and endings, and any that reopen a
-    choice made are shown back once to fix (as TASK-088.3 does for the chapter plan). A failed call, or an empty
-    answer (a replay of an older recording), keeps the version before."""
+    and possible endings and the next chapter's job, within ``P.DIRECTION_TOKENS``. Read from the choices made so far,
+    its last version (at the first close, the card's arc), the card's intent, how the chapter ended and its scenes.
+    Made with the fact store on or off. A choice check reads its question and endings, and any that reopen a choice
+    made are shown back once to fix (as TASK-088.3 does for the chapter plan). A failed call, or an empty answer (a
+    replay of an older recording), keeps the version before.
+    TASK-096: the answer lists the ended chapter's choices only; they are appended to ``game.kept_choices`` under the
+    chapter's number as written (the fixed answer's, when the check sent it back), and the list is capped in code
+    (``P.capped_choices``). Older choices are never rewritten."""
     ending = P.chapter_ending(game, terms)
 
     async def reopened(d: StoryDirection) -> list[str]:
         if not d.premise.strip() and not d.central_question.strip():
             return []  # an empty answer is kept out below, not fixed
-        return await direction_choice_problems(game, ctx, trace, ending, d)
+        return await direction_choice_problems(game, ctx, trace, ending, P.capped_direction(d))
 
     try:
         found = await ctx.planner.structured(
@@ -353,7 +356,14 @@ async def revised_direction(
         return game.direction
     if not found.premise.strip() and not found.central_question.strip():
         return game.direction
-    return P.capped_direction(found)
+    found = P.capped_direction(found)
+    game.kept_choices = P.capped_choices(
+        [
+            *game.kept_choices,
+            *(KeptChoice(chapter=game.chapter, choice=c) for c in found.choices_made),
+        ]
+    )
+    return found
 
 
 async def direction_choice_problems(
@@ -367,7 +377,7 @@ async def direction_choice_problems(
             stage="choice_check",
             label="choices kept by the direction",
             system=P.DIRECTION_CHECK_SYSTEM,
-            user=P.direction_check_user(ending, d),
+            user=P.direction_check_user(ending, d, game.kept_choices, game.chapter),
             output=ChoiceCheck,
             trace=trace,
             temperature=0.2,

@@ -2107,29 +2107,6 @@
         "title": "ChapterChoice",
         "type": "string"
       },
-      "ChapterLine": {
-        "description": "TASK-091: what one chapter did for the whole story.",
-        "properties": {
-          "chapter": {
-            "default": 0,
-            "description": "The chapter's number",
-            "title": "Chapter",
-            "type": "integer"
-          },
-          "line": {
-            "default": "",
-            "description": "One sentence: what this chapter did for the story",
-            "title": "Line",
-            "type": "string"
-          }
-        },
-        "required": [
-          "chapter",
-          "line"
-        ],
-        "title": "ChapterLine",
-        "type": "object"
-      },
       "ChapterRequest": {
         "properties": {
           "choice": {
@@ -4775,6 +4752,14 @@
             "title": "Inventory",
             "type": "array"
           },
+          "kept_choices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeptChoice"
+            },
+            "title": "Kept Choices",
+            "type": "array"
+          },
           "knowledge": {
             "additionalProperties": {
               "items": {
@@ -5071,6 +5056,7 @@
           "arc",
           "arc_revisions",
           "direction",
+          "kept_choices",
           "current_beat",
           "actor_directions",
           "ledger",
@@ -6033,6 +6019,25 @@
           "entries"
         ],
         "title": "KeeperStep",
+        "type": "object"
+      },
+      "KeptChoice": {
+        "description": "TASK-096: a choice the player made, as the direction call wrote it at the close of its chapter. The engine keeps\nit as written: no later call rewrites, reorders or drops it (only ``prompts.capped_choices`` leaves it out).",
+        "properties": {
+          "chapter": {
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "choice": {
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter",
+          "choice"
+        ],
+        "title": "KeptChoice",
         "type": "object"
       },
       "Knowledge": {
@@ -9065,7 +9070,7 @@
         "type": "object"
       },
       "StoryDirection": {
-        "description": "TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could\nend, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule.",
+        "description": "TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could\nend and the next chapter's job. A guide for the planners, never a schedule. TASK-096: no line a chapter (copied\nfrom close to close, it carried its errors on), and the model lists only the ended chapter's choices: the engine\nkeeps the earlier ones as written (``GameWorld.kept_choices``).",
         "properties": {
           "central_question": {
             "default": "",
@@ -9073,16 +9078,8 @@
             "title": "Central Question",
             "type": "string"
           },
-          "chapters": {
-            "description": "One line for each chapter so far, in order",
-            "items": {
-              "$ref": "#/components/schemas/ChapterLine"
-            },
-            "title": "Chapters",
-            "type": "array"
-          },
           "choices_made": {
-            "description": "Each choice the player character has made so far, one short line each with its chapter: kept from the last version, and the ended chapter's added",
+            "description": "The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short line each",
             "items": {
               "type": "string"
             },
@@ -9114,7 +9111,6 @@
           "choices_made",
           "premise",
           "central_question",
-          "chapters",
           "possible_endings",
           "next_chapter"
         ],

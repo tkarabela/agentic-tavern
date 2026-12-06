@@ -1847,24 +1847,6 @@ export interface components {
      * @enum {string}
      */
     ChapterChoice: "end" | "continue";
-    /**
-     * ChapterLine
-     * @description TASK-091: what one chapter did for the whole story.
-     */
-    ChapterLine: {
-      /**
-       * Chapter
-       * @description The chapter's number
-       * @default 0
-       */
-      chapter: number;
-      /**
-       * Line
-       * @description One sentence: what this chapter did for the story
-       * @default
-       */
-      line: string;
-    };
     /** ChapterRequest */
     ChapterRequest: {
       choice: components["schemas"]["ChapterChoice"];
@@ -3447,6 +3429,11 @@ export interface components {
        */
       inventory: components["schemas"]["CarriedItem"][];
       /**
+       * Kept Choices
+       * @default []
+       */
+      kept_choices: components["schemas"]["KeptChoice"][];
+      /**
        * Knowledge
        * @default {}
        */
@@ -4156,6 +4143,17 @@ export interface components {
        * @default []
        */
       turns: number[];
+    };
+    /**
+     * KeptChoice
+     * @description TASK-096: a choice the player made, as the direction call wrote it at the close of its chapter. The engine keeps
+     *     it as written: no later call rewrites, reorders or drops it (only ``prompts.capped_choices`` leaves it out).
+     */
+    KeptChoice: {
+      /** Chapter */
+      chapter: number;
+      /** Choice */
+      choice: string;
     };
     /** Knowledge */
     Knowledge: {
@@ -5868,7 +5866,9 @@ export interface components {
     /**
      * StoryDirection
      * @description TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
-     *     end, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule.
+     *     end and the next chapter's job. A guide for the planners, never a schedule. TASK-096: no line a chapter (copied
+     *     from close to close, it carried its errors on), and the model lists only the ended chapter's choices: the engine
+     *     keeps the earlier ones as written (``GameWorld.kept_choices``).
      */
     StoryDirection: {
       /**
@@ -5878,13 +5878,8 @@ export interface components {
        */
       central_question: string;
       /**
-       * Chapters
-       * @description One line for each chapter so far, in order
-       */
-      chapters: components["schemas"]["ChapterLine"][];
-      /**
        * Choices Made
-       * @description Each choice the player character has made so far, one short line each with its chapter: kept from the last version, and the ended chapter's added
+       * @description The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short line each
        */
       choices_made: string[];
       /**

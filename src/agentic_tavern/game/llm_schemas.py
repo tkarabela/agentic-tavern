@@ -814,26 +814,20 @@ class OpenTerms(BaseModel):
     )
 
 
-class ChapterLine(BaseModel):
-    """TASK-091: what one chapter did for the whole story."""
-
-    chapter: int = _f("The chapter's number", 0)
-    line: str = _f("One sentence: what this chapter did for the story")
-
-
 class StoryDirection(BaseModel):
     """TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
-    end, what each chapter did for it, and the next chapter's job. A guide for the planners, never a schedule."""
+    end and the next chapter's job. A guide for the planners, never a schedule. TASK-096: no line a chapter (copied
+    from close to close, it carried its errors on), and the model lists only the ended chapter's choices: the engine
+    keeps the earlier ones as written (``GameWorld.kept_choices``)."""
 
-    # written first, so the endings and the job are written against it (rung 1a: endings reopened made choices)
+    # written first, so the endings and the job are written against it (TASK-091 rung 1a: endings reopened made choices)
     choices_made: list[str] = _f(
-        "Each choice the player character has made so far, one short line each with its chapter: kept from the last "
-        "version, and the ended chapter's added",
+        "The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short "
+        "line each",
         [],
     )
     premise: str = _f("The story's premise as play has made it, in one or two sentences")
     central_question: str = _f("The one question the whole story turns on (not a chapter's)")
-    chapters: list[ChapterLine] = _f("One line for each chapter so far, in order", [])
     possible_endings: list[str] = _f(
         "2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go",
         [],

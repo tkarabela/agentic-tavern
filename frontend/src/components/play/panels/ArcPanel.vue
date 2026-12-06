@@ -91,10 +91,11 @@ const reads = computed(() =>
         <KvRow label="Premise" :text="world.direction.premise" />
         <KvRow label="Central question" :text="world.direction.central_question" />
         <KvRow label="Possible endings"><PlainList :items="world.direction.possible_endings" /></KvRow>
-        <KvRow label="Chapters">
-          <PlainList :items="world.direction.chapters.map((c) => `${String(c.chapter)}: ${c.line}`)" />
-        </KvRow>
         <KvRow label="This chapter's job" :text="world.direction.next_chapter" />
+        <!-- TASK-096: the choices made, kept by the engine as each close wrote them -->
+        <KvRow v-if="world.kept_choices.length" label="Choices made">
+          <PlainList :items="world.kept_choices.map((c) => `${String(c.chapter)}: ${c.choice}`)" />
+        </KvRow>
       </dl>
     </div>
   </template>

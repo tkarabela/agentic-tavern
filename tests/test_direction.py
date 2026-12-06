@@ -1,6 +1,7 @@
 """TASK-091: at each chapter's close one call writes the direction above the chapters (the story's premise, central
-question and possible endings, a line for each chapter so far, the next chapter's job), with the card's intent; the
-arc planner plans under it, whole, and the director reads an extract in its chapter-static part."""
+question and possible endings, the next chapter's job), with the card's intent; the arc planner plans under it, whole,
+and the director reads an extract in its chapter-static part. TASK-096: no line a chapter, and the engine keeps the
+choices made as each close wrote them, capped in code."""
 
 import asyncio
 from typing import TYPE_CHECKING, cast
@@ -9,7 +10,6 @@ from agentic_tavern.game import budget as B
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import story
 from agentic_tavern.game.llm_schemas import (
-    ChapterLine,
     ChapterPlan,
     ChoiceCheck,
     NarrationPlan,
@@ -17,6 +17,7 @@ from agentic_tavern.game.llm_schemas import (
     ReopenedChoice,
     StoryDirection,
 )
+from agentic_tavern.game.state import KeptChoice
 from agentic_tavern.game.story import revised_direction
 from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import DirectorArc, Ending, Milestone, SceneSnapshot
@@ -61,7 +62,7 @@ def _direction(**kw) -> StoryDirection:
         premise=kw.get("premise", "A courier in debt runs one last job."),
         central_question=kw.get("question", "Will Lucy buy her freedom or sell her friends?"),
         possible_endings=kw.get("endings", ["She pays and walks.", "She stays and fights."]),
-        chapters=kw.get("chapters", [ChapterLine(chapter=1, line="The debt came due.")]),
+        choices_made=kw.get("choices", []),
         next_chapter=kw.get("job", "Make the price of walking away concrete."),
     )
 
@@ -87,22 +88,29 @@ def test_the_first_close_reads_the_cards_arc_and_intent(game):
     assert "Themes: debt; loyalty" in user
     assert "the folder by noon (binds Bae)" in user  # how the chapter ended, with the open terms
     assert "YOUR LAST VERSION" not in user
+    assert f"{P.CHOICES_SO_FAR_HEAD}\n(none yet)" in user
 
 
 def test_a_later_close_reads_its_last_version_with_the_intent(game):
     _intent(game)
-    game.direction = _direction()
-    game.direction.choices_made = ["Lucy refused the syndicate's offer (chapter 1)"]
+    game.direction = _direction(choices=["the answer's own list is not shown back"])
+    game.kept_choices = [KeptChoice(chapter=1, choice="Lucy refused the syndicate's offer")]
     game.scene_summaries = ["an older chapter's scene", "Lucy met Bae at the docks"]
     game.chapter_first_scene, game.chapter = 1, 2
     _, planner = _revise(game, _direction(job="Next."))
     user = planner.asked[0]["user"]
-    assert "YOUR LAST VERSION:\nChoices made:\n- Lucy refused the syndicate's offer" in user
-    assert "\nPremise: A courier in debt" in user
+    assert (
+        f"{P.CHOICES_SO_FAR_HEAD}\n- (chapter 1) Lucy refused the syndicate's offer\n\nYOUR LAST VERSION:\n"
+        "Premise: A courier in debt" in user
+    )
+    assert "the answer's own list" not in user
     assert "Lucy refused" not in P.chapter_user(
         game
     )  # the call's own record, not the planner's section
-    assert "- Chapter 1: The debt came due." in user and P.CARD_INTENT_HEAD in user
+    assert (
+        "Chapter" not in user.split("YOUR LAST VERSION")[1].split("Scene 2")[0]
+    )  # no chapter lines
+    assert P.CARD_INTENT_HEAD in user
     assert "Scene 2: Lucy met Bae at the docks" in user
     assert "an older chapter's scene" not in user  # only the chapter that ended
     assert "The chapter that ended is number 2." in user
@@ -116,19 +124,60 @@ def test_a_failed_call_or_an_empty_answer_keeps_the_version_before(game):
     assert _revise(game, StoryDirection())[0] == _direction()  # a replay of an older recording
 
 
-def test_the_direction_is_capped_the_oldest_chapter_lines_first():
-    lines = [
-        ChapterLine(chapter=i, line=f"Chapter {i} did a thing. " + "x " * 200) for i in range(1, 7)
-    ]
-    capped = P.capped_direction(_direction(chapters=lines))
-    assert B.tokens("\n".join(P.direction_lines(capped))) <= P.DIRECTION_TOKENS
-    assert capped.chapters[-1].chapter == 6 and capped.chapters[0].chapter > 1
-    long = _direction(premise="word " * 900, chapters=lines[:1])
+def test_the_direction_has_no_chapter_lines_and_is_capped():
+    assert "chapters" not in StoryDirection.model_fields
+    assert not any("Chapter" in x for x in P.direction_lines(_direction()))
+    long = _direction(premise="word " * 900)
     capped = P.capped_direction(long)
     assert B.tokens("\n".join(P.direction_lines(capped))) <= P.DIRECTION_TOKENS
-    assert capped.premise.endswith("…") and capped.chapters
+    assert capped.premise.endswith("…")
     short = _direction()
     assert P.capped_direction(short) == short
+    many = P.capped_direction(_direction(choices=[f"choice {i}" for i in range(9)] + [" "]))
+    assert many.choices_made == [
+        f"choice {i}" for i in range(P.DIRECTION_CHOICES)
+    ]  # the first listed
+
+
+def test_the_engine_keeps_the_choices_as_written_chapter_by_chapter(game):
+    game.chapter = 1
+    _revise(game, _direction(choices=["Lucy said no to Bae", "Lucy took the night train"]))
+    first = [c.model_copy() for c in game.kept_choices]
+    assert [(c.chapter, c.choice) for c in first] == [
+        (1, "Lucy said no to Bae"),
+        (1, "Lucy took the night train"),
+    ]
+    game.chapter = 2
+    _, planner = _revise(game, _direction(choices=["Lucy gave her word to Dabin"]))
+    assert "- (chapter 1) Lucy said no to Bae" in planner.asked[0]["user"]
+    assert game.kept_choices[:2] == first  # the same strings at every later close
+    assert game.kept_choices[2] == KeptChoice(chapter=2, choice="Lucy gave her word to Dabin")
+    game.chapter = 3
+    _revise(game, None)  # a failed call adds nothing
+    _revise(game, StoryDirection(choices_made=["x"]))  # nor an empty answer
+    assert len(game.kept_choices) == 3
+
+
+def test_the_kept_choices_are_capped_oldest_chapters_last_listed_first():
+    words = "word " * 18
+    kept = [
+        KeptChoice(chapter=ch, choice=f"c{ch}.{i} {words}") for ch in range(1, 9) for i in range(6)
+    ]
+    capped = P.capped_choices(kept)
+    assert B.tokens("\n".join(P.kept_choice_lines(capped))) <= P.KEPT_CHOICES_TOKENS
+    assert all(c in kept for c in capped)  # nothing reworded
+    assert [c for c in kept if c in capped] == capped  # nor reordered
+    by = {ch: [c.choice.split()[0] for c in capped if c.chapter == ch] for ch in range(1, 9)}
+    assert all(len(v) >= 1 for v in by.values())
+    assert by[1] == ["c1.0", "c1.1"]  # an old chapter keeps its first two
+    assert len(by[8]) >= len(by[1])  # the oldest go first
+    small = kept[:4]
+    assert P.capped_choices(small) == small
+    # every chapter at its first two and still over: the oldest chapter's last-listed go
+    tight = [KeptChoice(chapter=ch, choice=f"c{ch} {'word ' * 60}") for ch in range(1, 30)]
+    left = P.capped_choices(tight)
+    assert B.tokens("\n".join(P.kept_choice_lines(left))) <= P.KEPT_CHOICES_TOKENS
+    assert left == tight[len(tight) - len(left) :]
 
 
 def test_the_arc_planner_plans_under_the_whole_direction(game):
@@ -154,8 +203,22 @@ def test_the_director_reads_an_extract_in_its_chapter_static_part(game):
     assert extract in text and B.tokens(extract) <= P.DIRECTION_EXTRACT_TOKENS
     assert text.index(extract) < text.index("POSSIBLE ENDINGS:")  # beside the chapter's arc
     assert "Question: Will Lucy buy her freedom" in extract
-    assert "She stays and fights." not in text  # not the endings, the chapter lines or the intent
-    assert "The debt came due." not in text and P.CARD_INTENT_HEAD not in text
+    assert "She stays and fights." not in text  # not the endings, the choices or the intent
+    assert P.CARD_INTENT_HEAD not in text
+
+
+def test_the_directors_extract_is_rendered_as_on_task_091(game):
+    """TASK-096 changes no per-turn prompt: the extract is built from the same three parts, as before."""
+    game.direction = _direction(choices=["Lucy said no to Bae"])
+    game.kept_choices = [KeptChoice(chapter=1, choice="Lucy said no to Bae")]
+    assert P.direction_extract(game) == (
+        "THE STORY ABOVE THIS CHAPTER (its direction; a guide, never a schedule):\n"
+        "Premise: A courier in debt runs one last job.\n"
+        "Question: Will Lucy buy her freedom or sell her friends?\n"
+        "This chapter's job: Make the price of walking away concrete.\n\n"
+    )
+    text = P.director_user(game, PlayerAction(summary="x"), "scene start")
+    assert "said no to Bae" not in text
 
 
 def test_the_card_intent_is_empty_without_notes_or_themes(game):
@@ -230,7 +293,9 @@ def _checked(game, answer: StoryDirection, found: ChoiceCheck | None) -> _Checke
 
 def test_an_ending_that_reopens_a_choice_is_shown_back_to_fix(game):
     d = _direction(endings=["She pays and walks.", "She takes the syndicate's offer after all."])
-    d.choices_made = ["Lucy refused the syndicate's offer (chapter 1)"]
+    d.choices_made = ["Lucy refused the syndicate's offer"]
+    game.kept_choices = [KeptChoice(chapter=1, choice="Lucy owes the syndicate")]
+    game.chapter = 2
     found = ChoiceCheck(
         choices_made=["Lucy refused the syndicate's offer"],
         reopened=[
@@ -249,9 +314,12 @@ def test_an_ending_that_reopens_a_choice_is_shown_back_to_fix(game):
     check = planner.asked[1]
     assert check["stage"] == "choice_check" and check["system"] == P.DIRECTION_CHECK_SYSTEM
     user = check["user"]
-    assert (
-        "THE CHOICES MADE SO FAR (as the direction lists them):\n- Lucy refused the syndicate's offer"
-        in user
+    assert (  # the engine's kept list, then the ended chapter's as this answer lists them
+        "THE CHOICES MADE SO FAR:\n- (chapter 1) Lucy owes the syndicate\n"
+        "- (chapter 2) Lucy refused the syndicate's offer" in user
+    )
+    assert game.kept_choices[-1] == KeptChoice(
+        chapter=2, choice="Lucy refused the syndicate's offer"
     )
     assert (
         P.chapter_ending(game, ["a term"]).strip() in user
