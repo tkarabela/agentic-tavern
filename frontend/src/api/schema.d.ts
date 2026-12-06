@@ -3340,6 +3340,7 @@ export interface components {
        * @default
        */
       current_step: string;
+      direction: components["schemas"]["StoryDirection"] | null;
       /**
        * Dropped Memories
        * @default []
@@ -3427,6 +3428,11 @@ export interface components {
        * @default []
        */
       inventory: components["schemas"]["CarriedItem"][];
+      /**
+       * Kept Choices
+       * @default []
+       */
+      kept_choices: components["schemas"]["KeptChoice"][];
       /**
        * Knowledge
        * @default {}
@@ -4137,6 +4143,17 @@ export interface components {
        * @default []
        */
       turns: number[];
+    };
+    /**
+     * KeptChoice
+     * @description TASK-096: a choice the player made, as the direction call wrote it at the close of its chapter. The engine keeps
+     *     it as written: no later call rewrites, reorders or drops it (only ``prompts.capped_choices`` leaves it out).
+     */
+    KeptChoice: {
+      /** Chapter */
+      chapter: number;
+      /** Choice */
+      choice: string;
     };
     /** Knowledge */
     Knowledge: {
@@ -5845,6 +5862,49 @@ export interface components {
       summary: string;
       /** Title */
       title: string;
+    };
+    /**
+     * StoryDirection
+     * @description TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
+     *     end and the next chapter's job. A guide for the planners, never a schedule. TASK-096: no line a chapter (copied
+     *     from close to close, it carried its errors on), and the model lists only the ended chapter's choices: the engine
+     *     keeps the earlier ones as written (``GameWorld.kept_choices``).
+     */
+    StoryDirection: {
+      /**
+       * Central Question
+       * @description The one question the whole story turns on (not a chapter's)
+       * @default
+       */
+      central_question: string;
+      /**
+       * Chapter Line
+       * @description One sentence: what the ended chapter did for the story
+       * @default
+       */
+      chapter_line: string;
+      /**
+       * Choices Made
+       * @description The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short line each
+       */
+      choices_made: string[];
+      /**
+       * Next Chapter
+       * @description The next chapter's job in the story, in one or two sentences: what it should move or test
+       * @default
+       */
+      next_chapter: string;
+      /**
+       * Possible Endings
+       * @description 2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go
+       */
+      possible_endings: string[];
+      /**
+       * Premise
+       * @description The story's premise as play has made it, in one or two sentences
+       * @default
+       */
+      premise: string;
     };
     /**
      * StruckEvent

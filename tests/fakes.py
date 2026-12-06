@@ -10,6 +10,7 @@ from agentic_tavern.game.llm_schemas import (
     ContinuityCheck,
     Moment,
     OpenTerms,
+    StoryDirection,
     TimeAway,
 )
 from agentic_tavern.llm.models import Models
@@ -70,6 +71,8 @@ class FakeLLM:
             return AsksList()
         if stage == "terms" and not self.outputs.get("terms"):
             return OpenTerms()
+        if stage == "direction" and not self.outputs.get("direction"):
+            return StoryDirection()
         if stage == "time_away" and not self.outputs.get("time_away"):
             return TimeAway()
         result = self.outputs[stage].pop(0)

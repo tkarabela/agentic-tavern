@@ -47,7 +47,7 @@ from .enums import (
     ThreadStatus,
     UnshownKind,
 )
-from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct
+from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct, StoryDirection
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
 VERSION = "0.6.2"
@@ -436,6 +436,14 @@ class ChatState(BaseModel):
     book: Book = Field(default_factory=Book)  # TASK-048: the book of people, places and things
 
 
+class KeptChoice(BaseModel):
+    """TASK-096: a choice the player made, as the direction call wrote it at the close of its chapter. The engine keeps
+    it as written: no later call rewrites, reorders or drops it (only ``prompts.capped_choices`` leaves it out)."""
+
+    chapter: int
+    choice: str
+
+
 class GameWorld(BaseModel):
     """Everything about a game except its ingested base and its transcript: what clients see as its world."""
 
@@ -457,6 +465,12 @@ class GameWorld(BaseModel):
     milestone_status: dict[str, MilestoneStatus] = {}
     arc: DirectorArc = Field(default_factory=DirectorArc)
     arc_revisions: list[ArcRevision] = []
+    # TASK-091: the direction above the chapters, the newest version (written at each close; None before the first).
+    # Earlier versions are in the trace only. Planner state: the debug panels show it, the player's view does not
+    direction: StoryDirection | None = None
+    # TASK-096: the choices made, by chapter, as each close's direction call wrote them; read by the next direction
+    # call and its choice check. Planner state, like the direction
+    kept_choices: list[KeptChoice] = []
     current_beat: BeatCandidate | None = None
     actor_directions: dict[str, str] = {}
     ledger: list[EventRecord] = []

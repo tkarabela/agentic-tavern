@@ -4618,6 +4618,16 @@
             "title": "Current Step",
             "type": "string"
           },
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryDirection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dropped_memories": {
             "default": [],
             "items": {
@@ -4740,6 +4750,14 @@
               "$ref": "#/components/schemas/CarriedItem"
             },
             "title": "Inventory",
+            "type": "array"
+          },
+          "kept_choices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KeptChoice"
+            },
+            "title": "Kept Choices",
             "type": "array"
           },
           "knowledge": {
@@ -5037,6 +5055,8 @@
           "milestone_status",
           "arc",
           "arc_revisions",
+          "direction",
+          "kept_choices",
           "current_beat",
           "actor_directions",
           "ledger",
@@ -5999,6 +6019,25 @@
           "entries"
         ],
         "title": "KeeperStep",
+        "type": "object"
+      },
+      "KeptChoice": {
+        "description": "TASK-096: a choice the player made, as the direction call wrote it at the close of its chapter. The engine keeps\nit as written: no later call rewrites, reorders or drops it (only ``prompts.capped_choices`` leaves it out).",
+        "properties": {
+          "chapter": {
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "choice": {
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter",
+          "choice"
+        ],
+        "title": "KeptChoice",
         "type": "object"
       },
       "Knowledge": {
@@ -9028,6 +9067,61 @@
           "call_count"
         ],
         "title": "StepView",
+        "type": "object"
+      },
+      "StoryDirection": {
+        "description": "TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could\nend and the next chapter's job. A guide for the planners, never a schedule. TASK-096: no line a chapter (copied\nfrom close to close, it carried its errors on), and the model lists only the ended chapter's choices: the engine\nkeeps the earlier ones as written (``GameWorld.kept_choices``).",
+        "properties": {
+          "central_question": {
+            "default": "",
+            "description": "The one question the whole story turns on (not a chapter's)",
+            "title": "Central Question",
+            "type": "string"
+          },
+          "chapter_line": {
+            "default": "",
+            "description": "One sentence: what the ended chapter did for the story",
+            "title": "Chapter Line",
+            "type": "string"
+          },
+          "choices_made": {
+            "description": "The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short line each",
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices Made",
+            "type": "array"
+          },
+          "next_chapter": {
+            "default": "",
+            "description": "The next chapter's job in the story, in one or two sentences: what it should move or test",
+            "title": "Next Chapter",
+            "type": "string"
+          },
+          "possible_endings": {
+            "description": "2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go",
+            "items": {
+              "type": "string"
+            },
+            "title": "Possible Endings",
+            "type": "array"
+          },
+          "premise": {
+            "default": "",
+            "description": "The story's premise as play has made it, in one or two sentences",
+            "title": "Premise",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choices_made",
+          "chapter_line",
+          "premise",
+          "central_question",
+          "possible_endings",
+          "next_chapter"
+        ],
+        "title": "StoryDirection",
         "type": "object"
       },
       "StruckEvent": {

@@ -814,6 +814,32 @@ class OpenTerms(BaseModel):
     )
 
 
+class StoryDirection(BaseModel):
+    """TASK-091: the direction above the chapters, revised at each close: what the whole story is about, how it could
+    end and the next chapter's job. A guide for the planners, never a schedule. TASK-096: no line a chapter (copied
+    from close to close, it carried its errors on), and the model lists only the ended chapter's choices: the engine
+    keeps the earlier ones as written (``GameWorld.kept_choices``)."""
+
+    # written first, so the endings and the job are written against it (TASK-091 rung 1a: endings reopened made choices)
+    choices_made: list[str] = _f(
+        "The choices the player character made in the ended chapter only, at most 6, the weightiest first: one short "
+        "line each",
+        [],
+    )
+    # TASK-096: written before the rest, which it grounds (rung 1a: without it, first closes' endings and jobs rested
+    # on what the story does not have); kept nowhere and shown to no prompt, so nothing is carried by copying
+    chapter_line: str = _f("One sentence: what the ended chapter did for the story", "")
+    premise: str = _f("The story's premise as play has made it, in one or two sentences")
+    central_question: str = _f("The one question the whole story turns on (not a chapter's)")
+    possible_endings: list[str] = _f(
+        "2 or 3 ways the whole story could end, one sentence each: what the ending turns on and how it could go",
+        [],
+    )
+    next_chapter: str = _f(
+        "The next chapter's job in the story, in one or two sentences: what it should move or test"
+    )
+
+
 class ReopenedChoice(BaseModel):
     """TASK-088.3: one place a chapter plan puts a choice the player already made to them again."""
 

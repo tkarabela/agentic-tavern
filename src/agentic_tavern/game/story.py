@@ -32,11 +32,11 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import resolve
-from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms
+from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms, StoryDirection
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
-from .state import VERSION, Chapter, EventRecord, GameState, NPCRuntime
+from .state import VERSION, Chapter, EventRecord, GameState, KeptChoice, NPCRuntime
 from .steps import SeedStep
 from .transcript import add, step
 from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
@@ -241,6 +241,8 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
         )  # TASK-034: the day the new chapter's milestones start from
         terms = None if ctx.facts.enabled else await kept_terms(game, ctx, st.calls)
         told = P.chapter_ending(game, terms)
+        # TASK-091: the direction above the chapters, revised from how this one ended; the plan is made under it
+        game.direction = await revised_direction(game, ctx, st.calls, terms)
         calls = st.calls
 
         async def problems(plan: ChapterPlan) -> list[str]:
@@ -317,6 +319,77 @@ async def kept_terms(game: GameState, ctx: TurnContext, trace: list[LLMCall]) ->
     lines = [P.term_line(t.what, t.when, t.binds) for t in found.terms if t.what.strip()]
     # the first lines that fit: what is due soonest or binds most comes first
     return lines[: len(lines) - B.drop_oldest(lines[::-1], P.OPEN_TERMS_KEPT_TOKENS)]
+
+
+async def revised_direction(
+    game: GameState, ctx: TurnContext, trace: list[LLMCall], terms: Sequence[str] | None
+) -> StoryDirection | None:
+    """TASK-091: the direction above the chapters as it stands after this close: the story's premise, central question
+    and possible endings and the next chapter's job, within ``P.DIRECTION_TOKENS``. Read from the choices made so far,
+    its last version (at the first close, the card's arc), the card's intent, how the chapter ended and its scenes.
+    Made with the fact store on or off. A choice check reads its question and endings, and any that reopen a choice
+    made are shown back once to fix (as TASK-088.3 does for the chapter plan). A failed call, or an empty answer (a
+    replay of an older recording), keeps the version before.
+    TASK-096: the answer lists the ended chapter's choices only; they are appended to ``game.kept_choices`` under the
+    chapter's number as written (the fixed answer's, when the check sent it back), and the list is capped in code
+    (``P.capped_choices``). Older choices are never rewritten."""
+    ending = P.chapter_ending(game, terms)
+
+    async def reopened(d: StoryDirection) -> list[str]:
+        if not d.premise.strip() and not d.central_question.strip():
+            return []  # an empty answer is kept out below, not fixed
+        return await direction_choice_problems(game, ctx, trace, ending, P.capped_direction(d))
+
+    try:
+        found = await ctx.planner.structured(
+            stage="direction",
+            label="the story's direction",
+            system=P.DIRECTION_SYSTEM,
+            user=P.direction_user(game, terms),
+            output=StoryDirection,
+            trace=trace,
+            temperature=0.4,
+            check=reopened,
+            session=game.game_id,
+        )
+    except LLMError:
+        return game.direction
+    if not found.premise.strip() and not found.central_question.strip():
+        return game.direction
+    found = P.capped_direction(found)
+    game.kept_choices = P.capped_choices(
+        [
+            *game.kept_choices,
+            *(KeptChoice(chapter=game.chapter, choice=c) for c in found.choices_made),
+        ]
+    )
+    return found
+
+
+async def direction_choice_problems(
+    game: GameState, ctx: TurnContext, trace: list[LLMCall], ending: str, d: StoryDirection
+) -> list[str]:
+    """TASK-091: the direction's central question or endings that put a choice the player made back to them as still
+    open, as a model reads them against the choices made so far and how the chapter ended. A failed check finds
+    nothing: the direction stands."""
+    try:
+        found = await ctx.planner.structured(
+            stage="choice_check",
+            label="choices kept by the direction",
+            system=P.DIRECTION_CHECK_SYSTEM,
+            user=P.direction_check_user(ending, d, game.kept_choices, game.chapter),
+            output=ChoiceCheck,
+            trace=trace,
+            temperature=0.2,
+            session=game.game_id,
+        )
+    except LLMError:
+        return []
+    return [
+        f"{r.where} puts back as still open a choice already made ({r.choice}). Drop that ending, or write it to "
+        "follow from the choice; the central question is not one a choice has answered."
+        for r in found.reopened
+    ]
 
 
 async def choice_problems(
