@@ -2527,11 +2527,17 @@ def card_intent(game: GameState) -> str:
     return f"{CARD_INTENT_HEAD}\n" + _clip("\n".join(lines), CARD_INTENT_TOKENS) + "\n\n"
 
 
-def _clip(text: str, ceiling: int) -> str:
-    """``text`` within ``ceiling`` tokens (``budget.tokens``), cut at a word with an ellipsis."""
+def _clip(text: str, ceiling: int, *, sentence: bool = False) -> str:
+    """``text`` within ``ceiling`` tokens (``budget.tokens``), cut at a word with an ellipsis. ``sentence``: at the
+    last sentence's end instead, when that keeps at least four fifths of what fits."""
     if B.tokens(text) <= ceiling:
         return text
-    cut = text[: ceiling * B.CHARS_PER_TOKEN - 1].rsplit(" ", 1)[0]
+    room = ceiling * B.CHARS_PER_TOKEN
+    if sentence:
+        end = max(text.rfind(m, 0, room) for m in (". ", "! ", "? ", "; "))
+        if end >= room * 4 // 5:
+            return text[: end + 1].rstrip(";").rstrip() + ("" if text[end] in ".!?" else ".")
+    cut = text[: room - 1].rsplit(" ", 1)[0]
     return cut.rstrip(" ,;:.") + "…"
 
 
@@ -2548,23 +2554,43 @@ def direction_lines(d: StoryDirection) -> list[str]:
     ]
 
 
+def _fit_parts(parts: Sequence[str], room: int) -> list[str]:
+    """``parts`` within ``room`` tokens in all: the longest are cut, each only as far as needed (one ceiling for all,
+    the largest that fits), at a sentence's end where one is near."""
+    sizes = [B.tokens(p) for p in parts]
+    if sum(sizes) <= room:
+        return list(parts)
+    lo, hi = 1, max(sizes)
+    while lo < hi:  # the largest ceiling c with sum(min(size, c)) within the room
+        c = (lo + hi + 1) // 2
+        lo, hi = (c, hi) if sum(min(s, c) for s in sizes) <= room else (lo, c - 1)
+    return [
+        p if s <= lo else _clip(p, lo, sentence=True) for p, s in zip(parts, sizes, strict=True)
+    ]
+
+
 def capped_direction(d: StoryDirection) -> StoryDirection:
     """TASK-091: the direction within ``DIRECTION_TOKENS``: the oldest chapter lines go first (the story so far holds
-    those chapters' summaries), then each part is cut to an equal share."""
+    those chapters' summaries), then the longest parts are cut (``_fit_parts``)."""
     d = d.model_copy(deep=True)
     d.chapters = [c for c in d.chapters if c.line.strip()]
-    d.possible_endings = [e for e in d.possible_endings if e.strip()][:3]
+    d.possible_endings = [e.strip() for e in d.possible_endings if e.strip()][:3]
     while len(d.chapters) > 1 and B.tokens("\n".join(direction_lines(d))) > DIRECTION_TOKENS:
         d.chapters.pop(0)
-    if B.tokens("\n".join(direction_lines(d))) > DIRECTION_TOKENS:
-        parts = 3 + len(d.possible_endings) + len(d.chapters)
-        share = (DIRECTION_TOKENS - 20) // parts  # the labels take about 20 tokens
-        d.premise, d.central_question, d.next_chapter = (
-            _clip(t, share) for t in (d.premise, d.central_question, d.next_chapter)
-        )
-        d.possible_endings = [_clip(e, share) for e in d.possible_endings]
-        for c in d.chapters:
-            c.line = _clip(c.line, share)
+    parts = [
+        d.premise.strip(),
+        d.central_question.strip(),
+        d.next_chapter.strip(),
+        *d.possible_endings,
+        *(c.line.strip() for c in d.chapters),
+    ]
+    # the labels and line breaks, and a token's rounding a part
+    labels = B.tokens("\n".join(direction_lines(d))) - sum(B.tokens(x) for x in parts) + len(parts)
+    parts = _fit_parts(parts, DIRECTION_TOKENS - labels)
+    d.premise, d.central_question, d.next_chapter = parts[:3]
+    d.possible_endings = parts[3 : 3 + len(d.possible_endings)]
+    for c, line in zip(d.chapters, parts[3 + len(d.possible_endings) :], strict=True):
+        c.line = line
     return d
 
 
@@ -2593,14 +2619,14 @@ def direction_extract(game: GameState) -> str:
     d = game.direction
     if d is None:
         return ""
-    head = B.tokens(DIRECTION_EXTRACT_HEAD) + 8  # the labels and line breaks
-    share = (DIRECTION_EXTRACT_TOKENS - head) // 3
-    return (
-        f"{DIRECTION_EXTRACT_HEAD}\n"
-        f"Premise: {_clip(d.premise.strip(), share)}\n"
-        f"Question: {_clip(d.central_question.strip(), share)}\n"
-        f"This chapter's job: {_clip(d.next_chapter.strip(), share)}\n\n"
+    head = (
+        B.tokens(f"{DIRECTION_EXTRACT_HEAD}\nPremise: \nQuestion: \nThis chapter's job: \n\n") + 3
     )
+    premise, question, job = _fit_parts(
+        [d.premise.strip(), d.central_question.strip(), d.next_chapter.strip()],
+        DIRECTION_EXTRACT_TOKENS - head,
+    )
+    return f"{DIRECTION_EXTRACT_HEAD}\nPremise: {premise}\nQuestion: {question}\nThis chapter's job: {job}\n\n"
 
 
 DIRECTION_SYSTEM = """You keep the direction of an interactive story above its chapters: what the whole story is \
@@ -2621,7 +2647,8 @@ closer. Not events that must happen, not a decision the player must make, not a 
 - Only what the story has: nothing in it says has happened what has not happened, and no ending rests on a person, \
 place or event that is neither in the story nor in the card's arc.
 - When THE CARD'S INTENT is given, keep within it: it guides the order of events and their mood, never a schedule.
-- About 400 tokens in all; short sentences."""
+- Short, plain sentences, within these lengths: premise at most 40 words, central_question 25, each ending 35, \
+each chapter line 30, next_chapter 40."""
 
 
 def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:

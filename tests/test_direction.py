@@ -192,3 +192,13 @@ def test_undo_takes_the_direction_back_with_the_snapshot(game, tmp_path):
     assert loaded is not None and loaded.direction == _direction()
     previous = store.pop_snapshot(game)
     assert previous is not None and previous.direction is None
+
+
+def test_the_cap_cuts_only_the_longest_parts_and_little_more_than_the_overflow():
+    long = "The truth costs her the house. " * 80
+    d = _direction(endings=["She pays and walks.", long, "She stays and fights."])
+    capped = P.capped_direction(d)
+    size = B.tokens("\n".join(P.direction_lines(capped)))
+    assert P.DIRECTION_TOKENS - 20 <= size <= P.DIRECTION_TOKENS
+    assert capped.possible_endings[0] == "She pays and walks." and capped.premise == d.premise
+    assert capped.possible_endings[1].endswith("house.")  # at a sentence's end
