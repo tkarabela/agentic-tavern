@@ -117,6 +117,38 @@ def test_a_later_close_reads_its_last_version_with_the_intent(game):
     assert "THE CARD'S ARC" not in user
 
 
+def test_the_ended_chapters_turns_are_read_up_to_the_last_scene(game):
+    """TASK-097.1: a choice made mid-scene is in its turn's summary, not always in the scene's."""
+    game.chapter_start_turn, game.scene_start_turn, game.turn = 5, 9, 11
+    game.turn_summaries = {
+        4: "an older chapter's turn",
+        5: "Lucy told Bae no to the transfer, to his face.",
+        6: " ",
+        8: "Lucy paid the tow herself.",
+        9: "the last scene's own turn",
+    }
+    _, planner = _revise(game, _direction())
+    user = planner.asked[0]["user"]
+    turns = user.split(P.DIRECTION_TURNS_HEAD + "\n")[1].split("\n\n")[0]
+    assert turns == (
+        "[turn 5] Lucy told Bae no to the transfer, to his face.\n[turn 8] Lucy paid the tow herself."
+    )
+    assert user.index(P.DIRECTION_TURNS_HEAD) < user.index("THE ENDED CHAPTER'S SCENES")
+    assert "its turns and its scenes" in planner.asked[0]["system"]
+
+
+def test_the_ended_chapters_turns_keep_the_oldest_within_their_cap(game):
+    game.chapter_start_turn, game.scene_start_turn, game.turn = 0, 400, 401
+    game.turn_summaries = {t: f"turn {t}: " + "word " * 40 for t in range(400)}
+    lines = P.direction_turn_lines(game)
+    assert lines[0].startswith("[turn 0] ")
+    assert lines[-1].startswith("(later turns left out")
+    assert B.tokens("\n".join(lines)) <= P.DIRECTION_TURNS_TOKENS + 20
+    game.turn_summaries = {}
+    _, planner = _revise(game, _direction())
+    assert f"{P.DIRECTION_TURNS_HEAD}\n(none)" in planner.asked[0]["user"]
+
+
 def test_a_failed_call_or_an_empty_answer_keeps_the_version_before(game):
     assert _revise(game, None)[0] is None  # the first close: no direction yet
     game.direction = _direction()

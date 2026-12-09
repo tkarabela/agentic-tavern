@@ -124,6 +124,9 @@ KEPT_CHOICES_TOKENS = 500
 KEPT_CHOICES_A_CHAPTER = 2
 DIRECTION_EXTRACT_TOKENS = 150
 CARD_INTENT_TOKENS = 200
+# TASK-097.1: the ended chapter's turn summaries in the direction's input, the oldest kept (the missed choices were
+# early in the chapter)
+DIRECTION_TURNS_TOKENS = 4000
 CLOSED_THREADS = 8  # resolved or dropped threads listed (the latest in the list)
 INTRODUCED_TOKENS = 600  # people introduced in play listed for planner roles (present ones always)
 NPC_STATE_NEWCOMERS = 6  # voiced newcomers in the director's NPC STATE NOW (the latest; present ones always; TASK-065.3)
@@ -2715,10 +2718,10 @@ def direction_extract(game: GameState) -> str:
 
 DIRECTION_SYSTEM = """You keep the direction of an interactive story above its chapters: what the whole story is \
 about and how it could end. A chapter has just ended. From the choices made so far, YOUR LAST VERSION (before the \
-first revision, THE CARD'S ARC, the story's opening plan), how the chapter ended and its scenes, write the direction \
-as it now stands.
-- choices_made, first: the choices the player character made in the ended chapter only; the earlier ones are kept \
-for you in CHOICES MADE SO FAR. At most 6, the weightiest first: a choice that settles a question or closes a way \
+first revision, THE CARD'S ARC, the story's opening plan), how the chapter ended, its turns and its scenes, write \
+the direction as it now stands.
+- choices_made, first: the choices the player character made in the ended chapter only, read from all of its turns, \
+early ones too; the earlier ones are kept for you in CHOICES MADE SO FAR. At most 6, the weightiest first: a choice that settles a question or closes a way \
 forward (a yes or no given, an offer refused or taken, a promise or their word given) comes before a detail of how \
 something was done (an errand run, a name put down, a thing given away or kept, a debt paid, whom they told or \
 trusted). One short line each. Everything after is written against these and the choices made so far.
@@ -2743,12 +2746,36 @@ central_question 25, each ending 35, next_chapter 40."""
 
 
 CHOICES_SO_FAR_HEAD = "CHOICES MADE SO FAR (the earlier chapters', kept as written at each close):"
+DIRECTION_TURNS_HEAD = "THE ENDED CHAPTER'S TURNS (what each turn did, oldest first; the last scene's turns are above):"
+
+
+def direction_turn_lines(game: GameState) -> list[str]:
+    """TASK-097.1: the ended chapter's turn summaries, one line a turn, up to the last scene (THE LAST SCENE gives its
+    own turns). A choice made mid-scene is in its turn's summary and often not in the scene's (TASK-097, rung 0a: of 27
+    weighty missed choices, 19 in the turn's summary, 6 in a scene summary). Within ``DIRECTION_TURNS_TOKENS``, the
+    oldest kept: the later turns are nearest the last scene and how it ended."""
+    end = game.scene_start_turn or game.turn
+    lines = [
+        f"[turn {t}] {s.strip()}"
+        for t, s in sorted(game.turn_summaries.items())
+        if game.chapter_start_turn <= t < end and s.strip()
+    ]
+    kept: list[str] = []
+    used = 0
+    for line in lines:
+        used += B.tokens(line) + 1
+        if used > DIRECTION_TURNS_TOKENS:
+            kept.append("(later turns left out; the last scene and how it ended are above)")
+            break
+        kept.append(line)
+    return kept
 
 
 def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     """TASK-091: the direction call's input: its last version, or at the first close the card's arc (premise, central
     question, possible endings), with the card's intent; how the chapter ended (``chapter_ending``, with the open
-    terms); the ended chapter's scene summaries. TASK-096: the choices made so far, kept by the engine, before it."""
+    terms); the ended chapter's scene summaries. TASK-096: the choices made so far, kept by the engine, before it.
+    TASK-097.1: the ended chapter's turn summaries before its scene summaries."""
     made = "\n".join(kept_choice_lines(game.kept_choices)) or "(none yet)"
     if game.direction is not None:
         last = "YOUR LAST VERSION:\n" + "\n".join(direction_lines(game.direction))
@@ -2768,7 +2795,8 @@ def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     return (
         f"{CHOICES_SO_FAR_HEAD}\n{made}\n\n{last}\n\n{card_intent(game)}"
         f"{chapter_ending(game, terms)}"
-        f"THE ENDED CHAPTER'S SCENES (summaries; its last scene is above):\n"
+        f"{DIRECTION_TURNS_HEAD}\n" + ("\n".join(direction_turn_lines(game)) or "(none)") + "\n\n"
+        "THE ENDED CHAPTER'S SCENES (summaries; its last scene is above):\n"
         + ("\n".join(scenes) or "(none)")
         + f"\n\nThe chapter that ended is number {game.chapter}."
     )
