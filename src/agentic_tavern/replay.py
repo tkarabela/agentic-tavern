@@ -297,6 +297,8 @@ async def replay(
     cassette.neutral["terms"] = lambda: {"terms": []}
     # TASK-091: a game recorded before the direction has none: the empty answer keeps the version before
     cassette.neutral["direction"] = dict
+    # TASK-092: a game recorded before the play layer marks nothing at its closes
+    cassette.neutral["play_layer"] = dict
     ctx = TurnContext(replay_models(settings, cassette, recorded), settings)
     todo = [
         a

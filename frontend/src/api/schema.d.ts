@@ -3531,6 +3531,7 @@ export interface components {
        * @default
        */
       pending_ooc: string;
+      play_layer: components["schemas"]["PlayLayer"];
       player: components["schemas"]["PlayerProfile-Output"];
       /**
        * Pressure History
@@ -3886,6 +3887,21 @@ export interface components {
        * @default
        */
       format: string;
+    };
+    /**
+     * GoalEnd
+     * @description TASK-092: how a card goal is over, as the close's play-layer call marks it (``state.PlayLayer``).
+     * @enum {string}
+     */
+    GoalEnd: "met" | "impossible";
+    /**
+     * GoalMark
+     * @description TASK-092: a card goal the story has met or made impossible, and the turn that shows it.
+     */
+    GoalMark: {
+      how: components["schemas"]["GoalEnd"];
+      /** Turn */
+      turn: number;
     };
     /** Goals */
     Goals: {
@@ -4971,6 +4987,30 @@ export interface components {
       /** To */
       to: string;
     };
+    /**
+     * PlayLayer
+     * @description TASK-092: the play layer over the card's goals and secrets, which are never written after ingestion or
+     *     promotion. Keyed by the item's id by its place in the record (``play_layer.goal_items``, ``secret_items``):
+     *     'ruth_abara.G2', 'ruth_abara.S1'. Marked at each close (``story.marked_play_layer``); a mark is never taken back,
+     *     and a secret's later close only adds who knows it. The arc planner, the director and the continuity check read
+     *     it; the actor does not.
+     */
+    PlayLayer: {
+      /**
+       * Goals
+       * @default {}
+       */
+      goals: {
+        [key: string]: components["schemas"]["GoalMark"];
+      };
+      /**
+       * Secrets
+       * @default {}
+       */
+      secrets: {
+        [key: string]: components["schemas"]["SecretMark"];
+      };
+    };
     /** PlayerDeleted */
     PlayerDeleted: {
       /** Deleted */
@@ -5605,6 +5645,20 @@ export interface components {
        * @default 0
        */
       threshold: number;
+    };
+    /**
+     * SecretMark
+     * @description TASK-092: a card secret the story has let out: who knows it now (a character id, ``PLAYER_ID`` for the player,
+     *     or the story's own words for a group the cast has no id for) and from which turn. The keeper is never listed.
+     */
+    SecretMark: {
+      /**
+       * Known By
+       * @default {}
+       */
+      known_by: {
+        [key: string]: number;
+      };
     };
     /** SeedEvent */
     SeedEvent: {

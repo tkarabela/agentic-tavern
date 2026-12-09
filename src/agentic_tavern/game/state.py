@@ -40,6 +40,7 @@ from .enums import (
     GaugeDirection,
     GaugeSource,
     GaugeStep,
+    GoalEnd,
     LinkState,
     MilestoneStatus,
     Pressure,
@@ -444,6 +445,31 @@ class KeptChoice(BaseModel):
     choice: str
 
 
+class SecretMark(BaseModel):
+    """TASK-092: a card secret the story has let out: who knows it now (a character id, ``PLAYER_ID`` for the player,
+    or the story's own words for a group the cast has no id for) and from which turn. The keeper is never listed."""
+
+    known_by: dict[str, int] = {}
+
+
+class GoalMark(BaseModel):
+    """TASK-092: a card goal the story has met or made impossible, and the turn that shows it."""
+
+    how: GoalEnd
+    turn: int
+
+
+class PlayLayer(BaseModel):
+    """TASK-092: the play layer over the card's goals and secrets, which are never written after ingestion or
+    promotion. Keyed by the item's id by its place in the record (``play_layer.goal_items``, ``secret_items``):
+    'ruth_abara.G2', 'ruth_abara.S1'. Marked at each close (``story.marked_play_layer``); a mark is never taken back,
+    and a secret's later close only adds who knows it. The arc planner, the director and the continuity check read
+    it; the actor does not."""
+
+    secrets: dict[str, SecretMark] = {}
+    goals: dict[str, GoalMark] = {}
+
+
 class GameWorld(BaseModel):
     """Everything about a game except its ingested base and its transcript: what clients see as its world."""
 
@@ -471,6 +497,8 @@ class GameWorld(BaseModel):
     # TASK-096: the choices made, by chapter, as each close's direction call wrote them; read by the next direction
     # call and its choice check. Planner state, like the direction
     kept_choices: list[KeptChoice] = []
+    # TASK-092: the card's secrets now out and goals now over, marked at each close (``PlayLayer``). Planner state
+    play_layer: PlayLayer = Field(default_factory=PlayLayer)
     current_beat: BeatCandidate | None = None
     actor_directions: dict[str, str] = {}
     ledger: list[EventRecord] = []

@@ -10,6 +10,7 @@ from agentic_tavern.game.llm_schemas import (
     ContinuityCheck,
     Moment,
     OpenTerms,
+    PlayLayerMarks,
     StoryDirection,
     TimeAway,
 )
@@ -73,6 +74,8 @@ class FakeLLM:
             return OpenTerms()
         if stage == "direction" and not self.outputs.get("direction"):
             return StoryDirection()
+        if stage == "play_layer" and not self.outputs.get("play_layer"):
+            return PlayLayerMarks()
         if stage == "time_away" and not self.outputs.get("time_away"):
             return TimeAway()
         result = self.outputs[stage].pop(0)

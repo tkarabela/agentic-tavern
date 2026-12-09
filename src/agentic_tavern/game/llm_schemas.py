@@ -33,6 +33,7 @@ from .enums import (
     FinaleMove,
     GaugeDirection,
     GaugeStep,
+    GoalEnd,
     IssueKind,
     LinkState,
     Materiality,
@@ -837,6 +838,39 @@ class StoryDirection(BaseModel):
     )
     next_chapter: str = _f(
         "The next chapter's job in the story, in one or two sentences: what it should move or test"
+    )
+
+
+class SecretOut(BaseModel):
+    """TASK-092: a card secret the ended chapter let out."""
+
+    id: str = _f("The secret's id, exactly as listed")
+    shown_by: str = _f("The turn's words that show it told or found out, in a few words")
+    turn: int = _f("The turn that shows it", 0)
+    known_by: list[str] = _f(
+        "Who learned it, by name, the player character's name too if they did; not its keeper",
+        [],
+    )
+
+
+class GoalOver(BaseModel):
+    """TASK-092: a card goal the ended chapter met or made impossible."""
+
+    id: str = _f("The goal's id, exactly as listed")
+    shown_by: str = _f("The turn's words that show it met or made impossible, in a few words")
+    turn: int = _f("The turn that shows it", 0)
+    how: GoalEnd = _f(
+        "met (what it asks for has happened) or impossible (the story has made it unreachable)",
+        GoalEnd.MET,
+    )
+
+
+class PlayLayerMarks(BaseModel):
+    """TASK-092: what the ended chapter did to the characters' card goals and secrets."""
+
+    secrets_out: list[SecretOut] = _f("Each secret let out in this chapter; empty if none", [])
+    goals_over: list[GoalOver] = _f(
+        "Each goal met or made impossible in this chapter; empty if none", []
     )
 
 
