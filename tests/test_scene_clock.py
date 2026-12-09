@@ -210,12 +210,14 @@ def test_a_time_set_on_a_day_alone_is_that_day_s_morning(game):
     assert SC.time_of(game, "Friday, ten sharp") == T.DAY + 10 * 60
     at(
         game, "4:41 PM"
-    )  # no weekday known: a day alone cannot be placed, and is dropped without asking again
+    )  # no weekday known: a day alone cannot be placed; it is not asked again, and kept in its words (TASK-090)
     assert SC.time_of(game, "Saturday") is None
     res = step("moments")
     res.times_set = [TimeSet(what="the coal cart comes again", at="Saturday")]
     assert not adjudication_problems(game, {}, res, talks())
-    assert SC.fix(game, res) and res.times_set == []
+    assert not SC.fix(game, res) and len(res.times_set) == 1
+    play(game, res)
+    assert SC.of(game).appointments[0].words == "Saturday"
 
 
 def test_the_planners_see_the_clock_and_a_character_only_the_label(game):
@@ -343,15 +345,133 @@ def test_a_time_from_now_and_a_time_named_again(game):
     assert len(SC.of(game).appointments) == 1 and a.at == 21 * 60 + 42 + 20
 
 
-def test_a_time_that_names_none_or_an_id_that_is_none_is_asked_again(game):
+def test_an_id_that_is_none_is_asked_again_and_a_time_with_none_is_dropped(game):
     at(game, "9:40 p.m.")
     res = step("moments")
-    res.times_set = [TimeSet(what="Claire lands", at="soon")]
+    res.times_set = [TimeSet(what="Claire lands", at="soon"), TimeSet(what="the ferry", at=" ")]
     res.times_done = ["a7"]
     problems = adjudication_problems(game, {}, res, talks())
-    assert any("names no time of day" in p for p in problems)
-    assert any("times_done lists a7" in p for p in problems)
-    assert SC.fix(game, res) and res.times_set == [] and res.times_done == []
+    assert problems == [p for p in problems if "times_done lists a7" in p] and problems
+    assert (
+        SC.fix(game, res)
+        and [ts.what for ts in res.times_set] == ["Claire lands"]
+        and res.times_done == []
+    )
+
+
+# --- the times set in words (TASK-090) -------------------------------------------------------------------------------
+
+
+def test_a_time_tied_to_an_event_is_kept_in_its_words_and_not_asked_again(game):
+    """SOLSTICE-088, T20: asked again for 'tonight, after the fan-sign', the model gave 'in two hours', and the call
+    went on the list at 5:52, a time nobody set."""
+    at(game, "3:52 PM")
+    res = step("moments")
+    res.times_set = [
+        TimeSet(what="the Seoul label's answer is due", at="11 p.m. tonight"),
+        TimeSet(what="the call from Seoul about money", at="tonight, after the fan-sign"),
+    ]
+    assert not adjudication_problems(game, {}, res, talks())
+    assert not SC.fix(game, res)
+    play(game, res)
+    a1, a2 = SC.of(game).appointments
+    assert (a1.at, a1.words) == (23 * 60, "")
+    assert a2.words == "tonight, after the fan-sign" and a2.due_turn < 0
+    text = SC.planner_lines(game)
+    assert (
+        "[a2] the call from Seoul about money: tonight, after the fan-sign (no clock time; set at"
+        in text
+    )
+    assert "17:52" not in text and "5:52" not in text
+    again = step("moments")
+    again.times_set = [
+        TimeSet(what="The call from Seoul about money", at="tonight, after the fan-sign")
+    ]
+    play(game, again)  # named again in the same words: unchanged
+    assert len(SC.of(game).appointments) == 2
+    done = step("moments")
+    done.times_done = ["a2"]
+    play(game, done)
+    assert "call from Seoul" not in SC.planner_lines(game)
+
+
+def test_a_time_in_words_passes_after_its_turns_or_two_days(game):
+    at(game, "3:52 PM")
+    res = step("moments")
+    res.times_set = [TimeSet(what="the call", at="after the fan-sign")]
+    play(game, res)
+    a = SC.of(game).appointments[0]
+    for _ in range(SC.WORDS_TURNS - 1):
+        play(game, step("moments"))
+    assert a.done_turn < 0
+    play(game, step("moments"))
+    assert a.done_turn == game.turn and "TIMES SET: none" in SC.planner_lines(game)
+    res = step("moments")
+    res.times_set = [TimeSet(what="the pressing order goes to the plant", at="the twenty-fifth")]
+    play(game, res)
+    b = SC.of(game).appointments[1]
+    play(game, step("until", until="the next morning"), sleeps())
+    assert b.done_turn < 0
+    play(game, step("until", until="the next morning"), sleeps())
+    assert b.done_turn == game.turn
+
+
+def test_a_day_named_by_its_number_places_the_time_on_that_day(game):
+    """SOLSTICE-086, T87: three times set days ahead ('the morning of the sixth day from today (day nine)', 'day
+    eight', 'the twenty-fifth') were put on today, once the check's retry had given each a clock time."""
+    at(game, "10:30 AM")
+    c = SC.of(game)
+    assert SC.set_time_of(game, "07:30, day 3") == 2 * T.DAY + 7 * 60 + 30
+    assert (
+        SC.set_time_of(game, "02:00, day 2") == T.DAY + 2 * 60
+    )  # the night after day 1, before its dawn
+    assert (
+        SC.set_time_of(game, "the morning of the sixth day from today (day nine)")
+        == 8 * T.DAY + 9 * 60
+    )
+    assert (
+        SC.set_time_of(game, "the evening of the tenth day") == 9 * T.DAY + 19 * 60 + 30  # evening
+    )
+    assert SC.set_time_of(game, "in three days, at noon") == 3 * T.DAY + 12 * 60
+    assert (
+        SC.set_time_of(game, "half past ten today, day 1") == 10 * 60 + 30
+    )  # today's, just gone by
+    assert (
+        SC.set_time_of(game, "the day before the performance (day eight), at the latest") is None
+    )  # no time
+    assert SC.set_time_of(game, "the twenty-fifth, by five o'clock in the afternoon") is None
+    assert SC.set_time_of(game, "the 25th at noon") is None
+    assert (
+        SC.set_time_of(game, "five o'clock in the afternoon") == 17 * 60
+    )  # no day named: as before
+    assert SC.set_time_of(game, "in twenty minutes") == SC.now(c) + 20
+    res = step("moments")
+    res.times_set = [
+        TimeSet(
+            what="Yerim sings the title track",
+            at="the morning of the sixth day from today (day nine)",
+        ),
+        TimeSet(
+            what="the pressing order goes to the plant", at="the twenty-fifth, by five o'clock"
+        ),
+    ]
+    play(game, res)
+    a1, a2 = c.appointments
+    assert SC.day(c, a1.at) == 8 and not a1.words
+    assert a2.words == "the twenty-fifth, by five o'clock"
+
+
+def test_an_old_save_s_times_set_load_on_the_clock(game):
+    at(game, "1:22 PM")
+    res = step("moments")
+    res.times_set = [TimeSet(what="the fan-sign begins", at="2:00 PM")]
+    play(game, res)
+    raw = json.loads(game.model_dump_json())
+    raw["clock"]["appointments"][0].pop("words")
+    old = load_game(raw)
+    assert SC.of(old).appointments[
+        0
+    ].words == "" and "the fan-sign begins: at 2:00 PM" in SC.planner_lines(old)
 
 
 def test_an_appointment_long_past_is_dropped_from_view(game):

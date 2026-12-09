@@ -418,12 +418,18 @@
           "what": {
             "title": "What",
             "type": "string"
+          },
+          "words": {
+            "default": "",
+            "title": "Words",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "what",
           "at",
+          "words",
           "set_turn",
           "done_turn",
           "due_turn"

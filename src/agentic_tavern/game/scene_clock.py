@@ -74,6 +74,38 @@ LONGEST = 14 * DAY  # the longest skip the player's choice may take
 SHOWN_FOR = 3 * HOUR  # an appointment past due is shown this long, then it has passed
 PAST_DUE_TURNS = 10  # TASK-065.1: and for no more than this many turns
 TIMES_SHOWN = 8  # TASK-065.1: the times the planners see in full (past due, then the nearest ahead)
+# TASK-090: a time in words (one the clock cannot place) is shown, the newest this many, until it is ended or has
+# stood this many turns, or the day has turned twice since it was set
+WORDS_SHOWN = 4
+WORDS_TURNS = 30
+WORDS_DAYS = 2
+_NUMBER_WORDS = (
+    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
+    "|eighteen|nineteen|twenty"
+)
+_ORDINAL_WORDS = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth"
+_DAY_COUNTS = {
+    w: i + 1 for words in (_NUMBER_WORDS, _ORDINAL_WORDS) for i, w in enumerate(words.split("|"))
+}
+# TASK-090: a day named by its number, as the planners' clock counts them ('day 3', 'day nine', 'the tenth day'), or
+# by days from today ('the sixth day from today', 'in three days'); the first form that matches is taken
+_GAME_DAY = re.compile(rf"\bday\s+(?P<n>\d{{1,3}}|{_NUMBER_WORDS})\b", re.IGNORECASE)
+_DAYS_ON = re.compile(
+    rf"\b(?P<n>\d{{1,2}}|{_NUMBER_WORDS}|{_ORDINAL_WORDS})(?:st|nd|rd|th)?\s+days?\s+(?:from|after)\s+"
+    r"(?:today|now|this\s+one)\b|\bin\s+(?P<m>\d{1,2}|" + _NUMBER_WORDS + r")\s+days?\b",
+    re.IGNORECASE,
+)
+_ORDINAL_DAY = re.compile(rf"\bthe\s+(?P<n>{_ORDINAL_WORDS})\s+day\b", re.IGNORECASE)
+# a day the clock cannot place: a date, a day before or after an event, next week or month
+_UNPLACED_DAY = re.compile(
+    r"\b\d{1,2}(?:st|nd|rd|th)\b"
+    r"|\bthe\s+(?:(?:twenty|thirty)[- ]?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)"
+    r"|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth"
+    r"|thirtieth)\b"
+    r"|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d"
+    r"|\bthe\s+day\s+(?:before|after)\b|\bnext\s+(?:week|month|year)\b",
+    re.IGNORECASE,
+)
 _PLAIN_PARTS = frozenset({"morning", "afternoon", "evening", "night"})
 _ORDINALS = [
     "first",
@@ -373,6 +405,57 @@ def time_of(game: GameState, text: str, *, past: bool = False) -> int | None:
     return at
 
 
+def _count(word: str) -> int:
+    """A day's count in digits, in words or as an ordinal ('9', 'nine', 'ninth')."""
+    w = word.lower()
+    return int(w) if w.isdigit() else _DAY_COUNTS[w]
+
+
+def _named_day(c: SceneClock, text: str) -> int | None:
+    """TASK-090: the game day (0 for the opening's) ``text`` names by its number or by days from today, else None."""
+    if (m := _GAME_DAY.search(text)) is not None:
+        return _count(m["n"]) - 1
+    if (m := _DAYS_ON.search(text)) is not None:
+        return day(c) + _count(m["n"] or m["m"])
+    if (m := _ORDINAL_DAY.search(text)) is not None:
+        return _count(m["n"]) - 1
+    return None
+
+
+def set_time_of(game: GameState, text: str) -> int | None:
+    """TASK-090: the clock minute of a time set in the story (``time_of`` with ``past``), or None where the clock
+    cannot place it: a time tied to an event or a part of the day alone ('tonight, after the fan-sign'), or a time
+    of day on a day the clock does not know ('the twenty-fifth, by five'). A day named by its number or by days from
+    today ('07:30, day 3', 'the morning of the sixth day from today') places its time of day on that day, never on
+    today's (SOLSTICE-086's close 4: three times set days ahead were put on today)."""
+    c = of(game)
+    if cal.active(game) is None and (d := _named_day(c, text)) is not None:
+        r = T.read_time(text)
+        today = day(c)
+        if (
+            r is not None and r.minute < DAWN
+        ):  # '02:00, day 2': the night after day 1, the clock's day to dawn
+            d -= 1
+        if r is None or d < today:
+            return None
+        t = now(c)
+        if (
+            d == today
+        ):  # today's, ahead or gone by: the one on today (from its first minute) nearest now
+            starts, _ = _days(c)
+            first = starts[today - 1] if 0 < today <= len(starts) else c.start
+            on = [
+                x
+                for k in (-1, 0, 1)
+                if (x := (t // DAY + k) * DAY + r.minute) >= first and day(c, x) == today
+            ]
+            return min(on, key=lambda x: abs(x - t)) if on else time_of(game, text, past=True)
+        return _next_at(c, t, r.minute, d - today)
+    if _UNPLACED_DAY.search(text):
+        return None
+    return time_of(game, text, past=True)
+
+
 def _places_a_day(game: GameState, c: SceneClock, text: str) -> bool:
     """``text`` names a day the clock can place: a day of the card's calendar, or a weekday when the clock knows
     today's."""
@@ -504,23 +587,29 @@ def open_chapter(game: GameState, time_skip: str, time: str) -> list[str]:
 # --- appointments (TASK-042.4) -----------------------------------------------------------------------------------
 
 
-def _appoint(game: GameState, c: SceneClock, what: str, at: int) -> str:
-    a = Appointment(id=f"a{len(c.appointments) + 1}", what=what.strip(), at=at, set_turn=game.turn)
+def _appoint(game: GameState, c: SceneClock, what: str, at: int, words: str = "") -> str:
+    a = Appointment(
+        id=f"a{len(c.appointments) + 1}", what=what.strip(), at=at, words=words, set_turn=game.turn
+    )
     c.appointments.append(a)
-    return f"time set: [{a.id}] {a.what}, {when(game, c, a.at)}"
+    return f"time set: [{a.id}] {a.what}, {when_of(game, c, a)}"
 
 
 def _set(game: GameState, c: SceneClock, ts: TimeSet) -> str:
-    what = ts.what.strip()
-    if not what or (at := time_of(game, ts.at, past=True)) is None:
+    """A time set in the story, on the clock; one the clock cannot place is kept in the story's words (TASK-090: no
+    clock time is given to a time the story did not state)."""
+    what, said = ts.what.strip(), ts.at.strip()
+    if not what or not said:
         return f"time set not taken: '{ts.what}' at '{ts.at}'" if what else ""
+    at = set_time_of(game, said)
+    words = "" if at is not None else said
     same = next((a for a in open_appointments(c) if a.what.lower() == what.lower()), None)
     if same is not None:
-        if same.at == at:
+        if same.words == words and (words or same.at == at):
             return ""
-        same.at = at
-        return f"time moved: [{same.id}] {same.what}, {when(game, c, at)}"
-    return _appoint(game, c, what, at)
+        same.at, same.words = (now(c) if at is None else at), words
+        return f"time moved: [{same.id}] {same.what}, {when_of(game, c, same)}"
+    return _appoint(game, c, what, now(c) if at is None else at, words)
 
 
 def _done(game: GameState, c: SceneClock, ids: list[str]) -> list[str]:
@@ -538,6 +627,11 @@ def _passed(game: GameState, c: SceneClock) -> list[str]:
     t = now(c)
     passed = []
     for a in open_appointments(c):
+        if a.words:  # TASK-090: never due by the clock; it stands until ended, or for so long
+            if game.turn - a.set_turn >= WORDS_TURNS or day(c, t) - day(c, a.at) >= WORDS_DAYS:
+                a.done_turn = game.turn
+                passed.append(f"time passed: [{a.id}] {a.what}")
+            continue
         if a.at <= t and a.due_turn < 0:
             a.due_turn = game.turn
         if t - a.at > SHOWN_FOR or (a.due_turn >= 0 and game.turn - a.due_turn >= PAST_DUE_TURNS):
@@ -552,13 +646,25 @@ def open_appointments(c: SceneClock) -> list[Appointment]:
 
 def shown_times(c: SceneClock) -> tuple[list[Appointment], list[Appointment]]:
     """TASK-065.1: (the times the planners see in full, in the order they were set; the rest, soonest first). The
-    past-due ones and then the nearest ahead, ``TIMES_SHOWN`` in all."""
+    past-due ones and then the nearest ahead, ``TIMES_SHOWN`` in all; and the newest ``WORDS_SHOWN`` of the times in
+    words (TASK-090), the older ones last in the rest."""
     t = now(c)
     times = open_appointments(c)
-    past = [a for a in times if a.at <= t][-TIMES_SHOWN:]
-    ahead = sorted((a for a in times if a.at > t), key=lambda a: a.at)
-    keep = {a.id for a in [*past, *ahead[: TIMES_SHOWN - len(past)]]}
-    return [a for a in times if a.id in keep], [a for a in ahead if a.id not in keep]
+    placed = [a for a in times if not a.words]
+    worded = [a for a in times if a.words]
+    past = [a for a in placed if a.at <= t][-TIMES_SHOWN:]
+    ahead = sorted((a for a in placed if a.at > t), key=lambda a: a.at)
+    keep = {a.id for a in [*past, *ahead[: TIMES_SHOWN - len(past)], *worded[-WORDS_SHOWN:]]}
+    rest = [a for a in ahead if a.id not in keep] + [a for a in worded if a.id not in keep]
+    return [a for a in times if a.id in keep], rest
+
+
+def when_of(game: GameState, c: SceneClock, a: Appointment) -> str:
+    """When an appointment is: on the clock (``when``), or in the story's words with the time it was set
+    ('tonight, after the fan-sign (no clock time; set at 15:52, 2 hours ago)')."""
+    if not a.words:
+        return when(game, c, a.at)
+    return f"{a.words} (no clock time; set {when(game, c, a.at)})"
 
 
 def when(game: GameState, c: SceneClock, at: int) -> str:
@@ -596,14 +702,18 @@ def planner_lines(game: GameState, viewer: str | None = None) -> str:
             ". The night is at its end: the day turns only when the player sleeps, rests or waits it out, so press "
             "toward an end of the day they can take"
         )
-    times, later = shown_times(c)
+    times, rest = shown_times(c)
     if times:
         line += "\nTIMES SET (on the clock; ids for times_done):\n" + "\n".join(
-            f"- [{a.id}] {a.what}: {when(game, c, a.at)}" for a in times
+            f"- [{a.id}] {a.what}: {when_of(game, c, a)}" for a in times
         )
-        if later:  # TASK-065.1
+        if later := [a for a in rest if not a.words]:  # TASK-065.1
             line += f"\n- …{len(later)} more times set later: " + ", ".join(
                 f"[{a.id}]" for a in later
+            )
+        if older := [a for a in rest if a.words]:  # TASK-090
+            line += f"\n- …{len(older)} older times set in words: " + ", ".join(
+                f"[{a.id}]" for a in older
             )
     else:
         line += "\nTIMES SET: none"
@@ -615,8 +725,8 @@ def planner_lines(game: GameState, viewer: str | None = None) -> str:
 
 def problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
     """What the adjudicator's answer does with the time against the rules: a step of hours that is not the
-    player's, an until that names no time or goes past the day the player may turn to, a time set that names no
-    time."""
+    player's, an until that names no time or goes past the day the player may turn to, an id in times_done that is
+    none."""
     su = res.scene_update
     out = []
     given = "elapsed" in su.model_fields_set
@@ -660,14 +770,8 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
                         else calendar.days[today].name
                     )
                 )
-    out += [
-        f"times_set '{ts.what}' at '{ts.at}': the time names no time of day and no time from now; give it as the "
-        "story sets it ('two o'clock', 'in twenty minutes', 'Friday at dawn')"
-        for ts in res.times_set
-        # a day the clock cannot place ('Sunday' with no weekday known) is not asked again: no answer would place
-        # it; ``fix`` drops it
-        if ts.what.strip() and time_of(game, ts.at) is None and T.weekday(ts.at) < 0
-    ]
+    # TASK-090: a time set that names no clock time ('tonight, after the fan-sign') is not asked again: asked, the
+    # model gave one the story never set (SOLSTICE-088's 5:52) or dropped the arrangement; it is kept in its words
     known = {a.id for a in open_appointments(of(game))}
     out += [
         f"times_done lists {raw}, which is no entry of TIMES SET: leave it out"
@@ -708,12 +812,12 @@ def _short_night(game: GameState, res: Adjudication) -> list[str]:
 
 
 def fix(game: GameState, res: Adjudication) -> list[str]:
-    """After the retries: drop the times set that name no time and the ids that are none (the steps' rules are held
-    in ``advance`` and ``turn_step``)."""
+    """After the retries: drop the times set that give no time at all and the ids that are none (the steps' rules
+    are held in ``advance`` and ``turn_step``; a time the clock cannot place is kept in its words, TASK-090)."""
     fixed = []
-    kept = [ts for ts in res.times_set if not ts.what.strip() or time_of(game, ts.at) is not None]
+    kept = [ts for ts in res.times_set if not ts.what.strip() or ts.at.strip()]
     if len(kept) != len(res.times_set):
-        fixed.append(f"times_set: dropped {len(res.times_set) - len(kept)} that name no time")
+        fixed.append(f"times_set: dropped {len(res.times_set) - len(kept)} that give no time")
         res.times_set = kept
     known = {a.id for a in open_appointments(of(game))}
     ids = [i for i in res.times_done if i.strip().strip("[]").lower() in known]
