@@ -3,7 +3,10 @@ over, as an overlay in game state; the arc planner, the director and the continu
 not, and the card layer is never written."""
 
 import asyncio
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
+
+import pytest
 
 from agentic_tavern.game import play_layer as PLY
 from agentic_tavern.game import prompts as P
@@ -23,6 +26,7 @@ from agentic_tavern.game.transcript import add
 from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import PLAYER_ID, CharacterRecord, DirectorArc, Goals, Milestone
 from agentic_tavern.models import SceneSnapshot as Scene
+from agentic_tavern.settings import GameSettings
 from agentic_tavern.storage import GameStore
 
 from .fakes import FakeLLM, models, sheet
@@ -46,14 +50,17 @@ class _Planner:
 
 
 class _Ctx:
-    def __init__(self, planner: _Planner) -> None:
+    def __init__(self, planner: _Planner, level: str) -> None:
         self.planner = planner
+        self.settings = SimpleNamespace(game=GameSettings(play_layer=level))
 
 
-def _mark(game, answer: PlayLayerMarks | None) -> tuple[PlayLayer, _Planner]:
+def _mark(game, answer: PlayLayerMarks | None, level: str = "full") -> tuple[PlayLayer, _Planner]:
     planner = _Planner(answer)
     trace: list[LLMCall] = []
-    return asyncio.run(marked_play_layer(game, cast("TurnContext", _Ctx(planner)), trace)), planner
+    return asyncio.run(
+        marked_play_layer(game, cast("TurnContext", _Ctx(planner, level)), trace)
+    ), planner
 
 
 def _chapter(game) -> None:
@@ -189,6 +196,27 @@ def test_a_failed_call_keeps_the_layer_and_no_one_to_mark_makes_no_call(game):
     game.turn_summaries = {}
     found, planner = _mark(game, PlayLayerMarks())
     assert found == game.play_layer and planner.asked == []
+
+
+def test_the_level_secrets_drops_goal_marks_and_off_makes_no_call(game):
+    _chapter(game)
+    answer = PlayLayerMarks(
+        goals_over=[GoalOver(id="lucy.G1", turn=4)],
+        secrets_out=[SecretOut(id="lucy.S1", turn=5, known_by=["Kael"])],
+    )
+    found, planner = _mark(game, answer, "secrets")
+    assert found.goals == {} and found.secrets == {"lucy.S1": SecretMark(known_by={PLAYER_ID: 5})}
+    full, full_planner = _mark(game, answer)
+    # the input is the one checked with goals in: the level drops the call's goal marks, not its items
+    assert planner.asked[0]["user"] == full_planner.asked[0]["user"] and "lucy.G1" in full.goals
+    found, planner = _mark(game, answer, "off")
+    assert found == game.play_layer and planner.asked == []
+    game.base.characters[0].secrets = []  # goals alone left: nothing a "secrets" call could mark
+    found, planner = _mark(game, answer, "secrets")
+    assert found == game.play_layer and planner.asked == []
+    assert PLY.is_secret("lucy.S2") and not PLY.is_secret("lucy.G2")
+    with pytest.raises(ValueError, match="play_layer"):
+        GameSettings(play_layer="goals")
 
 
 def _marked(game) -> None:

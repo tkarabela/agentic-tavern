@@ -73,7 +73,11 @@ extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"]
 [planner.roles.direction]        # at each chapter's close: the story's premise, question and possible endings (TASK-091)
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
 [planner.roles.play_layer]       # at each chapter's close: the card's secrets now out and goals now over (TASK-092)
+use = "cloud"
 extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+# Keep this stage on a cloud model when the planner is local. Read blind, DeepSeek Flash at low effort marked 0.09 to
+# 0.36 items wrongly a close; Gemma 4 31B 1.73, nearly all goals taken as over while still live (its secret marks
+# 0.27). A mark is never taken back. Without a cloud model, set [game] play_layer = "secrets".
 [planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
 extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
 [planner.roles.chronicler]       # the fact store's reader ([facts]): use a cloud model. Measured on DeepSeek Flash
@@ -174,6 +178,10 @@ finale_answer_read = true
 # raw chat and one writer call a turn, its request built as SillyTavern builds it from a preset, the card's own text
 # and the persona ([chat] below). A chat game needs no ingestion; it is started from a card for a saved player.
 mode = "staged"
+# What the call at each chapter's close (stage play_layer) marks over the card, for the arc planner, the director and
+# the continuity check: "full" (the card's secrets now out, with who knows them, and its goals met or made
+# impossible), "secrets" (secrets only: for a local planner, whose goal marks are often wrong), or "off" (no call).
+play_layer = "full"
 
 # The chat mode. preset: a SillyTavern chat-completion preset file (exported from SillyTavern; a path relative to this
 # file's folder); empty: the engine's own plain one. The preset's samplers (temperature, top_p, the penalties) and

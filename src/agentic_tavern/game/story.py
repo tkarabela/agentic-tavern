@@ -333,10 +333,15 @@ async def kept_terms(game: GameState, ctx: TurnContext, trace: list[LLMCall]) ->
 
 async def marked_play_layer(game: GameState, ctx: TurnContext, trace: list[LLMCall]) -> PlayLayer:
     """TASK-092: the play layer with the ended chapter's marks: the card secrets it let out, with who learned them,
-    and the card goals it met or made impossible, read from its turn summaries against the items of the characters
+    and the card goals it met or made impossible, read from the chapter as played against the items of the characters
     who acted in it (``play_layer.principals``). Ids the call was not shown are dropped in code, and nothing is taken
-    back. No call when no one has an item left to mark; a failed call keeps the layer as it was."""
-    if not PLY.listed_ids(game):
+    back. ``[game] play_layer``: "secrets" drops the call's goal marks (its input stays the one checked), "off" makes
+    no call. No call when no one has an item left to mark; a failed call keeps the layer as it was."""
+    level = ctx.settings.game.play_layer
+    listed = PLY.listed_ids(game)
+    if level == "secrets":
+        listed = {i for i in listed if PLY.is_secret(i)}
+    if level == "off" or not listed:
         return game.play_layer
     try:
         found = await ctx.planner.structured(
@@ -351,6 +356,8 @@ async def marked_play_layer(game: GameState, ctx: TurnContext, trace: list[LLMCa
         )
     except LLMError:
         return game.play_layer
+    if level == "secrets":
+        found = found.model_copy(update={"goals_over": []})
     return PLY.apply(game, found)
 
 

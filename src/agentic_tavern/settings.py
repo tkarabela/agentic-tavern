@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 CONFIG_NAME = "tavern.toml"
 log = logging.getLogger(__name__)
 GAME_MODES = ("staged", "chat")  # TASK-047: ``game.enums.GameMode``
+PLAY_LAYER_LEVELS = ("full", "secrets", "off")  # TASK-092: ``[game] play_layer``
 _PACKAGE = Path(__file__).resolve().parent
 _SOURCE = _PACKAGE.parents[1]  # the checkout, when running from one
 
@@ -382,10 +383,19 @@ class GameSettings:
     # TASK-047: the mode a new game is played in unless it is created with one: "staged" (the turn's stages) or
     # "chat" (the raw chat and one writer call, ``[chat]``)
     mode: str = "staged"
+    # TASK-092: what the play-layer call marks at each chapter's close: "full" (the card's secrets now out and goals
+    # now over), "secrets" (its goal marks dropped: on Gemma 4 31B its goal marks were often wrong, its secret marks
+    # not), or "off" (no call; marks made earlier stay in the game)
+    play_layer: str = "full"
 
     def __post_init__(self) -> None:
         if self.mode not in GAME_MODES:
             msg = f"mode must be one of {', '.join(GAME_MODES)}, got {self.mode!r}"
+            raise ValueError(msg)
+        if self.play_layer not in PLAY_LAYER_LEVELS:
+            msg = (
+                f"play_layer must be one of {', '.join(PLAY_LAYER_LEVELS)}, got {self.play_layer!r}"
+            )
             raise ValueError(msg)
         if self.chapter_turns < 0:
             msg = "need chapter_turns >= 0"

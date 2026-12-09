@@ -41,6 +41,11 @@ def secret_items(c: CharacterRecord) -> list[tuple[str, str, str]]:
     return [(f"{c.id}.S{i}", ITEM_KINDS[2], s) for i, s in enumerate(c.secrets, 1)]
 
 
+def is_secret(item_id: str) -> bool:
+    """Whether ``item_id`` ('<character id>.S<n>' or '.G<n>') names a secret."""
+    return item_id.rpartition(".")[2].startswith("S")
+
+
 def principals(game: GameState) -> list[CharacterRecord]:
     """The characters whose items the close's call reads: of the card's characters and the people promoted to actors,
     those with a goal or a secret who acted in the ended chapter or are named in one of its turn summaries."""
