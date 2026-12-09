@@ -27,6 +27,7 @@ from . import entities as E
 from . import gauges as G
 from . import knowledge as K
 from . import places as PL
+from . import play_layer as PLY
 from . import scene_clock as SC
 from . import threads as TH
 from . import time_labels as T
@@ -105,6 +106,9 @@ HISTORY_SCENE_TOKENS = 1500  # this chapter's closed scenes
 # chapter or for one person (the arc planner, the chapter's opening and close, promote) keep the larger ceilings
 TURN_HISTORY_CHAPTER_TOKENS = 400
 OPEN_TERMS_KEPT_TOKENS = 300  # TASK-089: the newest chapter's open terms, a line of their own
+# TASK-092: the chapter as the play-layer call reads it, in full from its newest turn back: with the items and the
+# call's thinking within Gemma 4 31B's 32 768 (a 63-turn chapter in full is 30k on its own; the 100-turn games' 22.5k)
+PLAY_LAYER_CHAPTER_TOKENS = 16000
 TERMS_VERBATIM = (
     TRANSCRIPT_VERBATIM + 1
 )  # TASK-089: the close's last turns in full (the turn has moved on)
@@ -1180,10 +1184,8 @@ def director_user(
     )  # TASK-065.3: fixed for a scene but for who enters or acts
     shown_full = {c.id for c in full}
     profiles = [
-        c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
-        for c in cast(game)
-        if c.id in shown_full
-    ]
+        PLY.view(game, c) for c in cast(game) if c.id in shown_full
+    ]  # TASK-092: with the play layer
     others = "".join(f"- {c.id} | {c.name}: {c.summary}\n" for c in brief)
     if others:
         others = f"OTHER PEOPLE IN PLAY (not here lately; profile not shown):\n{others}\n"
@@ -2057,10 +2059,10 @@ def continuity_user(
 ) -> str:
     """``voice``: for a card not told in the second person, its voice as a rule (``narration._voice_rule``)."""
     secrets = {  # TASK-065.5: of the card's and the promoted newcomers' in play, those in this beat
-        c.name: c.secrets
+        c.name: kept
         for c in {x.id: x for x in [*game.base.characters, *profiled(game)]}.values()
-        if c.secrets and in_beat(game, sheet, c)
-    }
+        if (kept := PLY.kept_secrets(game, c)) and in_beat(game, sheet, c)
+    }  # TASK-092: but those the player knows
     flagged = ""
     if suspects:
         flagged = (
@@ -2506,6 +2508,57 @@ def term_line(what: str, when: str, binds: str) -> str:
     return f"{what.strip()} ({'; '.join(p for p in (when.strip(), f'binds {binds.strip()}' if binds.strip() else '') if p)})"
 
 
+# --- the play layer over the card's goals and secrets (TASK-092) --------------------------------------------------
+
+PLAY_LAYER_SYSTEM = """You keep the record of what a chapter of an interactive story has done to its characters' \
+goals and secrets. The list gives each character's goals and secrets as their card states them when the story \
+began; the card is never rewritten. From the chapter as played, mark only these two things:
+- A SECRET that is out: what it says has been told to, overheard by or found out by someone in the story who did not \
+know it. Give who learned it, by name (the player character by their name), and the first turn that shows it. A hint, \
+a suspicion, a half-truth or a part of it is not out. A secret listed as already known to some may be marked again \
+for those who learned it in this chapter.
+- A GOAL that is over: met (what it asks for has happened, its occasion is done) or impossible (the story has made \
+it unreachable, not merely harder or later), with the first turn that shows it. A goal pursued, delayed, set aside or \
+changed in its aim is not over.
+- A GOAL tied to a moment, a place, a night or an errand (in the van, tonight, while docked, before the meeting) is \
+over once the story has left that moment: met if it held or was done, impossible if it was not and can no longer be. \
+The first turn after the moment ended is the one that shows it.
+- Nothing else: no new goal or secret, no rewording, no mood or stance. Use the ids exactly as listed.
+- When in doubt, do not mark. A wrong mark takes a live goal or a kept secret from the story's planners; a missed \
+one only leaves it as the card has it."""
+
+
+def play_layer_user(game: GameState) -> str:
+    """TASK-092: the input of the call that marks the card's secrets out and goals over at a chapter's close: the
+    characters who acted in the chapter with their items by id (the play layer as it stands), and the chapter as
+    played, the player's lines and the prose by turn. Not its turn summaries: they leave out most secrets' substance
+    (rung 1a: 9 of 19 items missed in every sample were secrets told only in the prose). Within
+    ``PLAY_LAYER_CHAPTER_TOKENS``: the newest turns in full, the older ones by their turn summaries."""
+    turns: dict[int, list[str]] = {}
+    for e in game.transcript:
+        if e.kind in STORY_KINDS and e.text and e.turn >= game.chapter_start_turn:
+            turns.setdefault(e.turn, []).append(_entry_line(game, e))
+    kept, room = [], PLAY_LAYER_CHAPTER_TOKENS
+    for t in sorted(turns, reverse=True):
+        full = "\n".join(turns[t])
+        if (cost := B.tokens(full)) <= room:
+            room -= cost
+            kept.append(full)
+            continue
+        room = 0  # older turns by their summaries only, so the chapter reads in order
+        if summary := game.turn_summaries.get(t):
+            kept.append(f"[turn {t}, summary] {summary}")
+    lines = kept[::-1]
+    return (
+        f"THE PLAYER CHARACTER: {game.player.name}\n\n"
+        "THE CHARACTERS' CARD GOALS AND SECRETS (a goal already over is not listed):\n"
+        f"{PLY.items_section(game) or '(none)'}\n\n"
+        "THE CHAPTER AS PLAYED (the player's lines and the story's prose, by turn):\n"
+        + ("\n".join(lines) or "(none)")
+        + f"\n\nHOW IT ENDED: {game.finale_ending or '(see the last turns)'}"
+    )
+
+
 def chapter_ending(game: GameState, terms: Sequence[str] | None = None) -> str:
     """How the chapter ended, as the arc planner's input opens: the ended arc, its ending, the player's last turns, the
     last scene and the open terms. Also the choice check's evidence (TASK-088.3)."""
@@ -2778,7 +2831,7 @@ def direction_check_user(
 def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     used = set(game.used_surprise_ids)
     npcs = [
-        c.model_dump(include={"id", "name", "goals", "secrets", "fears"})
+        PLY.view(game, c)  # TASK-092: with the play layer
         | game.npc_state[c.id].model_dump(
             include={"mood", "stance_toward_player", "current_intent"}
         )

@@ -111,6 +111,13 @@ class EventScope(StrEnum):
 # --- the story's arc --------------------------------------------------------------------------------------------
 
 
+class GoalEnd(StrEnum):
+    """TASK-092: how a card goal is over, as the close's play-layer call marks it (``state.PlayLayer``)."""
+
+    MET = "met"
+    IMPOSSIBLE = "impossible"
+
+
 class ArcState(StrEnum):
     ACTIVE = "active"
     FINALE = "finale"  # only the climax is left: pressure builds until it is reached or abandoned

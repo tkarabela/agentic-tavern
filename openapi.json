@@ -4892,6 +4892,9 @@
             "title": "Pending Ooc",
             "type": "string"
           },
+          "play_layer": {
+            "$ref": "#/components/schemas/PlayLayer"
+          },
           "player": {
             "$ref": "#/components/schemas/PlayerProfile-Output"
           },
@@ -5057,6 +5060,7 @@
           "arc_revisions",
           "direction",
           "kept_choices",
+          "play_layer",
           "current_beat",
           "actor_directions",
           "ledger",
@@ -5546,6 +5550,33 @@
           "card_sentences"
         ],
         "title": "Gauges",
+        "type": "object"
+      },
+      "GoalEnd": {
+        "description": "TASK-092: how a card goal is over, as the close's play-layer call marks it (``state.PlayLayer``).",
+        "enum": [
+          "met",
+          "impossible"
+        ],
+        "title": "GoalEnd",
+        "type": "string"
+      },
+      "GoalMark": {
+        "description": "TASK-092: a card goal the story has met or made impossible, and the turn that shows it.",
+        "properties": {
+          "how": {
+            "$ref": "#/components/schemas/GoalEnd"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "turn"
+        ],
+        "title": "GoalMark",
         "type": "object"
       },
       "Goals": {
@@ -7392,6 +7423,33 @@
         "title": "PlaceLink",
         "type": "object"
       },
+      "PlayLayer": {
+        "description": "TASK-092: the play layer over the card's goals and secrets, which are never written after ingestion or\npromotion. Keyed by the item's id by its place in the record (``play_layer.goal_items``, ``secret_items``):\n'ruth_abara.G2', 'ruth_abara.S1'. Marked at each close (``story.marked_play_layer``); a mark is never taken back,\nand a secret's later close only adds who knows it. The arc planner, the director and the continuity check read\nit; the actor does not.",
+        "properties": {
+          "goals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GoalMark"
+            },
+            "default": {},
+            "title": "Goals",
+            "type": "object"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SecretMark"
+            },
+            "default": {},
+            "title": "Secrets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "secrets",
+          "goals"
+        ],
+        "title": "PlayLayer",
+        "type": "object"
+      },
       "PlayerDeleted": {
         "properties": {
           "deleted": {
@@ -8428,6 +8486,24 @@
           "max_actors"
         ],
         "title": "SchedulerStep",
+        "type": "object"
+      },
+      "SecretMark": {
+        "description": "TASK-092: a card secret the story has let out: who knows it now (a character id, ``PLAYER_ID`` for the player,\nor the story's own words for a group the cast has no id for) and from which turn. The keeper is never listed.",
+        "properties": {
+          "known_by": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Known By",
+            "type": "object"
+          }
+        },
+        "required": [
+          "known_by"
+        ],
+        "title": "SecretMark",
         "type": "object"
       },
       "SeedEvent": {

@@ -14,6 +14,7 @@ from . import entities as E
 from . import facts as F
 from . import gauges as G
 from . import places as PL
+from . import play_layer as PLY
 from . import prompts as P
 from . import record_lane as R
 from . import scene_clock as SC
@@ -32,11 +33,18 @@ from .enums import (
     ThreadStatus,
 )
 from .ids import resolve
-from .llm_schemas import ChapterPlan, ChoiceCheck, DatedChapterPlan, OpenTerms, StoryDirection
+from .llm_schemas import (
+    ChapterPlan,
+    ChoiceCheck,
+    DatedChapterPlan,
+    OpenTerms,
+    PlayLayerMarks,
+    StoryDirection,
+)
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
-from .state import VERSION, Chapter, EventRecord, GameState, KeptChoice, NPCRuntime
+from .state import VERSION, Chapter, EventRecord, GameState, KeptChoice, NPCRuntime, PlayLayer
 from .steps import SeedStep
 from .transcript import add, step
 from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
@@ -240,6 +248,8 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
             game
         )  # TASK-034: the day the new chapter's milestones start from
         terms = None if ctx.facts.enabled else await kept_terms(game, ctx, st.calls)
+        # TASK-092: the card's secrets the chapter let out and goals it ended, for the planners and the check
+        game.play_layer = await marked_play_layer(game, ctx, st.calls)
         told = P.chapter_ending(game, terms)
         # TASK-091: the direction above the chapters, revised from how this one ended; the plan is made under it
         game.direction = await revised_direction(game, ctx, st.calls, terms)
@@ -319,6 +329,36 @@ async def kept_terms(game: GameState, ctx: TurnContext, trace: list[LLMCall]) ->
     lines = [P.term_line(t.what, t.when, t.binds) for t in found.terms if t.what.strip()]
     # the first lines that fit: what is due soonest or binds most comes first
     return lines[: len(lines) - B.drop_oldest(lines[::-1], P.OPEN_TERMS_KEPT_TOKENS)]
+
+
+async def marked_play_layer(game: GameState, ctx: TurnContext, trace: list[LLMCall]) -> PlayLayer:
+    """TASK-092: the play layer with the ended chapter's marks: the card secrets it let out, with who learned them,
+    and the card goals it met or made impossible, read from the chapter as played against the items of the characters
+    who acted in it (``play_layer.principals``). Ids the call was not shown are dropped in code, and nothing is taken
+    back. ``[game] play_layer``: "secrets" drops the call's goal marks (its input stays the one checked), "off" makes
+    no call. No call when no one has an item left to mark; a failed call keeps the layer as it was."""
+    level = ctx.settings.game.play_layer
+    listed = PLY.listed_ids(game)
+    if level == "secrets":
+        listed = {i for i in listed if PLY.is_secret(i)}
+    if level == "off" or not listed:
+        return game.play_layer
+    try:
+        found = await ctx.planner.structured(
+            stage="play_layer",
+            label="the card's goals and secrets at the close",
+            system=P.PLAY_LAYER_SYSTEM,
+            user=P.play_layer_user(game),
+            output=PlayLayerMarks,
+            trace=trace,
+            temperature=0.2,
+            session=game.game_id,
+        )
+    except LLMError:
+        return game.play_layer
+    if level == "secrets":
+        found = found.model_copy(update={"goals_over": []})
+    return PLY.apply(game, found)
 
 
 async def revised_direction(
