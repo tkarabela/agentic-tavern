@@ -126,6 +126,29 @@ def test_the_calls_input_lists_the_items_by_id_and_the_chapters_turns(game):
     assert "An earlier chapter's prose" not in user and "Lucy hands the shard" not in user
 
 
+def test_a_long_chapter_keeps_its_newest_turns_in_full_and_the_older_by_summary(game, monkeypatch):
+    _chapter(game)
+    for turn in (4, 6, 9):
+        game.turn = turn
+        add(game, EntryKind.PROSE, text=f"prose of turn {turn} " + "word " * 40)
+    game.turn = 10
+    monkeypatch.setattr(P, "PLAY_LAYER_CHAPTER_TOKENS", 120)  # two turns' prose
+    chapter = P.play_layer_user(game).split("THE CHAPTER AS PLAYED")[1]
+    assert (
+        "[turn 4, summary] Lucy hands the shard to Kael" in chapter
+        and "prose of turn 4" not in chapter
+    )
+    assert "prose of turn 6" in chapter and "prose of turn 9" in chapter
+    assert chapter.index("turn 4, summary") < chapter.index(
+        "prose of turn 6"
+    )  # in the order played
+    monkeypatch.setattr(
+        P, "PLAY_LAYER_CHAPTER_TOKENS", 50
+    )  # not even the last turn: summaries only
+    chapter = P.play_layer_user(game).split("THE CHAPTER AS PLAYED")[1]
+    assert "prose of turn" not in chapter and "[turn 9, summary] Maine leaves" in chapter
+
+
 def test_marks_are_kept_ids_not_shown_dropped_and_nothing_taken_back(game):
     _chapter(game)
     found, _ = _mark(
