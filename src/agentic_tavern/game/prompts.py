@@ -2509,7 +2509,7 @@ def term_line(what: str, when: str, binds: str) -> str:
 
 PLAY_LAYER_SYSTEM = """You keep the record of what a chapter of an interactive story has done to its characters' \
 goals and secrets. The list gives each character's goals and secrets as their card states them when the story \
-began; the card is never rewritten. From the chapter's turn summaries, mark only these two things:
+began; the card is never rewritten. From the chapter as played, mark only these two things:
 - A SECRET that is out: what it says has been told to, overheard by or found out by someone in the story who did not \
 know it. Give who learned it, by name (the player character by their name), and the first turn that shows it. A hint, \
 a suspicion, a half-truth or a part of it is not out. A secret listed as already known to some may be marked again \
@@ -2517,6 +2517,9 @@ for those who learned it in this chapter.
 - A GOAL that is over: met (what it asks for has happened, its occasion is done) or impossible (the story has made \
 it unreachable, not merely harder or later), with the first turn that shows it. A goal pursued, delayed, set aside or \
 changed in its aim is not over.
+- A GOAL tied to a moment, a place, a night or an errand (in the van, tonight, while docked, before the meeting) is \
+over once the story has left that moment: met if it held or was done, impossible if it was not and can no longer be. \
+The first turn after the moment ended is the one that shows it.
 - Nothing else: no new goal or secret, no rewording, no mood or stance. Use the ids exactly as listed.
 - When in doubt, do not mark. A wrong mark takes a live goal or a kept secret from the story's planners; a missed \
 one only leaves it as the card has it."""
@@ -2524,18 +2527,21 @@ one only leaves it as the card has it."""
 
 def play_layer_user(game: GameState) -> str:
     """TASK-092: the input of the call that marks the card's secrets out and goals over at a chapter's close: the
-    characters who acted in the chapter with their items by id (the play layer as it stands), and its turns."""
-    summaries = [
-        f"[turn {t}] {s}"
-        for t, s in sorted(game.turn_summaries.items())
-        if t >= game.chapter_start_turn
+    characters who acted in the chapter with their items by id (the play layer as it stands), and the chapter as
+    played, the player's lines and the prose by turn. Not its turn summaries: they leave out most secrets' substance
+    (rung 1a: 9 of 19 items missed in every sample were secrets told only in the prose)."""
+    lines = [
+        _entry_line(game, e)
+        for e in game.transcript
+        if e.kind in STORY_KINDS and e.text and e.turn >= game.chapter_start_turn
     ]
     return (
         f"THE PLAYER CHARACTER: {game.player.name}\n\n"
         "THE CHARACTERS' CARD GOALS AND SECRETS (a goal already over is not listed):\n"
         f"{PLY.items_section(game) or '(none)'}\n\n"
-        f"THE CHAPTER'S TURNS (summaries):\n{_lines(summaries) if summaries else '(none)'}\n\n"
-        f"HOW IT ENDED: {game.finale_ending or '(see the last turns)'}"
+        "THE CHAPTER AS PLAYED (the player's lines and the story's prose, by turn):\n"
+        + ("\n".join(lines) or "(none)")
+        + f"\n\nHOW IT ENDED: {game.finale_ending or '(see the last turns)'}"
     )
 
 

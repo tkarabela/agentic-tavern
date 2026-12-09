@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 from agentic_tavern.game import play_layer as PLY
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import story
-from agentic_tavern.game.enums import GoalEnd
+from agentic_tavern.game.enums import EntryKind, GoalEnd
 from agentic_tavern.game.llm_schemas import (
     ChapterPlan,
     GoalOver,
@@ -19,6 +19,7 @@ from agentic_tavern.game.llm_schemas import (
 )
 from agentic_tavern.game.state import GoalMark, NPCRuntime, PlayLayer, SecretMark
 from agentic_tavern.game.story import marked_play_layer
+from agentic_tavern.game.transcript import add
 from agentic_tavern.llm.client import LLMError
 from agentic_tavern.models import PLAYER_ID, CharacterRecord, DirectorArc, Goals, Milestone
 from agentic_tavern.models import SceneSnapshot as Scene
@@ -100,6 +101,14 @@ def test_the_calls_input_lists_the_items_by_id_and_the_chapters_turns(game):
         goals={"lucy.G1": GoalMark(how=GoalEnd.MET, turn=4)},
         secrets={"lucy.S2": SecretMark(known_by={"maine": 4})},
     )
+    for turn, kind, text in [
+        (1, EntryKind.PROSE, "An earlier chapter's prose."),
+        (4, EntryKind.PLAYER, "I take the shard."),
+        (4, EntryKind.PROSE, '"It was never mine," Lucy says.'),
+    ]:
+        game.turn = turn
+        add(game, kind, text=text)
+    game.turn = 10
     _, planner = _mark(game, PlayLayerMarks())
     asked = planner.asked[0]
     assert asked["stage"] == "play_layer" and asked["system"] == P.PLAY_LAYER_SYSTEM
@@ -109,8 +118,12 @@ def test_the_calls_input_lists_the_items_by_id_and_the_chapters_turns(game):
     assert "- lucy.G2 (long-term goal): get off the street" in user
     assert "- lucy.S1 (secret): SECRET-works-for-arasaka\n" in user
     assert "- lucy.S2 (secret): SECRET-owes-maine [known to Maine from turn 4]" in user
-    assert "[turn 4] Lucy hands the shard to Kael" in user and "[turn 9] Maine leaves" in user
-    assert "an earlier chapter's turn" not in user
+    assert (  # the chapter as played, not its turn summaries
+        "THE CHAPTER AS PLAYED (the player's lines and the story's prose, by turn):\n"
+        "[turn 4] Kael: I take the shard.\n"
+        '[turn 4] Narrator: "It was never mine," Lucy says.\n\n'
+    ) in user
+    assert "An earlier chapter's prose" not in user and "Lucy hands the shard" not in user
 
 
 def test_marks_are_kept_ids_not_shown_dropped_and_nothing_taken_back(game):
