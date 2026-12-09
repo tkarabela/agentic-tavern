@@ -95,7 +95,7 @@ def _clock(game: GameState) -> tuple[ClockReadout | None, list[AppointmentReadou
         night_ending=SC.night_ending(c),
     )
     times = [
-        AppointmentReadout(id=a.id, what=a.what, when=SC.when(game, c, a.at), done_turn=a.done_turn)
+        AppointmentReadout(id=a.id, what=a.what, when=SC.when_of(game, c, a), done_turn=a.done_turn)
         for a in c.appointments
     ]
     return clock, times

@@ -284,7 +284,10 @@ class Appointment(BaseModel):
 
     id: str  # 'a1'
     what: str
-    at: int  # the clock's minute it is set for (``SceneClock``)
+    at: int  # the clock's minute it is set for (``SceneClock``); for a time in words, the minute it was set
+    # TASK-090: the time as the story set it, when the clock cannot place it ('tonight, after the fan-sign', 'the
+    # twenty-fifth'); empty for a time on the clock
+    words: str = ""
     set_turn: int = 0
     done_turn: int = -1  # the turn it was kept, called off or passed (-1: still ahead or running)
     due_turn: int = -1  # TASK-065.1: the turn the clock reached it (-1: not yet)

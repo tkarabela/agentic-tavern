@@ -864,6 +864,11 @@ export interface components {
       set_turn: number;
       /** What */
       what: string;
+      /**
+       * Words
+       * @default
+       */
+      words: string;
     };
     /** AppointmentReadout */
     AppointmentReadout: {
