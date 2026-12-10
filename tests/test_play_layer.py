@@ -303,7 +303,7 @@ def test_continue_story_marks_the_layer_before_the_plan(game):
     writer = FakeLLM({}, prose=['The moon. Lucy turns. "You came."'])
     asyncio.run(story.continue_story(game, models(planner, writer)))
     assert game.play_layer.goals == {"lucy.G1": GoalMark(how=GoalEnd.MET, turn=4)}
-    label = "the card's goals and secrets at the close"
+    label = "the card's goals and secrets at the close: lucy"
     assert planner.calls.index(label) < planner.calls.index("plan next chapter")
     assert game.base.characters[0].goals.immediate == [
         "keep the shard"
@@ -321,3 +321,32 @@ def test_undo_takes_the_layer_back_with_the_snapshot(game, tmp_path):
     assert loaded is not None and loaded.play_layer == game.play_layer
     previous = store.pop_snapshot(game)
     assert previous is not None and previous.play_layer == PlayLayer()
+
+
+def test_each_principal_is_read_in_a_call_of_its_own(game):
+    # TASK-102: one call for each principal with an item left, listing its items alone; the answers are merged
+    _chapter(game)
+    maine = game.base.characters[1]
+    maine.goals = Goals(immediate=["collect the debt"])
+    game.npc_state.setdefault("maine", NPCRuntime()).last_spoke_turn = 7
+    answers = {
+        "lucy": PlayLayerMarks(goals_over=[GoalOver(id="lucy.G1", turn=4)]),
+        "maine": PlayLayerMarks(
+            goals_over=[GoalOver(id="maine.G1", turn=6, how=GoalEnd.IMPOSSIBLE)]
+        ),
+    }
+
+    class _Each(_Planner):
+        async def structured(self, **kw):
+            self.asked.append(kw)
+            return answers[kw["label"].rsplit(": ", 1)[1]]
+
+    planner = _Each(None)
+    layer = asyncio.run(marked_play_layer(game, cast("TurnContext", _Ctx(planner, "full")), []))
+    assert sorted(a["label"].rsplit(": ", 1)[1] for a in planner.asked) == ["lucy", "maine"]
+    lucy_user = next(a["user"] for a in planner.asked if a["label"].endswith(": lucy"))
+    assert "lucy.G1" in lucy_user and "maine.G1" not in lucy_user
+    assert layer.goals == {
+        "lucy.G1": GoalMark(how=GoalEnd.MET, turn=4),
+        "maine.G1": GoalMark(how=GoalEnd.IMPOSSIBLE, turn=6),
+    }

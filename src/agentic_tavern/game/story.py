@@ -1,6 +1,7 @@
 """A story's life outside the player turns (``turn.run_turn``): the new game, its opening, and at the end of a
 chapter either the epilogue or the next chapter."""
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from agentic_tavern import ingest
@@ -343,21 +344,30 @@ async def marked_play_layer(game: GameState, ctx: TurnContext, trace: list[LLMCa
         listed = {i for i in listed if PLY.is_secret(i)}
     if level == "off" or not listed:
         return game.play_layer
-    try:
-        found = await ctx.planner.structured(
-            stage="play_layer",
-            label="the card's goals and secrets at the close",
-            system=P.PLAY_LAYER_SYSTEM,
-            user=P.play_layer_user(game),
-            output=PlayLayerMarks,
-            trace=trace,
-            temperature=0.2,
-            session=game.game_id,
-        )
-    except LLMError:
-        return game.play_layer
-    if level == "secrets":
-        found = found.model_copy(update={"goals_over": []})
+    # TASK-102: one call for each principal with an item left, its items alone in the list (one call for the whole
+    # cast marked about half the due items in play, EXP-120.F6); a failed call leaves that principal's items as they were
+    who = [c.id for c in PLY.principals(game) if any(i.startswith(f"{c.id}.") for i in listed)]
+
+    async def one(character_id: str) -> PlayLayerMarks | None:
+        try:
+            return await ctx.planner.structured(
+                stage="play_layer",
+                label=f"the card's goals and secrets at the close: {character_id}",
+                system=P.PLAY_LAYER_SYSTEM,
+                user=P.play_layer_user(game, character_id),
+                output=PlayLayerMarks,
+                trace=trace,
+                temperature=0.2,
+                session=game.game_id,
+            )
+        except LLMError:
+            return None
+
+    answers = [a for a in await asyncio.gather(*(one(c) for c in who)) if a is not None]
+    found = PlayLayerMarks(
+        secrets_out=[s for a in answers for s in a.secrets_out],
+        goals_over=[] if level == "secrets" else [g for a in answers for g in a.goals_over],
+    )
     return PLY.apply(game, found)
 
 
