@@ -2435,7 +2435,11 @@ by someone who can be there. The possible endings are its answers. Use new miles
 - When THE STORY'S DIRECTION is given, plan the chapter under it, as a step in that one story: the chapter's \
 central question serves the story's, its possible endings lean toward the story's or follow from play, and it does \
 the next chapter's job. The direction is a guide, revised at each close, never a schedule: the rule that no \
-milestone requires a specific player decision stands, and HOW IT ENDED and the player's choices outrank it.
+milestone requires a specific player decision stands, and HOW IT ENDED and the player's choices outrank it. \
+The chapter starts where the ended chapter's last turns leave the player: when the player has begun something there \
+(entered a place, made an offer, asked or sent something and is waiting on it), time_skip passes over none of it and \
+the opening scene is that moment. The next chapter's job is what the chapter works toward from there, never a point \
+to skip to or to settle off the page.
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""
 
