@@ -153,10 +153,13 @@ def kept_secrets(game: GameState, c: CharacterRecord) -> list[str]:
     return [text for i, _, text in secret_items(c) if not player_knows(game, i)]
 
 
-def items_section(game: GameState) -> str:
-    """The call's list: each principal's goals not over yet and secrets, by id; a secret out with who knows it."""
+def items_section(game: GameState, character_id: str | None = None) -> str:
+    """The call's list: each principal's goals not over yet and secrets, by id; a secret out with who knows it.
+    TASK-102: ``character_id`` lists that principal's alone."""
     blocks = []
     for c in principals(game):
+        if character_id is not None and c.id != character_id:
+            continue
         lines = [
             f"- {i} ({kind}): {text}"
             for i, kind, text in goal_items(c)

@@ -2523,17 +2523,20 @@ for those who learned it in this chapter.
 - A GOAL that is over: met (what it asks for has happened, its occasion is done) or impossible (the story has made \
 it unreachable, not merely harder or later), with the first turn that shows it. A goal pursued, delayed, set aside or \
 changed in its aim is not over.
-- A GOAL tied to a moment, a place, a night or an errand (in the van, tonight, while docked, before the meeting) is \
-over once the story has left that moment: met if it held or was done, impossible if it was not and can no longer be. \
-The first turn after the moment ended is the one that shows it.
+- A GOAL whose own words tie it to a moment, a night or an errand (in the van, tonight, while docked, before the \
+meeting) is over once that moment has ended: met if it held or was done, impossible if it was not and can no longer \
+be. The first turn after the moment ended is the one that shows it. A goal with no such moment in its words (to keep, \
+stay, be, have or protect something over time) is not over because the story leaves a place or it holds for now; only \
+when the story has settled it for good.
 - Nothing else: no new goal or secret, no rewording, no mood or stance. Use the ids exactly as listed.
 - When in doubt, do not mark. A wrong mark takes a live goal or a kept secret from the story's planners; a missed \
 one only leaves it as the card has it."""
 
 
-def play_layer_user(game: GameState) -> str:
+def play_layer_user(game: GameState, character_id: str | None = None) -> str:
     """TASK-092: the input of the call that marks the card's secrets out and goals over at a chapter's close: the
-    characters who acted in the chapter with their items by id (the play layer as it stands), and the chapter as
+    characters who acted in the chapter with their items by id (the play layer as it stands; TASK-102: one
+    character's, ``character_id``, in the call made for each), and the chapter as
     played, the player's lines and the prose by turn. Not its turn summaries: they leave out most secrets' substance
     (rung 1a: 9 of 19 items missed in every sample were secrets told only in the prose). Within
     ``PLAY_LAYER_CHAPTER_TOKENS``: the newest turns in full, the older ones by their turn summaries."""
@@ -2555,7 +2558,7 @@ def play_layer_user(game: GameState) -> str:
     return (
         f"THE PLAYER CHARACTER: {game.player.name}\n\n"
         "THE CHARACTERS' CARD GOALS AND SECRETS (a goal already over is not listed):\n"
-        f"{PLY.items_section(game) or '(none)'}\n\n"
+        f"{PLY.items_section(game, character_id) or '(none)'}\n\n"
         "THE CHAPTER AS PLAYED (the player's lines and the story's prose, by turn):\n"
         + ("\n".join(lines) or "(none)")
         + f"\n\nHOW IT ENDED: {game.finale_ending or '(see the last turns)'}"
