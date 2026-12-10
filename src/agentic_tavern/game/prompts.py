@@ -2904,15 +2904,21 @@ def _chapter_calendar(game: GameState) -> str:
     if calendar is None:
         return ""
     day = cal.opening_day(game)
-    why = (
-        "today's events have all been played"
-        if day > game.calendar_day
-        else "events are still due today"
-        if cal.due(game)
-        else "it is the calendar's last day"
-    )
+    played = list(game.calendar_played)
+    if (
+        day > game.calendar_day
+    ):  # TASK-101: the day may turn at the close, unless the player has begun something
+        today, nxt = calendar.days[game.calendar_day].name, calendar.days[day].name
+        return (
+            f"{cal.plan_section(calendar, game.calendar_day, played)}\n"
+            f"THE NEW CHAPTER OPENS ON {today.upper()} OR {nxt.upper()} (today's events have all been played): on "
+            f"{today} when the ended chapter's last turns leave the player in something begun there (the opening scene "
+            f"is that moment, and {nxt}'s events wait until the player lets the time pass); else on {nxt}. Its "
+            "scene.time names that day."
+        )
+    why = "events are still due today" if cal.due(game) else "it is the calendar's last day"
     return (
-        f"{cal.plan_section(calendar, day, list(game.calendar_played))}\n"
+        f"{cal.plan_section(calendar, day, played)}\n"
         f"THE NEW CHAPTER OPENS ON {calendar.days[day].name.upper()} ({why}): its scene.time names that day."
     )
 
