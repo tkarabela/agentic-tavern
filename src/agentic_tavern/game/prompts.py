@@ -2435,7 +2435,11 @@ by someone who can be there. The possible endings are its answers. Use new miles
 - When THE STORY'S DIRECTION is given, plan the chapter under it, as a step in that one story: the chapter's \
 central question serves the story's, its possible endings lean toward the story's or follow from play, and it does \
 the next chapter's job. The direction is a guide, revised at each close, never a schedule: the rule that no \
-milestone requires a specific player decision stands, and HOW IT ENDED and the player's choices outrank it.
+milestone requires a specific player decision stands, and HOW IT ENDED and the player's choices outrank it. \
+The chapter starts where the ended chapter's last turns leave the player: when the player has begun something there \
+(entered a place, made an offer, asked or sent something and is waiting on it), time_skip passes over none of it and \
+the opening scene is that moment. The next chapter's job is what the chapter works toward from there, never a point \
+to skip to or to settle off the page.
 - Drive it from the NPCs' own goals, secrets and fears, and from the player's demonstrated interests.
 - Use character ids exactly as listed."""
 
@@ -2900,15 +2904,21 @@ def _chapter_calendar(game: GameState) -> str:
     if calendar is None:
         return ""
     day = cal.opening_day(game)
-    why = (
-        "today's events have all been played"
-        if day > game.calendar_day
-        else "events are still due today"
-        if cal.due(game)
-        else "it is the calendar's last day"
-    )
+    played = list(game.calendar_played)
+    if (
+        day > game.calendar_day
+    ):  # TASK-101: the day may turn at the close, unless the player has begun something
+        today, nxt = calendar.days[game.calendar_day].name, calendar.days[day].name
+        return (
+            f"{cal.plan_section(calendar, game.calendar_day, played)}\n"
+            f"THE NEW CHAPTER OPENS ON {today.upper()} OR {nxt.upper()} (today's events have all been played): on "
+            f"{today} when the ended chapter's last turns leave the player in something begun there (the opening scene "
+            f"is that moment, and {nxt}'s events wait until the player lets the time pass); else on {nxt}. Its "
+            "scene.time names that day."
+        )
+    why = "events are still due today" if cal.due(game) else "it is the calendar's last day"
     return (
-        f"{cal.plan_section(calendar, day, list(game.calendar_played))}\n"
+        f"{cal.plan_section(calendar, day, played)}\n"
         f"THE NEW CHAPTER OPENS ON {calendar.days[day].name.upper()} ({why}): its scene.time names that day."
     )
 

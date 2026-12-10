@@ -173,12 +173,16 @@ def opening_day(game: GameState) -> int:
 
 def open_day(game: GameState) -> str:
     """Open a new chapter on ``opening_day``, its day named in the scene's time (a time that names another day keeps
-    only its part of the day). Returns what changed ("" for nothing)."""
+    only its part of the day). TASK-101: when today's events are played, the plan may keep the chapter on today (the
+    player has begun something there; the next day's events wait for the player's skip) by naming today in its time.
+    Returns what changed ("" for nothing)."""
     cal = active(game)
     if cal is None:
         return ""
     day = opening_day(game)
     time = game.scene.time.strip()
+    if named_day(cal, time) == game.calendar_day:
+        day = game.calendar_day
     if named_day(cal, time) not in (day, None):
         time = " ".join(p for p in (cal.days[day].name, day_part(time)) if p)
     game.scene.time = with_day(cal, day, time) or cal.days[day].name

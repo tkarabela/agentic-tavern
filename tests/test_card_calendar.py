@@ -379,11 +379,30 @@ def test_a_chapter_opens_on_the_next_day_only_when_today_s_events_are_played(dat
     assert "the chapter opens on Tuesday (day 2 of 3)" in changes
 
 
+def test_a_chapter_stays_on_today_when_the_plan_names_it(dated):
+    # TASK-101: today's events are played, but the player has begun something today: the plan keeps the day
+    dated.calendar_played = {"d1e1": 1, "d1e2": 2}
+    plan = DatedChapterPlan(title="t")
+    plan.scene.time = "Monday, late afternoon"
+    changes = story.apply_chapter(dated, plan)
+    assert dated.calendar_day == 0 and dated.scene.time == "Monday, late afternoon"
+    assert not any("opens on" in c for c in changes)
+
+
 def test_the_arc_planner_is_told_the_day_the_chapter_opens_on(dated):
+    text = P.chapter_user(dated)
+    assert "THE NEW CHAPTER OPENS ON MONDAY (events are still due today)" in text
     dated.calendar_played = {"d1e1": 1, "d1e2": 2}
     text = P.chapter_user(dated)
-    assert "THE NEW CHAPTER OPENS ON TUESDAY (today's events have all been played)" in text
-    assert "Monday (day 1, past):" in text and "(played)" in text
+    # TASK-101: today or the next day, today when the player has begun something there
+    assert (
+        "THE NEW CHAPTER OPENS ON MONDAY OR TUESDAY (today's events have all been played)" in text
+    )
+    assert (
+        "on Monday when the ended chapter's last turns leave the player in something begun there"
+        in text
+    )
+    assert "Monday (day 1, today):" in text and "(played)" in text
 
 
 # --- what the models are shown -----------------------------------------------------------------------------------------

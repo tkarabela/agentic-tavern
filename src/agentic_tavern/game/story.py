@@ -501,7 +501,9 @@ def apply_chapter(game: GameState, plan: ChapterPlan, terms: Sequence[str] = ())
     scene.notable_objects, _ = strip_triggers(scene.notable_objects)
     came_from = game.scene.place_id
     game.scene = scene
-    opened = cal.open_day(game)  # TASK-034: today, or the next day once today's events are played
+    opened = cal.open_day(
+        game
+    )  # TASK-034: today, or the next day once today's events are played (TASK-101: unless the plan keeps today)
     # TASK-043.1: the place by the id the planner gives when it is known (also when the chapter goes on where it is),
     # else by its location string, as a new place unless it names a known one
     given = E.find(game, EntityKind.PLACE, scene.place_id) if scene.place_id.strip() else None
