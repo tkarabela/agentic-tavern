@@ -641,6 +641,11 @@ class LLMClient:
         del call, first_token
         return round(time.perf_counter() - started, 2)
 
+    def _finish(self, call: LLMCall, started: float) -> None:
+        """The request has ended, well or badly: record its latency and that it is no longer in flight."""
+        call.latency_s = self._elapsed(call, started)
+        call.pending = False
+
     def _note_served(self, call: LLMCall, response: object) -> None:
         """Record on ``call`` which model answered, from a completion or a stream chunk (a later chunk that
         names none keeps what an earlier one gave). ``llm.replay.ReplayClient`` keeps the recorded values."""
@@ -706,6 +711,7 @@ class LLMClient:
                 messages=list(messages),
                 params=params,
                 thinking=self.thinking_for(stage).label,
+                pending=True,
             )
             trace.append(call)
             started = time.perf_counter()
@@ -739,8 +745,12 @@ class LLMClient:
                         if on_delta:
                             on_delta(text)
                     finish = chunk.choices[0].finish_reason or finish
+            except asyncio.CancelledError:
+                call.error = "cancelled"
+                self._finish(call, started)
+                raise
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
-                call.latency_s = self._elapsed(call, started)
+                self._finish(call, started)
                 call.raw_response = text
                 _note_reasoning(call, "".join(thought))
                 call.error = _error_text(exc)
@@ -750,7 +760,7 @@ class LLMClient:
                 if isinstance(exc, _CONFIG_ERRORS):
                     raise self.config_error(exc) from exc
                 continue
-            call.latency_s = self._elapsed(call, started)
+            self._finish(call, started)
             call.raw_response = text
             _note_reasoning(call, "".join(thought))
             self._check_cut(call, messages, params["max_tokens"])
@@ -849,6 +859,7 @@ class LLMClient:
                 messages=list(messages),
                 params=params,
                 thinking=self.thinking_for(stage).label,
+                pending=True,
             )
             trace.append(call)
             started = time.perf_counter()
@@ -861,8 +872,12 @@ class LLMClient:
                     extra_headers=self._headers(session),
                     **params,
                 )
+            except asyncio.CancelledError:
+                call.error = "cancelled"
+                self._finish(call, started)
+                raise
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
-                call.latency_s = self._elapsed(call, started)
+                self._finish(call, started)
                 call.error = _error_text(exc)
                 last_error = call.error
                 if isinstance(exc, S.ClosedError):  # TASK-084: the copy stops; nothing to retry
@@ -870,7 +885,7 @@ class LLMClient:
                 if isinstance(exc, _CONFIG_ERRORS):
                     raise self.config_error(exc) from exc
                 continue
-            call.latency_s = self._elapsed(call, started)
+            self._finish(call, started)
             self._note_served(call, response)
             choice = response.choices[0]
             content = choice.message.content or ""

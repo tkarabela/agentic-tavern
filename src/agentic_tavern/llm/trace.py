@@ -24,6 +24,7 @@ class LLMCall(BaseModel):
     raw_response: str = ""
     first_token_s: float | None = None
     ok: bool = False
+    pending: bool = False  # the request is still in flight: not yet ok, and not failed
     error: str = ""
     latency_s: float = 0.0
     prompt_tokens: int | None = None

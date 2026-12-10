@@ -664,3 +664,69 @@ def test_a_check_may_be_a_coroutine_function():
     )
     assert result.count == 3 and trace[0].error == "check: count must be positive" and trace[1].ok
     assert "breaks these rules:\n- count must be positive" in sent[1][3]["content"]
+
+
+# --- a call that is still running is not a failed one (TASK-027) ---
+
+
+def _llm_with(create: Any) -> LLMClient:
+    llm = LLMClient(
+        LLMConfig(base_url="http://llm.test/v1", api_key="k", model="m", role="planner", source="t")
+    )
+    llm._client = SimpleNamespace(  # type: ignore[assignment]  # a stub in place of AsyncOpenAI
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    return llm
+
+
+def _completion(content: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        model="m",
+        system_fingerprint=None,
+        usage=None,
+        choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason="stop")],
+    )
+
+
+def test_a_call_in_flight_is_marked_pending_until_it_ends():
+    trace: list[LLMCall] = []
+    seen: list[tuple[bool, bool]] = []
+
+    async def create(**_kw: object) -> SimpleNamespace:
+        seen.append((trace[0].pending, trace[0].ok))  # the request is out; the call is in the trace
+        return _completion('{"text": "hi"}')
+
+    llm = _llm_with(create)
+    asyncio.run(
+        llm.structured(stage="s", label="l", system="", user="", output=Answer, trace=trace)
+    )
+    assert seen == [(True, False)]
+    assert (trace[0].pending, trace[0].ok) == (False, True)
+
+
+def test_a_failed_or_cancelled_call_is_no_longer_pending():
+    trace: list[LLMCall] = []
+
+    async def fail(**_kw: object) -> None:
+        raise _status_error(openai.InternalServerError, 500)
+
+    asyncio.run(_expect_error(_llm_with(fail), trace))
+    assert [(c.pending, c.ok) for c in trace] == [(False, False)] * 3
+
+    trace = []
+
+    async def hang(**_kw: object) -> None:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            _llm_with(hang).structured(
+                stage="s", label="l", system="", user="", output=Answer, trace=trace
+            )
+        )
+    assert [(c.pending, c.ok) for c in trace] == [(False, False)]
+
+
+async def _expect_error(llm: LLMClient, trace: list[LLMCall]) -> None:
+    with pytest.raises(LLMError):
+        await llm.structured(stage="s", label="l", system="", user="", output=Answer, trace=trace)

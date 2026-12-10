@@ -16,16 +16,18 @@ const hasParams = computed(() => Object.keys(props.call.params).length > 0);
 </script>
 
 <template>
-  <details class="trace-row box" :class="{ fail: !call.ok, cached: call.cached }">
+  <details class="trace-row box" :class="{ fail: !call.ok && !call.pending, cached: call.cached }">
     <summary>
       <b>{{ call.stage }}</b> · {{ call.label }} · attempt {{ call.attempt }} ·
-      {{ call.ok ? "ok" : "FAILED" }}
+      {{ call.pending ? "running" : call.ok ? "ok" : "FAILED" }}
       <template v-if="call.context_warning"> · ⚠ prompt cut</template>
-      · {{ call.latency_s }}s · {{ call.prompt_tokens ?? "?" }} in
-      <template v-if="call.cached_tokens">({{ call.cached_tokens }} cached)</template>
-      / {{ call.completion_tokens ?? "?" }} out tok
-      <template v-if="call.reasoning_tokens">
-        ({{ call.reasoning_estimated ? "~" : "" }}{{ call.reasoning_tokens }} reasoning)
+      <template v-if="!call.pending">
+        · {{ call.latency_s }}s · {{ call.prompt_tokens ?? "?" }} in
+        <template v-if="call.cached_tokens">({{ call.cached_tokens }} cached)</template>
+        / {{ call.completion_tokens ?? "?" }} out tok
+        <template v-if="call.reasoning_tokens">
+          ({{ call.reasoning_estimated ? "~" : "" }}{{ call.reasoning_tokens }} reasoning)
+        </template>
       </template>
       <template v-if="call.cached"> · cached</template>
       {{ " " }}
