@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from agentic_tavern.errors import TavernError
 from agentic_tavern.settings import SettingsError
 
-from . import cards, games, gui, players, runs
+from . import cards, games, gui, players, runs, settings
 from .deps import Services
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     app.add_exception_handler(
         SettingsError, _tavern_error
     )  # unusable settings: a 500 that says why
-    for module in (cards, players, runs, games, gui):
+    for module in (cards, players, runs, games, settings, gui):
         app.include_router(module.router)
     # the GUI build's hashed assets; the directory appears once `npm run build` has run
     app.mount(

@@ -186,11 +186,12 @@ class GameStore:
         kept = {n - 1 for n, _, _ in self._snapshots(game.game_id) if 1 <= n <= game.turn}
         return sorted({*kept, game.turn})
 
-    def pop_snapshot(self, game: GameState) -> GameState | None:
-        """Return the state from before the latest turn and delete that snapshot."""
-        if game.turn < 1:
+    def pop_snapshot(self, game: GameState, turn: int | None = None) -> GameState | None:
+        """Return the state from before the latest turn (or ``turn``) and delete that snapshot."""
+        turn = game.turn if turn is None else turn
+        if turn < 1:
             return None
-        path = self._snapshot(game.game_id, game.turn)
+        path = self._snapshot(game.game_id, turn)
         previous = _read(path)
         if previous is not None:
             path.unlink()

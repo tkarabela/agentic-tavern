@@ -23,6 +23,7 @@ class Answer(BaseModel):
 
 def _load(tmp_path, text: str) -> Settings:
     paths = Paths.under(tmp_path)
+    paths.config.parent.mkdir(parents=True, exist_ok=True)
     paths.config.write_text(text, encoding="utf-8")
     return load_settings(paths)
 

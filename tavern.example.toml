@@ -1,7 +1,9 @@
-# Copy to tavern.toml (gitignored): the one place for the game's settings. It is read again when it changes, so
-# fixed settings apply without a restart (except [server]).
+# Copy to data/tavern.toml (gitignored), or edit it on the GUI's Settings page: the one place for the game's settings.
+# It is read again when it changes, so fixed settings apply without a restart (except [server]). A tavern.toml beside
+# data/ (where it lived before) is moved into it at the next start.
 # Only [planner] is required; without [writer] the planner also writes the prose.
-# Environment variables only say where things are: TAVERN_CONFIG (this file) and the TAVERN_*_DIR folders.
+# Environment variables say where things are: TAVERN_DATA_DIR (data/, the one folder the program writes),
+# TAVERN_CONFIG (this file) and the TAVERN_*_DIR folders; TAVERN_HOST and TAVERN_PORT go over [server].
 
 # The models, each defined once under a name of your choosing: [planner], [writer] and each of their stages pick one
 # with use = "<name>". A model has its provider, model and key, and may set any other setting of [planner] / [writer]
@@ -305,7 +307,7 @@ asked = "words"
 close = "scene"
 in_place_of_recalled = false
 
-# Where `agentic-tavern` listens (read at startup).
+# Where `agentic-tavern` listens (read at startup). TAVERN_HOST and TAVERN_PORT go over these (a container).
 [server]
 host = "127.0.0.1"
 port = 8000

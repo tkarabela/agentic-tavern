@@ -118,6 +118,7 @@ def test_writer_request_extends_the_previous_one_within_a_window(game):
 
 def test_role_overrides_merge_into_request_params(tmp_path):
     paths = Paths.under(tmp_path)
+    paths.config.parent.mkdir(parents=True, exist_ok=True)
     paths.config.write_text(
         '[planner]\nbase_url = "https://c.example"\nmodel = "big"\n'
         '[planner.roles.interpreter]\ntemperature = 0.1\nextra = { reasoning = { effort = "low" } }\n'

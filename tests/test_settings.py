@@ -18,6 +18,7 @@ from agentic_tavern.settings import (
 
 def _load(tmp_path, text: str) -> S.Settings:
     paths = Paths.under(tmp_path)
+    paths.config.parent.mkdir(parents=True, exist_ok=True)
     paths.config.write_text(text, encoding="utf-8")
     return load_settings(paths)
 
@@ -220,15 +221,18 @@ def test_settings_are_read_again_when_the_file_changes(tmp_path):
     models = ModelsProvider(source)
     with pytest.raises(SettingsError):
         models.get()
+    source.paths.config.parent.mkdir(parents=True, exist_ok=True)
     source.paths.config.write_text('[planner]\nbase_url = "http://a"\nmodel = "m"\n')
     first = models.get()
     assert models.get() is first and source.get() is source.get()
+    source.paths.config.parent.mkdir(parents=True, exist_ok=True)
     source.paths.config.write_text(
         '[planner]\nbase_url = "http://b"\nmodel = "m"\n[game]\nactor_own_events = 3\n'
     )
     os.utime(source.paths.config, ns=(1, 1))  # a different mtime even on coarse file-system clocks
     assert source.get().game.actor_own_events == 3
     assert models.get() is not first and models.get().planner.config.base_url == "http://b/v1"
+    source.paths.config.parent.mkdir(parents=True, exist_ok=True)
     source.paths.config.write_text("[game]\nactor_own_events = -1\n")
     with pytest.raises(SettingsError):
         source.get()
@@ -248,7 +252,9 @@ def test_env_vars_say_only_where_things_are(tmp_path):
         tmp_path / "d" / "players",
         tmp_path / "d" / "cache",
     )
-    assert moved.config == tmp_path / "tavern.toml"  # the settings stay where they were
+    assert (
+        moved.config == tmp_path / "d" / "tavern.toml"
+    )  # TASK-104.5: the settings live with the data
 
 
 def test_clean_prose():

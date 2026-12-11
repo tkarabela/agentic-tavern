@@ -5,7 +5,7 @@ Responses reuse the domain models where the GUI shows them as they are. ``GameVi
 entries go out as ``EntryView``: what the game view shows, in the current shape whatever version saved them.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel as _PydanticBaseModel
 from pydantic import ConfigDict, Field
@@ -16,6 +16,7 @@ from agentic_tavern.game.readout import Readout
 from agentic_tavern.game.state import Entry, GameWorld, StepInfo
 from agentic_tavern.game.steps import StepData, step_data
 from agentic_tavern.llm.status import ModelsInfo, RolesStatus
+from agentic_tavern.llm.trace import LLMCall
 from agentic_tavern.models import (
     CardAnalysis,
     CharacterRecord,
@@ -52,6 +53,28 @@ class CardSummary(BaseModel):
 class CardList(BaseModel):
     cards: list[CardSummary]
     errors: dict[str, str]  # file name -> why it could not be parsed
+
+
+class RawCard(_PydanticBaseModel):
+    """TASK-104.3: a card's JSON as SillyTavern stores it, in the V2 shape; every field it has is kept, those the
+    engine does not read included (``data.extensions``, a V3 card's own fields)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    spec: str = "chara_card_v2"
+    spec_version: str = "2.0"
+    data: dict[str, Any]
+
+
+class CardSaved(BaseModel):
+    """TASK-104.3: a card written; its id changes with its content."""
+
+    card_id: str
+    card: CardSummary
+
+
+class CardDeleted(BaseModel):
+    deleted: str
 
 
 class CardDetail(NormalizedCard):
@@ -105,10 +128,40 @@ class IngestStarted(BaseModel):
 
 class JobStatus(BaseModel):
     job_id: str
-    run_id: str
+    run_id: str  # "" for a preparation (TASK-104.1)
     done: bool
     error: str | None
+    cancelled: bool  # TASK-104.2: stopped by POST /api/jobs/{job_id}/cancel
     states: list[SessionState]
+
+
+class PrepareRequest(BaseModel):
+    """TASK-104.1: get a card ready for a game of a saved player: ingestion's step 1 (the card alone) and step 2 (the
+    player and the opening), each taken from its cache when it was run before."""
+
+    card_id: str
+    player: str  # the saved player's slug
+    greeting: int = 0  # the card's opening: 0 = first message, n = alternate greeting n
+    force_refresh: bool = False  # run both steps again
+
+
+class PreparedEntry(BaseModel):
+    """TASK-104.1: a card prepared for a player and an opening (ingestion's step 2, cached)."""
+
+    card_id: str
+    player_key: str  # a hash of the player's profile: an edited player is prepared again
+    player_name: str
+    greeting: int
+    ok: bool  # complete: a game can start from it
+    updated: float  # file mtime, seconds since the epoch
+
+
+class CardAnalysisView(BaseModel):
+    """TASK-104.1: ingestion's step 1 of a card (it reads the card alone), as cached."""
+
+    analysis: CardAnalysis
+    characters: list[CharacterRecord]
+    trace: list[LLMCall]
 
 
 class RunSummary(BaseModel):
@@ -128,11 +181,13 @@ class RunDetail(BaseModel):
 
 
 class NewGame(BaseModel):
-    run_id: str = ""  # the ingestion run (a staged game); a chat game may take its player from it
+    # the ingestion run of a staged game (the harness); without one, the card as prepared for ``player``
+    # (POST /api/prepare, TASK-104.1). A chat game may take its player from the run
+    run_id: str = ""
     card_id: str
     greeting: int = 0  # the card's opening: 0 = first message, n = alternate greeting n
     mode: GameMode | None = None  # TASK-047: staged or chat; default [game] mode
-    player: str = ""  # a chat game: the saved player (slug) who plays it
+    player: str = ""  # the saved player (slug) who plays it, when there is no run
 
 
 class EditRequest(BaseModel):

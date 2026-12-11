@@ -8,16 +8,16 @@ of the game's changes (or by polling ``GET /api/games/{game_id}``).
 import asyncio
 from collections.abc import AsyncGenerator  # FastAPI reads the stream's item type from it
 from contextlib import suppress
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.sse import EventSourceResponse
 from pydantic import TypeAdapter
 
 from agentic_tavern.chat.book import Book, BookEntry
 from agentic_tavern.errors import NotFoundError
-from agentic_tavern.game import facts, readout
+from agentic_tavern.game import export, facts, readout
 from agentic_tavern.game.state import GameState, GameWorld
 from agentic_tavern.game.steps import step_data
 from agentic_tavern.game.story import opening_missing
@@ -26,6 +26,7 @@ from agentic_tavern.llm.usage import GameUsage, tally
 from agentic_tavern.settings import SettingsError
 from agentic_tavern.storage.portraits import MEDIA_TYPES, media_type
 
+from .cards import attachment
 from .deps import GamesDep, GameStoreDep, ModelsDep, ServicesDep
 from .schemas import (
     Accepted,
@@ -224,6 +225,41 @@ async def retry_start(game_id: str, games: GamesDep) -> Accepted:
     """Write the opening again after it failed (e.g. bad credentials, since fixed): the game starts over cleanly."""
     games.retry_start(game_id)
     return Accepted()
+
+
+@router.post("/{game_id}/cancel", status_code=202)
+async def cancel_action(game_id: str, games: GamesDep) -> Accepted:
+    """TASK-104.2: stop the action running on the game (a turn, a chapter choice, a reroll, the opening, Make actor).
+    Its model call in flight is closed and the game goes back to where it was before it; a cancelled opening can be
+    retried. The event stream shows it done."""
+    games.cancel(game_id)
+    return Accepted()
+
+
+@router.get(
+    "/{game_id}/download",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"text/markdown": {}, "application/jsonl": {}},
+            "description": "The story as a file",
+        }
+    },
+)
+async def download_game(
+    game_id: str,
+    games: GamesDep,
+    format: Literal["md", "jsonl"] = "md",  # noqa: A002 - the query parameter's name
+) -> Response:
+    """TASK-104.4: the story as a file to save: Markdown (``md``) or a SillyTavern chat (``jsonl``)."""
+    game = games.get(game_id)
+    text = export.markdown(game) if format == "md" else export.sillytavern(game)
+    stem = (game.title or game.base.card_name or game_id).replace("/", "-").replace("\\", "-")
+    return Response(
+        text.encode("utf-8"),
+        media_type="text/markdown; charset=utf-8" if format == "md" else "application/jsonl",
+        headers={"Content-Disposition": attachment(f"{stem}.{format}")},
+    )
 
 
 @router.post("/{game_id}/turn", status_code=202)
