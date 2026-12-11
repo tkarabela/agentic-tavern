@@ -80,20 +80,31 @@ def translate(
     model: str,
     server: str = "",
     names: dict | None = None,
+    offered: tuple[str, ...] = (),
+    mandatory: bool = False,
 ) -> Thinking:
-    """The request fields for ``level`` on ``model`` (``server``: what answers an openai-compatible endpoint)."""
+    """The request fields for ``level`` on ``model`` (``server``: what answers an openai-compatible endpoint;
+    ``offered``: the efforts the model takes and ``mandatory``: its thinking cannot be turned off, when its
+    provider's model list says so)."""
     if not level:
         return Thinking("")
     names = names or {}
     if provider == ANTHROPIC:
         return _anthropic(level, model, names)
     if provider == OPENROUTER:
-        if level == OFF:
+        efforts = tuple(e for e in EFFORTS if e in offered) or _OPENROUTER_EFFORTS
+        if level == OFF and not mandatory:
             return Thinking(level, OFF, {"reasoning": {"enabled": False}})
-        sent, name, note = _effort(level, _OPENROUTER_EFFORTS, names)
+        if (
+            level == OFF
+        ):  # the provider refuses to turn it off ("Reasoning is mandatory"): the least it takes
+            sent, name, _ = _effort(efforts[0], efforts, names)
+            note = f"{model} cannot turn thinking off; lowest effort instead"
+            return Thinking(level, sent, {"reasoning": {"effort": name}}, note)
+        sent, name, note = _effort(level, efforts, names)
         return Thinking(level, sent, {"reasoning": {"effort": name}}, note)
     if provider == OPENCODE_GO:
-        return _litellm_style(level, names, allowed=False)
+        return _litellm_style(level, names, allowed=False, offered=offered)
     return _server(level, server, names)
 
 
@@ -115,7 +126,9 @@ def _anthropic(level: str, model: str, names: dict) -> Thinking:
     )
 
 
-def _litellm_style(level: str, names: dict, *, allowed: bool) -> Thinking:
+def _litellm_style(
+    level: str, names: dict, *, allowed: bool, offered: tuple[str, ...] = ()
+) -> Thinking:
     """``thinking`` / ``reasoning_effort`` in the OpenAI request, as opencode go takes them; through LiteLLM each
     must also be listed in ``allowed_openai_params``."""
     if level == OFF:
@@ -123,7 +136,8 @@ def _litellm_style(level: str, names: dict, *, allowed: bool) -> Thinking:
         if allowed:
             fields["allowed_openai_params"] = ["thinking"]
         return Thinking(level, OFF, fields)
-    sent, name, note = _effort(level, None, names)
+    efforts = tuple(e for e in offered if e in EFFORTS) or None
+    sent, name, note = _effort(level, efforts, names)
     fields = {"reasoning_effort": name}
     if allowed:
         fields["allowed_openai_params"] = ["reasoning_effort"]

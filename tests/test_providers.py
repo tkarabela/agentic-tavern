@@ -44,7 +44,7 @@ def test_a_named_provider_needs_no_endpoint_and_reads_its_own_key(tmp_path, monk
     planner, _ = settings.models()
     assert (planner.provider, planner.base_url, planner.api_key) == (
         "opencode-go",
-        "https://opencode.ai/inference/go/v1",
+        "https://opencode.ai/inference/go/openai/v1",
         "o-key",
     )
     claude, router = planner.routes["director"], planner.routes["actor"]
@@ -550,3 +550,68 @@ def test_a_wrong_anthropic_key_is_a_configuration_error():
         asyncio.run(
             llm.structured(stage="s", label="l", system="", user="", output=Answer, trace=[])
         )
+
+
+def test_a_listed_model_gets_the_nearest_effort_it_takes():
+    """opencode go lists each model's efforts: DeepSeek V4.1 Flash takes low, high and max (2026-12-11)."""
+    offered = ("low", "high", "max")
+    medium = translate(
+        "medium", provider="opencode-go", model="deepseek-v4.1-flash", offered=offered
+    )
+    assert medium.fields == {"reasoning_effort": "high"} and medium.sent == "high" and medium.note
+    xhigh = translate("xhigh", provider="opencode-go", model="deepseek-v4.1-flash", offered=offered)
+    assert xhigh.fields == {"reasoning_effort": "max"}
+    low = translate("low", provider="opencode-go", model="deepseek-v4.1-flash", offered=offered)
+    assert low.fields == {"reasoning_effort": "low"} and not low.note
+
+
+def test_the_listed_efforts_and_context_are_read_from_the_model_list(monkeypatch):
+    from agentic_tavern.llm import context as C
+
+    listing = {
+        "data": [
+            {
+                "id": "deepseek-v4.1-flash",
+                "limit": {"context": 1000000, "output": 384000},
+                "capabilities": {
+                    "reasoning": {"supported": True, "effort": ["low", "high", "max"]}
+                },
+            }
+        ]
+    }
+    monkeypatch.setattr(C, "_get_json", lambda _url, _key: listing)
+    listed = C.probe_listed_model("https://x/v1", "k", "deepseek-v4.1-flash", "opencode-go")
+    assert listed.efforts == ("low", "high", "max")
+    assert listed.context is not None and listed.context.tokens == 1000000
+
+
+def test_a_model_whose_reasoning_is_mandatory_gets_its_least_effort_for_off():
+    """OpenRouter lists ``reasoning.mandatory`` and refuses ``enabled: false`` for such a model (2026-12-11: "Reasoning
+    is mandatory for this endpoint and cannot be disabled")."""
+    offered = ("max", "xhigh", "high", "medium", "low", "minimal")
+    off = translate("off", provider="openrouter", model="m", offered=offered, mandatory=True)
+    assert off.fields == {"reasoning": {"effort": "minimal"}} and off.sent == "minimal" and off.note
+    assert translate("max", provider="openrouter", model="m", offered=offered).fields == {
+        "reasoning": {"effort": "max"}
+    }
+
+
+def test_a_short_answer_that_thought_despite_off_is_warned_about(caplog):
+    """The planted mismatch of 2026-12-11: opencode go addressed as llama.cpp ignored ``enable_thinking`` and spent
+    86 to 149 reasoning tokens on a short answer, under the threshold for hidden thinking."""
+    llm, _ = client_recording(server="llama.cpp", thinking="off")
+    _answering(
+        llm,
+        '{"text": "x"}',
+        {
+            "prompt_tokens": 10,
+            "completion_tokens": 150,
+            "prompt_tokens_details": None,
+            "completion_tokens_details": SimpleNamespace(reasoning_tokens=86),
+        },
+    )
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(
+            llm.structured(stage="actor", label="l", system="", user="", output=Answer, trace=[])
+        )
+    assert [r for r in caplog.records if "spent about 86 tokens thinking" in r.getMessage()]

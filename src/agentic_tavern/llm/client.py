@@ -37,7 +37,7 @@ from .context import (
     estimate_tokens,
     is_overflow_error,
     probe_context,
-    probe_listed_context,
+    probe_listed_model,
     probe_server,
 )
 from .status import OnlineStatus
@@ -76,8 +76,11 @@ VENDOR_SESSION_HEADER = "x-tavern-session-id"
 OPENCODE_SESSION_HEADER = (
     "x-opencode-session"  # opencode go's own, for its routing and prompt cache (TASK-103)
 )
-# TASK-103.4: a stage asked for no thinking whose answer still spent this many tokens thinking is warned about
-THINKING_LEAK_TOKENS = 200
+# TASK-103.4: a stage asked for no thinking whose answer still thought is warned about: from this many reasoning
+# tokens the server reported (0 wherever "off" was honoured, 2026-12-11), or from this many tokens that did not
+# reach the text when it reports none (Claude hides its thinking; the estimate is off by ~50 on a short answer)
+THINKING_LEAK_REPORTED = 20
+THINKING_LEAK_HIDDEN = 200
 # What a gateway accepts as a session id (LiteLLM, opencode go: ``^[A-Za-z0-9_-]{8,}$``). An id it rejects is
 # dropped, and a provider that requires one then refuses the request (opencode go: MissingSessionID).
 SESSION_ID_MIN = 8
@@ -358,6 +361,11 @@ class LLMClient:
         )
         # TASK-103: the server behind an openai-compatible endpoint, for how ``thinking`` is sent ("" until asked)
         self.server = config.server
+        self.efforts: tuple[
+            str, ...
+        ] = ()  # the efforts the model takes, when its provider lists them
+        self._listed = False  # the hosted provider's model list has been read
+        self.mandatory = False  # the list says the model's thinking cannot be turned off
         self._thinking_checked: set[str] = (
             set()
         )  # stages whose first answer TASK-103.4 has looked at
@@ -396,17 +404,21 @@ class LLMClient:
         if self.routes:
             await asyncio.gather(*(c.detect_context() for c in self.routed()))
         async with self._probe_lock:
-            if not self._probed:
-                cfg = self.config
-                if cfg.provider == OPENAI_COMPATIBLE:
-                    self.context = await asyncio.to_thread(
-                        probe_context, cfg.base_url, cfg.api_key, cfg.model
-                    )
-                else:  # a hosted provider says it in its model list (TASK-103)
-                    self.context = await asyncio.to_thread(
-                        probe_listed_context, cfg.base_url, cfg.api_key, cfg.model, cfg.provider
-                    )
+            cfg = self.config
+            if not self._probed and cfg.provider == OPENAI_COMPATIBLE:
+                self.context = await asyncio.to_thread(
+                    probe_context, cfg.base_url, cfg.api_key, cfg.model
+                )
                 self._probed = True
+            if cfg.provider != OPENAI_COMPATIBLE and not self._listed:
+                # a hosted provider says it in its model list (TASK-103), with the efforts the model takes
+                listed = await asyncio.to_thread(
+                    probe_listed_model, cfg.base_url, cfg.api_key, cfg.model, cfg.provider
+                )
+                if not self._probed:
+                    self.context, self._probed = listed.context, True
+                self.efforts, self.mandatory = listed.efforts, listed.mandatory
+                self._listed = True
             await self._detect_server()
         return self.context
 
@@ -434,6 +446,8 @@ class LLMClient:
             model=cfg.model,
             server=self.server,
             names=cfg.thinking_levels,
+            offered=self.efforts,
+            mandatory=self.mandatory,
         )
 
     def _check_thinking(self, call: LLMCall, stage: str, text: str) -> None:
@@ -445,10 +459,13 @@ class LLMClient:
         thinking = self.thinking_for(stage)
         if thinking.sent != OFF:
             return
-        thought = call.reasoning_tokens
+        thought, floor = call.reasoning_tokens, THINKING_LEAK_REPORTED
         if thought is None:
-            thought = call.completion_tokens - len(text) // CHARS_PER_TOKEN
-        if thought >= THINKING_LEAK_TOKENS:
+            thought, floor = (
+                call.completion_tokens - len(text) // CHARS_PER_TOKEN,
+                THINKING_LEAK_HIDDEN,
+            )
+        if thought >= floor:
             log.warning(
                 "%s, stage %s: thinking = %r, but the answer spent about %d tokens thinking; the model or server "
                 "may not take %s (set the stage's extra, or report it)",
@@ -573,7 +590,9 @@ class LLMClient:
         # TASK-103: ``thinking`` in the provider's words, under what ``extra`` says (a hand-written extra wins)
         if fields := self.thinking_for(stage).fields:
             extra = _deep_merge(fields, extra)
-        if session:
+        if (
+            session and cfg.provider != ANTHROPIC
+        ):  # Claude caches by its own cache_control (TASK-103)
             extra = {"prompt_cache_key": session_id(f"{session}-{stage}"), **extra}
         return {
             "temperature": role.get("temperature", temperature),

@@ -181,7 +181,8 @@ OPENCODE_GO = "opencode-go"
 PROVIDERS: dict[str, tuple[str, str]] = {
     OPENAI_COMPATIBLE: ("", ""),
     OPENROUTER: ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-    OPENCODE_GO: ("https://opencode.ai/inference/go/v1", "OPENCODE_API_KEY"),
+    # its chat-completions base, as its model list gives it (``api.chat-completions.base_url``)
+    OPENCODE_GO: ("https://opencode.ai/inference/go/openai/v1", "OPENCODE_API_KEY"),
     ANTHROPIC: ("https://api.anthropic.com", "ANTHROPIC_API_KEY"),
 }
 # TASK-103: ``thinking``: "off", or an effort from the least to the most (each provider takes the nearest it has)

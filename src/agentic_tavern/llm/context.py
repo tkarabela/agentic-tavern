@@ -176,25 +176,46 @@ def probe_server(base_url: str, api_key: str) -> str:
     return "openai"
 
 
-def probe_listed_context(
-    base_url: str, api_key: str, model: str, provider: str
-) -> ContextInfo | None:
-    """A hosted provider's context size for ``model`` from its model list (blocking, TASK-103): OpenRouter's
-    ``context_length``, Anthropic's ``max_input_tokens``; opencode go's list is read for either."""
+@dataclass(frozen=True)
+class ListedModel:
+    """What a hosted provider's model list says about one model (TASK-103)."""
+
+    context: ContextInfo | None = None
+    # the reasoning efforts it takes, when the list says
+    efforts: tuple[str, ...] = ()
+    # its thinking cannot be turned off (OpenRouter's ``reasoning.mandatory``)
+    mandatory: bool = False
+
+
+def probe_listed_model(base_url: str, api_key: str, model: str, provider: str) -> ListedModel:
+    """``model``'s entry in a hosted provider's model list (blocking, TASK-103): its context (OpenRouter's
+    ``context_length``, Anthropic's ``max_input_tokens``, opencode go's ``limit.context``), the reasoning
+    efforts it takes (opencode go's ``capabilities.reasoning.effort``, OpenRouter's ``reasoning.supported_efforts``)
+    and whether its thinking can be turned off (OpenRouter's ``reasoning.mandatory``)."""
     v1 = base_url.rstrip("/")
     if provider == "anthropic":
-        body = _get_json_headers(
+        entry = _get_json_headers(
             f"{v1}/v1/models/{model}",
             {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
         )
-        value = _get(body, "max_input_tokens")
+        value = _get(entry, "max_input_tokens")
     else:
         entry = _entry(_get_json(f"{v1}/models", api_key), "id", model)
-        value = entry.get("context_length") or _get(entry, "top_provider", "context_length")
-        value = value or entry.get("max_input_tokens") or entry.get("context_window")
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return ContextInfo(value, f"{provider} model list")
-    return None
+        value = (
+            entry.get("context_length")
+            or _get(entry, "top_provider", "context_length")
+            or _get(entry, "limit", "context")
+        )
+    efforts = _get(entry, "capabilities", "reasoning", "effort") or _get(
+        entry, "reasoning", "supported_efforts"
+    )
+    return ListedModel(
+        ContextInfo(value, f"{provider} model list")
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0
+        else None,
+        tuple(e for e in efforts if isinstance(e, str)) if isinstance(efforts, list) else (),
+        _get(entry, "reasoning", "mandatory") is True,
+    )
 
 
 def _get_json_headers(url: str, headers: dict[str, str]) -> object:
