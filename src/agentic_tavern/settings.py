@@ -337,6 +337,14 @@ def _config(section: dict, role: str, where: str, alias: str) -> LLMConfig | Non
         return None
     key_env = section.get("api_key_env") or default_env
     api_key = section.get("api_key") or (os.environ.get(key_env, "") if key_env else "")
+    if (
+        not api_key and provider != OPENAI_COMPATIBLE
+    ):  # a hosted provider refuses every call without one
+        raise SettingsError(
+            f"{CONFIG_NAME} [{f'models.{alias}' if alias else where}]: no key for provider {provider!r}: set the "
+            f"env var {key_env}, or give "
+            'api_key_env = "<another env var>" or api_key = "..."'
+        )
     thinking = _thinking(section.get("thinking"), where)
     return LLMConfig(
         base_url=_normalize_url(base_url, provider),

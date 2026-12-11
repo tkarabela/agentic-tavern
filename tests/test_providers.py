@@ -617,7 +617,8 @@ def test_a_short_answer_that_thought_despite_off_is_warned_about(caplog):
     assert [r for r in caplog.records if "spent about 86 tokens thinking" in r.getMessage()]
 
 
-def test_a_writer_without_its_own_model_still_takes_its_thinking(tmp_path):
+def test_a_writer_without_its_own_model_still_takes_its_thinking(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     planner, writer = _load(
         tmp_path,
         '[planner]\nprovider = "openrouter"\nmodel = "m"\nthinking = "low"\n[writer]\nthinking = "off"\n',
@@ -625,3 +626,42 @@ def test_a_writer_without_its_own_model_still_takes_its_thinking(tmp_path):
     assert (
         planner.thinking == "low" and writer.thinking == "off" and writer.provider == "openrouter"
     )
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openrouter", "opencode-go"])
+def test_an_inline_api_key_serves_every_named_provider(tmp_path, monkeypatch, provider):
+    for var in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    planner, _ = _load(
+        tmp_path, f'[planner]\nprovider = "{provider}"\nmodel = "m"\napi_key = "inline"\n'
+    ).models()
+    assert planner.api_key == "inline"
+
+
+@pytest.mark.parametrize(
+    ("provider", "var"),
+    [
+        ("anthropic", "ANTHROPIC_API_KEY"),
+        ("openrouter", "OPENROUTER_API_KEY"),
+        ("opencode-go", "OPENCODE_API_KEY"),
+    ],
+)
+def test_a_named_provider_without_a_key_is_a_settings_error(tmp_path, monkeypatch, provider, var):
+    monkeypatch.delenv(var, raising=False)
+    with pytest.raises(
+        SettingsError,
+        match=rf"\[models\.c\]: no key for provider '{provider}': set the env var {var}",
+    ):
+        _load(tmp_path, f'[models.c]\nprovider = "{provider}"\nmodel = "m"\n[planner]\nuse = "c"\n')
+    monkeypatch.delenv("MY_KEY", raising=False)
+    with pytest.raises(SettingsError, match=r"set the env var MY_KEY"):
+        _load(
+            tmp_path, f'[planner]\nprovider = "{provider}"\nmodel = "m"\napi_key_env = "MY_KEY"\n'
+        )
+
+
+def test_a_local_server_still_needs_no_key(tmp_path):
+    planner, _ = _load(
+        tmp_path, '[planner]\nbase_url = "http://localhost:8080"\nmodel = "m"\n'
+    ).models()
+    assert planner.api_key == "none"

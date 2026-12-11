@@ -203,7 +203,8 @@ def test_the_removed_checks_load_with_a_note(tmp_path, monkeypatch, caplog):
     assert "[nlp] moments: that check was removed (TASK-079)" in caplog.text
 
 
-def test_the_example_file_holds_the_defaults():
+def test_the_example_file_holds_the_defaults(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "k")  # its cloud model is on opencode go (TASK-103)
     example = load_settings(
         Paths.from_env({"TAVERN_CONFIG": str(S.PROJECT_ROOT / "tavern.example.toml")})
     )
