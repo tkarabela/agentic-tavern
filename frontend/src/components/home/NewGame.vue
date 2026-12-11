@@ -9,7 +9,7 @@ import type { CardDetail, JobStatus } from "@/api/types";
 import StageDots from "@/components/common/StageDots.vue";
 import { cancelJob, followJob } from "@/lib/jobs";
 import { playRoute } from "@/router";
-import { useLibraryStore } from "@/stores/library";
+import { avatarUrl, portraitUrl, useLibraryStore } from "@/stores/library";
 import { useModelsStore } from "@/stores/models";
 
 const props = defineProps<{ cardId?: string }>();
@@ -60,6 +60,12 @@ watch(
 );
 
 const player = computed(() => library.players.find((p) => p.slug === playerSlug.value));
+const card = computed(() => library.cards.find((c) => c.card_id === cardId.value));
+const cardImage = computed(() => (card.value?.avatar ? avatarUrl(card.value.card_id) : null));
+const playerImage = computed(() =>
+  player.value?.portrait ? portraitUrl(player.value.slug, Math.round(player.value.updated)) : null,
+);
+const initial = (name: string | undefined) => (name ?? "?").trim().charAt(0).toUpperCase() || "?";
 const openings = computed(() => {
   const d = detail.value;
   if (!d) return [];
@@ -158,33 +164,49 @@ const cachedNote = computed(() => {
       No saved player yet: <RouterLink :to="{ name: 'players' }">make one</RouterLink> first.
     </div>
     <div class="new-game-grid">
-      <label
-        >Card
-        <select v-model="cardId" :disabled="working">
-          <option v-for="c in library.cards" :key="c.card_id" :value="c.card_id">{{ c.name }}</option>
-        </select>
-      </label>
-      <label
-        >Player
-        <select v-model="playerSlug" :disabled="working">
-          <option v-for="p in library.players" :key="p.slug" :value="p.slug">{{ p.profile.name }}</option>
-        </select>
-      </label>
-      <label
-        >Opening
-        <select v-model.number="greeting" :disabled="working || openings.length < 2">
-          <option v-for="(t, i) in openings" :key="i" :value="i">
-            {{ i + 1 }}{{ i === 0 ? " (first message)" : "" }} — {{ snippet(t) }}
-          </option>
-        </select>
-      </label>
-      <label
-        >Mode
-        <select v-model="mode" :disabled="working">
-          <option value="staged">Staged (the engine's stages; prepared first)</option>
-          <option value="chat">Chat (the card's own text, one writer call a turn)</option>
-        </select>
-      </label>
+      <div class="pick">
+        <img v-if="cardImage" class="pick-image card-pic" :src="cardImage" alt="" />
+        <div v-else class="pick-image card-pic empty">{{ initial(card?.name) }}</div>
+        <div class="pick-fields">
+          <label
+            >Card
+            <select v-model="cardId" class="card-select" :disabled="working">
+              <option v-for="c in library.cards" :key="c.card_id" :value="c.card_id">{{ c.name }}</option>
+            </select>
+          </label>
+          <label
+            >Opening
+            <select
+              v-model.number="greeting"
+              class="opening-select"
+              :disabled="working || openings.length < 2"
+            >
+              <option v-for="(t, i) in openings" :key="i" :value="i">
+                {{ i + 1 }}{{ i === 0 ? " (first message)" : "" }} — {{ snippet(t) }}
+              </option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="pick">
+        <img v-if="playerImage" class="pick-image player-pic" :src="playerImage" alt="" />
+        <div v-else class="pick-image player-pic empty">{{ initial(player?.profile.name) }}</div>
+        <div class="pick-fields">
+          <label
+            >Player
+            <select v-model="playerSlug" class="player-select" :disabled="working">
+              <option v-for="p in library.players" :key="p.slug" :value="p.slug">{{ p.profile.name }}</option>
+            </select>
+          </label>
+          <label
+            >Mode
+            <select v-model="mode" class="mode-select" :disabled="working">
+              <option value="staged">Staged (the engine's stages; prepared first)</option>
+              <option value="chat">Chat (the card's own text, one writer call a turn)</option>
+            </select>
+          </label>
+        </div>
+      </div>
     </div>
     <div class="new-game-actions">
       <label

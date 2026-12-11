@@ -322,3 +322,54 @@ summary.button.small-btn {
   padding: 3px 10px;
   font-size: 12px;
 }
+
+/* the new game: the card's image and the player's portrait beside their pickers */
+.new-game-grid {
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.pick {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.pick-fields {
+  flex: 1;
+  min-width: 0;
+}
+.pick-image {
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.pick-image.card-pic {
+  width: 120px;
+  height: 160px;
+}
+.pick-image.player-pic {
+  width: 120px;
+  height: 120px;
+}
+.pick-image.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  color: var(--muted);
+  background: var(--chip);
+}
+
+/* the game: one column (internals hidden, or a chat game without a book) is kept to a readable width */
+.play-layout.chat-mode {
+  grid-template-columns: minmax(0, 960px);
+  justify-content: center;
+}
+.play-layout.chat-mode .chat-col {
+  border-left: 1px solid var(--border);
+}
+
+/* the card form keeps to a readable width */
+.card-editor {
+  max-width: 1000px;
+}
