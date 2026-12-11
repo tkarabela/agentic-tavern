@@ -29,6 +29,7 @@ const call: Call = {
   completion_tokens: null,
   cached_tokens: 1000,
   params: { temperature: 0.7 },
+  thinking: "",
   reasoning_tokens: null,
   reasoning: "",
   reasoning_estimated: false,
