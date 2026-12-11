@@ -13,6 +13,7 @@ dependencies = [
     "openai>=3.42.1",
     "pydantic>=2.14.2",
     "tokenizers>=0.23",
+    "tomlkit>=0.15.3",
     "tqdm>=4.67",
     "uvicorn>=0.54.0",
 ]
@@ -37,6 +38,7 @@ exclude = ["frontend/node_modules", "frontend/dist"]
 [dependency-groups]
 dev = [
     "httpx2>=2.16.0", # imported by the tests and by fastapi.testclient; otherwise only an openai dependency
+    "playwright>=1.66.0",
     "pyrefly>=1.4.0",
     "pytest>=9.2.0",
     "ruff>=0.17.3",

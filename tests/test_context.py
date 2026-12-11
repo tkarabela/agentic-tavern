@@ -172,6 +172,7 @@ def test_overflow_errors():
 def test_a_configured_context_size(tmp_path):
     paths = Paths.under(tmp_path)
     endpoints = '[planner]\nbase_url = "https://cloud.example"\nmodel = "big"\n'
+    paths.config.parent.mkdir(parents=True, exist_ok=True)
     paths.config.write_text(
         endpoints
         + '[writer]\nbase_url = "http://localhost:5001/v1"\nmodel = "local"\ncontext = 32768\n'
@@ -179,6 +180,7 @@ def test_a_configured_context_size(tmp_path):
     planner, writer = load_settings(paths).models()
     assert writer.model == "local" and writer.context == 32768
     assert planner.context is None
+    paths.config.parent.mkdir(parents=True, exist_ok=True)
     paths.config.write_text(endpoints + "[writer]\ncontext = 0\n")
     with pytest.raises(RuntimeError, match="context"):
         load_settings(paths)

@@ -1,14 +1,20 @@
 import { createRouter, createWebHistory } from "vue-router";
 
-import InspectorPage from "@/pages/InspectorPage.vue";
+import HomePage from "@/pages/HomePage.vue";
 
-/** FastAPI serves index.html for both paths; a game is `/play?game=<id>` (the vanilla GUI's links still work). */
+/** TASK-104.6: four screens (the games, the cards, the player characters, the settings) and the game itself.
+ * FastAPI serves index.html for each path; a game is `/play?game=<id>`. */
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: "/", name: "inspector", component: InspectorPage },
+    { path: "/", name: "home", component: HomePage },
+    { path: "/cards/:id?", name: "cards", component: () => import("@/pages/CardsPage.vue") },
+    { path: "/players/:slug?", name: "players", component: () => import("@/pages/PlayersPage.vue") },
+    { path: "/settings", name: "settings", component: () => import("@/pages/SettingsPage.vue") },
     { path: "/play", name: "play", component: () => import("@/pages/PlayPage.vue") },
   ],
 });
 
 export const playRoute = (gameId: string) => ({ name: "play", query: { game: gameId } }) as const;
+export const cardRoute = (cardId: string) => ({ name: "cards", params: { id: cardId } }) as const;
+export const playerRoute = (slug: string) => ({ name: "players", params: { slug } }) as const;

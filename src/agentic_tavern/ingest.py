@@ -1,7 +1,9 @@
 """Per-card ingestion pipeline: card -> SessionState (world, cast, player, director arc).
 
 Stages: parse -> analyze -> characters -> player -> director -> validate.
-``analyze`` and ``characters`` are player-independent and cached per card content hash.
+``analyze`` and ``characters`` are player-independent and cached per card content hash (step 1). TASK-104.1:
+``prepare_card`` also takes ``player``, ``director`` and ``validate`` (step 2) from a cache of their own, per card,
+player and opening; ``ingest_card`` (a run, for the harness and the CLI) runs step 2 every time.
 """
 
 import argparse
@@ -40,26 +42,30 @@ from .models import (
 from .settings import load_settings
 from .storage import Storage
 from .storage.cache import CACHED_STAGES
+from .storage.prepared import player_key
 from .util import player_agency_pattern, substitute_player, unique_id
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from .llm.trace import LLMCall
-    from .storage import CardCache, RunDir
+    from .storage import CardCache, PreparedCache, RunDir
 
 MAX_CAST = 6
 MIN_MILESTONES = 3
 CARD_CONCURRENCY = 3
 
 
-def new_session(card: NormalizedCard, player: PlayerProfile, run_id: str) -> SessionState:
+def new_session(
+    card: NormalizedCard, player: PlayerProfile, run_id: str, greeting: int = 0
+) -> SessionState:
     return SessionState(
         card_id=card.card_id,
         card_name=card.name,
         source_file=card.source_file,
         run_id=run_id,
         player=player,
+        greeting=greeting,
     )
 
 
@@ -82,6 +88,12 @@ async def _stage(state: SessionState, name: IngestStage) -> AsyncIterator[StageS
 
 
 # --- helpers ------------------------------------------------------------------
+
+
+def session_of(state: SessionState) -> str:
+    """The session id of the ingestion's calls (a gateway routes and caches by it; opencode go refuses a call without
+    one): the run's, or for a preparation (TASK-104.1, no run) the card's, the player's and the opening's."""
+    return state.run_id or f"prep-{state.card_id}-{player_key(state.player)}-{state.greeting}"
 
 
 def _cast_targets(card: NormalizedCard, analysis: CardAnalysis) -> list[tuple[str, str]]:
@@ -202,7 +214,7 @@ async def _calendar(state: SessionState, card: NormalizedCard, llm: LLMClient) -
         output=CardCalendar,
         trace=state.trace,
         check=lambda c: extraction_problems(c, text),
-        session=state.run_id,
+        session=session_of(state),
     )
     return clean(extracted, text)
 
@@ -219,7 +231,7 @@ async def _layout(state: SessionState, card: NormalizedCard, llm: LLMClient) -> 
         output=CardLayout,
         trace=state.trace,
         check=lambda lay: layout_problems(lay, text),
-        session=state.run_id,
+        session=session_of(state),
     )
     return clean_layout(extracted, text)
 
@@ -240,7 +252,7 @@ async def _gauges(state: SessionState, card: NormalizedCard, llm: LLMClient) -> 
         output=CardGauges,
         trace=state.trace,
         check=lambda g: gauge_problems(g, text),
-        session=state.run_id,
+        session=session_of(state),
     )
     return clean_gauges(extracted, text)
 
@@ -286,7 +298,7 @@ async def _player_independent_stages(
             output=CardAnalysis,
             trace=state.trace,
             require=("cast", "setting.name", "opening_situation"),
-            session=state.run_id,
+            session=session_of(state),
         )
         analysis.calendar = await _calendar(state, card, llm)
         analysis.layout = await _layout(state, card, llm)
@@ -325,7 +337,7 @@ async def _player_independent_stages(
                     output=CharacterExtraction,
                     trace=state.trace,
                     require=("summary", "traits", "backstory"),
-                    session=state.run_id,
+                    session=session_of(state),
                 )
                 for name, _ in targets
             ]
@@ -364,7 +376,7 @@ async def _opening_stages(
             trace=state.trace,
             temperature=0.6,
             require=("in_world_role", "npc_views", "hooks"),
-            session=state.run_id,
+            session=session_of(state),
         )
         for view in integration.npc_views:
             record = _find_character(characters, view.character_id)
@@ -404,7 +416,7 @@ async def _opening_stages(
                 "arc.surprises",
             ),
             check=(lambda p: plan_problems(calendar, 0, p.arc.milestones)) if dated else None,
-            session=state.run_id,
+            session=session_of(state),
         )
         fix_plan(calendar, 0, plan.arc.milestones)
         plan = substitute_player(plan, player.name)
@@ -420,6 +432,44 @@ async def _opening_stages(
         stage.detail = f"{len(state.validation_warnings)} warning(s)"
 
 
+async def _both_steps(
+    state: SessionState,
+    card: NormalizedCard,
+    llm: LLMClient,
+    *,
+    force_refresh: bool,
+    cache: CardCache | None,
+) -> None:
+    """Parse, step 1 (from ``cache`` when there, unless ``force_refresh``) and step 2 into ``state``; raises."""
+    player = state.player
+    async with _stage(state, IngestStage.PARSE) as stage:
+        stage.detail = f"{card.spec}, {card.total_chars():,} chars"
+
+    analysis, characters = await _player_independent_stages(
+        state, card, llm, cache=cache, force_refresh=force_refresh
+    )
+    if (
+        sum(c.role == CastRole.PRIMARY for c in analysis.cast) > 1
+        and analysis.card_kind == CardKind.SINGLE_CHARACTER
+    ):
+        analysis.card_kind = CardKind.MULTI_CHARACTER  # the model tends to miss group cards
+    state.analysis = substitute_player(analysis, player.name)
+    state.characters = characters
+    await _opening_stages(state, card, llm, analysis, characters)
+
+
+def _failed(state: SessionState, exc: BaseException) -> None:
+    """Record a failed (or cancelled) ingestion on ``state``: the stages not reached are skipped."""
+    state.error = (
+        "cancelled" if isinstance(exc, asyncio.CancelledError) else f"{type(exc).__name__}: {exc}"
+    )
+    for s in state.stages.values():
+        if s.status == IngestStatus.PENDING:
+            s.status = IngestStatus.SKIPPED
+        elif s.status == IngestStatus.RUNNING:
+            s.status, s.detail = IngestStatus.ERROR, state.error
+
+
 async def ingest_card(
     state: SessionState,
     card: NormalizedCard,
@@ -430,32 +480,63 @@ async def ingest_card(
     run: RunDir | None = None,
 ) -> SessionState:
     """Ingest ``card`` into ``state``, saved into ``run``; ``cache`` keeps the player-independent stages."""
-    player = state.player
     if run:
         run.clear_openings(card.card_id)  # prepared from an earlier ingestion of this card
     try:
-        async with _stage(state, IngestStage.PARSE) as stage:
-            stage.detail = f"{card.spec}, {card.total_chars():,} chars"
-
-        analysis, characters = await _player_independent_stages(
-            state, card, llm, cache=cache, force_refresh=force_refresh
-        )
-        if (
-            sum(c.role == CastRole.PRIMARY for c in analysis.cast) > 1
-            and analysis.card_kind == CardKind.SINGLE_CHARACTER
-        ):
-            analysis.card_kind = CardKind.MULTI_CHARACTER  # the model tends to miss group cards
-        state.analysis = substitute_player(analysis, player.name)
-        state.characters = characters
-        await _opening_stages(state, card, llm, analysis, characters)
+        await _both_steps(state, card, llm, force_refresh=force_refresh, cache=cache)
     except Exception as exc:  # noqa: BLE001 - any stage failure is recorded on the session state
-        state.error = f"{type(exc).__name__}: {exc}"
-        for s in state.stages.values():
-            if s.status == IngestStatus.PENDING:
-                s.status = IngestStatus.SKIPPED
+        _failed(state, exc)
+    except asyncio.CancelledError as exc:  # TASK-104.2: the job was cancelled
+        _failed(state, exc)
+        raise
     finally:
         if run:
             run.save_state(state)
+    return state
+
+
+def _take_prepared(state: SessionState, done: SessionState) -> None:
+    """``state`` becomes the prepared ``done``, every stage and call marked as taken from the cache."""
+    for name in SessionState.model_fields:
+        setattr(state, name, getattr(done, name))
+    for stage in state.stages.values():
+        stage.status = IngestStatus.CACHED
+    state.trace = [c.model_copy(update={"cached": True}) for c in state.trace]
+
+
+async def prepare_card(
+    state: SessionState,
+    card: NormalizedCard,
+    llm: LLMClient,
+    *,
+    cache: CardCache,
+    prepared: PreparedCache,
+    force_refresh: bool = False,
+) -> SessionState:
+    """TASK-104.1: ``state`` (a new session of the card for its player and opening ``state.greeting``) ready for a
+    game: step 2 from ``prepared`` when the card was prepared for this player and opening before, else step 1 from
+    ``cache`` (or run) and step 2 run and kept. ``force_refresh``: both steps run again. A failure is recorded on
+    ``state``, as ``ingest_card`` does; a cancelled preparation is recorded and raised."""
+    if not 0 <= state.greeting < len(card.greetings):
+        _failed(state, ValueError(f"the card has no opening {state.greeting}"))
+        return state
+    done = (
+        None
+        if force_refresh
+        else prepared.load(card.card_id, player_key(state.player), state.greeting)
+    )
+    if done is not None:
+        _take_prepared(state, done)
+        return state
+    try:
+        await _both_steps(state, card, llm, force_refresh=force_refresh, cache=cache)
+    except Exception as exc:  # noqa: BLE001 - any stage failure is recorded on the session state
+        _failed(state, exc)
+    except asyncio.CancelledError as exc:
+        _failed(state, exc)
+        raise
+    else:
+        prepared.save(state)
     return state
 
 

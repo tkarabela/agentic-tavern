@@ -26,6 +26,9 @@ const status = computed((): { planner?: RoleStatus; writer?: RoleStatus } => {
   }
   return models.status?.roles ?? {};
 });
+/** TASK-104.4: the story as a file. */
+const downloadUrl = (format: "md" | "jsonl") =>
+  `/api/games/${encodeURIComponent(game.id ?? "")}/download?format=${format}`;
 const busyText = computed(() =>
   game.connectionError
     ? `⚠ ${game.connectionError}`
@@ -38,7 +41,7 @@ const busyText = computed(() =>
 <template>
   <header class="topbar">
     <div class="title-row">
-      <RouterLink to="/" class="back" title="Back to the inspector">←</RouterLink>
+      <RouterLink to="/" class="back" title="Back to the games">←</RouterLink>
       <img
         v-if="game.world"
         class="avatar small"
@@ -50,6 +53,15 @@ const busyText = computed(() =>
     </div>
     <div class="title-row">
       <span v-if="busyText" class="busy">{{ busyText }}</span>
+      <button
+        v-if="game.busy"
+        type="button"
+        class="secondary small-btn"
+        title="Stop it: the game goes back to where it was before"
+        @click="game.cancel()"
+      >
+        ✕ Cancel
+      </button>
       <span v-if="game.modelsInfo" class="models">
         <ModelChip
           v-if="game.modelsInfo.single_model"
@@ -83,7 +95,16 @@ const busyText = computed(() =>
       >
         ⑂ Fork
       </button>
-      <label class="check toggle"><input v-model="showInternals" type="checkbox" /> Show internals</label>
+      <details v-if="game.id" class="download">
+        <summary class="button secondary small-btn" title="Save the story as a file">⬇ Download</summary>
+        <div class="download-menu">
+          <a :href="downloadUrl('md')" download>Markdown (.md)</a>
+          <a :href="downloadUrl('jsonl')" download>SillyTavern chat (.jsonl)</a>
+        </div>
+      </details>
+      <label class="check toggle" title="The pipeline's steps in the chat, and the state panel beside it"
+        ><input v-model="showInternals" type="checkbox" /> Show internals</label
+      >
     </div>
   </header>
 </template>

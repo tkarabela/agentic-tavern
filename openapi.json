@@ -1542,6 +1542,35 @@
         "title": "CardAnalysis",
         "type": "object"
       },
+      "CardAnalysisView": {
+        "description": "TASK-104.1: ingestion's step 1 of a card (it reads the card alone), as cached.",
+        "properties": {
+          "analysis": {
+            "$ref": "#/components/schemas/CardAnalysis"
+          },
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/CharacterRecord"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "trace": {
+            "items": {
+              "$ref": "#/components/schemas/LLMCall"
+            },
+            "title": "Trace",
+            "type": "array"
+          }
+        },
+        "required": [
+          "analysis",
+          "characters",
+          "trace"
+        ],
+        "title": "CardAnalysisView",
+        "type": "object"
+      },
       "CardCalendar": {
         "description": "TASK-034: the days a card's story is played over, each with its own events, as the card states them.",
         "properties": {
@@ -1576,6 +1605,19 @@
           "rules"
         ],
         "title": "CardCalendar",
+        "type": "object"
+      },
+      "CardDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "CardDeleted",
         "type": "object"
       },
       "CardDetail": {
@@ -1918,6 +1960,24 @@
           "errors"
         ],
         "title": "CardList",
+        "type": "object"
+      },
+      "CardSaved": {
+        "description": "TASK-104.3: a card written; its id changes with its content.",
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/CardSummary"
+          },
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id",
+          "card"
+        ],
+        "title": "CardSaved",
         "type": "object"
       },
       "CardSummary": {
@@ -3456,6 +3516,41 @@
         "title": "Ending",
         "type": "object"
       },
+      "Endpoint": {
+        "description": "A ``[models.<alias>]`` (``name`` the alias), or ``[planner]`` / ``[writer]`` with their stages.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "original": {
+            "default": "",
+            "title": "Original",
+            "type": "string"
+          },
+          "roles": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RoleRow"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ],
+        "title": "Endpoint",
+        "type": "object"
+      },
       "EndpointInfo": {
         "description": "One model as shown in the GUI (``LLMClient.describe``).",
         "properties": {
@@ -4040,6 +4135,58 @@
         ],
         "title": "Feasibility",
         "type": "string"
+      },
+      "Field": {
+        "properties": {
+          "choices": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "is_set": {
+            "default": false,
+            "title": "Is Set",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bool",
+              "int",
+              "float",
+              "str",
+              "choice",
+              "list",
+              "json",
+              "secret"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "hint"
+        ],
+        "title": "Field",
+        "type": "object"
       },
       "FinaleAnswer": {
         "description": "What the player did with the chapter's question on a finale turn (the adjudicator labels it).",
@@ -5944,6 +6091,10 @@
       },
       "JobStatus": {
         "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
           "done": {
             "title": "Done",
             "type": "boolean"
@@ -5980,6 +6131,7 @@
           "run_id",
           "done",
           "error",
+          "cancelled",
           "states"
         ],
         "title": "JobStatus",
@@ -7701,6 +7853,74 @@
         "title": "PortraitSaved",
         "type": "object"
       },
+      "PrepareRequest": {
+        "description": "TASK-104.1: get a card ready for a game of a saved player: ingestion's step 1 (the card alone) and step 2 (the\nplayer and the opening), each taken from its cache when it was run before.",
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "force_refresh": {
+            "default": false,
+            "title": "Force Refresh",
+            "type": "boolean"
+          },
+          "greeting": {
+            "default": 0,
+            "title": "Greeting",
+            "type": "integer"
+          },
+          "player": {
+            "title": "Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id",
+          "player"
+        ],
+        "title": "PrepareRequest",
+        "type": "object"
+      },
+      "PreparedEntry": {
+        "description": "TASK-104.1: a card prepared for a player and an opening (ingestion's step 2, cached).",
+        "properties": {
+          "card_id": {
+            "title": "Card Id",
+            "type": "string"
+          },
+          "greeting": {
+            "title": "Greeting",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "player_key": {
+            "title": "Player Key",
+            "type": "string"
+          },
+          "player_name": {
+            "title": "Player Name",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "card_id",
+          "player_key",
+          "player_name",
+          "greeting",
+          "ok",
+          "updated"
+        ],
+        "title": "PreparedEntry",
+        "type": "object"
+      },
       "Pressure": {
         "enum": [
           "low",
@@ -7836,6 +8056,32 @@
         ],
         "title": "Purpose",
         "type": "string"
+      },
+      "RawCard": {
+        "additionalProperties": true,
+        "description": "TASK-104.3: a card's JSON as SillyTavern stores it, in the V2 shape; every field it has is kept, those the\nengine does not read included (``data.extensions``, a V3 card's own fields).",
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "spec": {
+            "default": "chara_card_v2",
+            "title": "Spec",
+            "type": "string"
+          },
+          "spec_version": {
+            "default": "2.0",
+            "title": "Spec Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "RawCard",
+        "type": "object"
       },
       "RawStep": {
         "description": "A record that fits no model (a save older than its reader expects): shown as JSON.",
@@ -8056,6 +8302,31 @@
         ],
         "title": "ReviewMode",
         "type": "string"
+      },
+      "RoleRow": {
+        "description": "One stage's table, ``[planner.roles.<stage>]``: each of ``SettingsForm.role_fields`` (None: not set).",
+        "properties": {
+          "hint": {
+            "default": "",
+            "title": "Hint",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "title": "RoleRow",
+        "type": "object"
       },
       "RoleStatus": {
         "description": "Result of an online check (``LLMClient.check_status``).",
@@ -8524,6 +8795,32 @@
         "title": "SecretMark",
         "type": "object"
       },
+      "Section": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "hint",
+          "fields"
+        ],
+        "title": "Section",
+        "type": "object"
+      },
       "SeedEvent": {
         "properties": {
           "actor_ids": {
@@ -8841,6 +9138,91 @@
           "world_rules"
         ],
         "title": "Setting",
+        "type": "object"
+      },
+      "SettingsForm": {
+        "properties": {
+          "models": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Endpoint"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "path": {
+            "default": "",
+            "title": "Path",
+            "type": "string"
+          },
+          "planner": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "problem": {
+            "default": "",
+            "title": "Problem",
+            "type": "string"
+          },
+          "role_fields": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "title": "Role Fields",
+            "type": "array"
+          },
+          "sections": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "stages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StageInfo"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "writer": {
+            "$ref": "#/components/schemas/Endpoint"
+          }
+        },
+        "required": [
+          "planner",
+          "writer"
+        ],
+        "title": "SettingsForm",
+        "type": "object"
+      },
+      "StageInfo": {
+        "properties": {
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "planner",
+              "writer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "hint",
+          "role"
+        ],
+        "title": "StageInfo",
         "type": "object"
       },
       "StageStatus": {
@@ -9930,9 +10312,208 @@
           }
         },
         "summary": "List Cards"
+      },
+      "post": {
+        "description": "A new card from its JSON (from scratch, a name is all it needs), saved as a ``.json`` card.",
+        "operationId": "create_card",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RawCard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not a card the engine can load"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Card"
+      }
+    },
+    "/api/cards/import": {
+      "post": {
+        "description": "Add a card file (a ``.png`` or ``.json`` character card): the request body is the file, ``name`` its name.",
+        "operationId": "import_card",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "default": "card",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not a card the engine can load"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Card"
       }
     },
     "/api/cards/{card_id}": {
+      "delete": {
+        "description": "Delete the card's file. Games started from it keep their own copy.",
+        "operationId": "delete_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Card"
+      },
       "get": {
         "operationId": "get_card",
         "parameters": [
@@ -9981,6 +10562,56 @@
         "summary": "Get Card"
       }
     },
+    "/api/cards/{card_id}/analysis": {
+      "get": {
+        "description": "Ingestion's step 1 of the card (its analysis and characters, read from the card alone) as cached; a 404\nwhile the card has not been analysed.",
+        "operationId": "get_card_analysis",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardAnalysisView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Card Analysis"
+      }
+    },
     "/api/cards/{card_id}/avatar": {
       "get": {
         "operationId": "get_card_avatar",
@@ -10024,6 +10655,398 @@
           }
         },
         "summary": "Get Card Avatar"
+      }
+    },
+    "/api/cards/{card_id}/download": {
+      "get": {
+        "description": "The card as a file to save: a PNG card (a card without an image gets a plain one) or its JSON.",
+        "operationId": "download_card",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "png",
+              "enum": [
+                "png",
+                "json"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {},
+              "image/png": {}
+            },
+            "description": "The card file"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Card"
+      }
+    },
+    "/api/cards/{card_id}/image": {
+      "put": {
+        "description": "Set the card's image (a PNG; the GUI converts other images). A ``.json`` card becomes a ``.png`` card.",
+        "operationId": "put_card_image",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not a card the engine can load"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Card Image"
+      }
+    },
+    "/api/cards/{card_id}/prepared": {
+      "get": {
+        "description": "The card's step 2 as cached, per player and opening, newest first.",
+        "operationId": "list_prepared",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PreparedEntry"
+                  },
+                  "title": "Response List Prepared",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prepared"
+      }
+    },
+    "/api/cards/{card_id}/prepared/{player_key}/{greeting}": {
+      "get": {
+        "description": "The card as prepared for a player (by the key ``list_prepared`` gives) and an opening.",
+        "operationId": "get_prepared",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "player_key",
+            "required": true,
+            "schema": {
+              "title": "Player Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "greeting",
+            "required": true,
+            "schema": {
+              "title": "Greeting",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Prepared"
+      }
+    },
+    "/api/cards/{card_id}/raw": {
+      "get": {
+        "description": "The card's JSON as its file holds it, in the V2 shape (``spec``, ``spec_version``, ``data``): every field,\nthose the engine does not read included.",
+        "operationId": "get_card_raw",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RawCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not a card the engine can load"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Card Raw"
+      },
+      "put": {
+        "description": "Save the edited card over its file (a PNG card keeps its image). The card's id changes with its content, so\nit is analysed again before its next game; games already started keep their own copy.",
+        "operationId": "put_card_raw",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RawCard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not a card the engine can load"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Card Raw"
       }
     },
     "/api/games": {
@@ -10443,6 +11466,86 @@
         "summary": "Edit Book Entry"
       }
     },
+    "/api/games/{game_id}/cancel": {
+      "post": {
+        "description": "TASK-104.2: stop the action running on the game (a turn, a chapter choice, a reroll, the opening, Make actor).\nIts model call in flight is closed and the game goes back to where it was before it; a cancelled opening can be\nretried. The event stream shows it done.",
+        "operationId": "cancel_action",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Cancel Action"
+      }
+    },
     "/api/games/{game_id}/chapter": {
       "post": {
         "operationId": "chapter_choice",
@@ -10629,6 +11732,97 @@
           }
         },
         "summary": "Make Actor"
+      }
+    },
+    "/api/games/{game_id}/download": {
+      "get": {
+        "description": "TASK-104.4: the story as a file to save: Markdown (``md``) or a SillyTavern chat (``jsonl``).",
+        "operationId": "download_game",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "md",
+              "enum": [
+                "md",
+                "jsonl"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/jsonl": {},
+              "text/markdown": {}
+            },
+            "description": "The story as a file"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Download Game"
       }
     },
     "/api/games/{game_id}/entries/{entry_id}/calls": {
@@ -11995,6 +13189,66 @@
         "summary": "Get Job"
       }
     },
+    "/api/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "TASK-104.2: stop an ingestion or a preparation. A step it had not finished is not cached.",
+        "operationId": "cancel_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job"
+      }
+    },
     "/api/models/status": {
       "get": {
         "description": "Are the planner and writer endpoints online and accepting our credentials? (cached for a few seconds)",
@@ -12429,6 +13683,75 @@
         "summary": "Put Portrait"
       }
     },
+    "/api/prepare": {
+      "post": {
+        "description": "TASK-104.1: get a card ready for a game of a saved player and an opening, in the background (follow it on\n``GET /api/jobs/{job_id}``). A step done before is taken from its cache; when both were, the job is done at once.\nThen ``POST /api/games`` with the card, the player and the opening, and no run.",
+        "operationId": "prepare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Prepare"
+      }
+    },
     "/api/runs": {
       "get": {
         "operationId": "list_runs",
@@ -12508,6 +13831,82 @@
           }
         },
         "summary": "Get Run"
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "description": "Every setting the form covers: its value in the file (null: not set), its default, its hint. API keys are\nnever sent, only whether one is set. ``problem`` says why the file as it is cannot be used.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsForm"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "put": {
+        "description": "Write the form into the settings file (its comments and the keys the form does not cover stay). Refused, the\nfile unchanged, when the settings it would give cannot be used. They apply at once; ``[server]`` at the next\nstart. A key left null keeps the stored one; an empty one removes it.",
+        "operationId": "put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsForm"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Settings"
       }
     }
   }

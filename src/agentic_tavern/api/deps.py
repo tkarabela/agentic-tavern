@@ -54,7 +54,7 @@ class Services:
         def planner() -> LLMClient:
             return provider.get().planner
 
-        jobs = IngestJobs(storage.runs, storage.cache, planner)
+        jobs = IngestJobs(storage.runs, storage.cache, planner, prepared=storage.prepared)
         if ingest is not None:
             jobs.runner = ingest
         return cls(

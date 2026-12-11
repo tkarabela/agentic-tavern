@@ -9,11 +9,13 @@ Sections:
 - ``[game]``    engine knobs; ``[memory]`` what an actor remembers (recall, consolidation); ``[facts]`` the fact
   store; ``[server]`` where ``agentic-tavern`` listens. ``[nlp]`` is read for its old keys (TASK-079).
 
-Environment variables only say where things are: ``TAVERN_CONFIG`` (the settings file), ``TAVERN_DATA_DIR`` (the
-user's data: ``cards/``, ``players/``, ``games/``, ``runs/``, ``cache/``), each of those folders on its own
+Environment variables say where things are: ``TAVERN_DATA_DIR`` (the user's data: ``tavern.toml``, ``cards/``,
+``players/``, ``games/``, ``runs/``, ``cache/``; TASK-104.5: the one folder that must be writable and kept),
+``TAVERN_CONFIG`` (the settings file, default ``<data>/tavern.toml``), each data folder on its own
 (``TAVERN_CARDS_DIR``, ``TAVERN_PLAYERS_DIR``, ``TAVERN_GAMES_DIR``, ``TAVERN_RUNS_DIR``, ``TAVERN_CACHE_DIR``),
-``TAVERN_DEFAULTS_DIR`` (the shipped cards and players) and ``TAVERN_FRONTEND_DIR``. A model's key can come from an
-env var that ``api_key_env`` names.
+``TAVERN_DEFAULTS_DIR`` (the shipped cards and players) and ``TAVERN_FRONTEND_DIR``. ``TAVERN_HOST`` and
+``TAVERN_PORT`` go over ``[server]`` (TASK-104.5, for a container). A model's key can come from an env var that
+``api_key_env`` names.
 """
 
 import dataclasses
@@ -84,8 +86,11 @@ class Paths:
             return Path(env[name]) if env.get(name) else default
 
         data = where("TAVERN_DATA_DIR", root / "data")
+        config = where("TAVERN_CONFIG", data / CONFIG_NAME)
+        if env is os.environ and not env.get("TAVERN_CONFIG"):
+            move_old_config(root / CONFIG_NAME, config)
         return cls(
-            config=where("TAVERN_CONFIG", root / CONFIG_NAME),
+            config=config,
             cards=where("TAVERN_CARDS_DIR", data / "cards"),
             runs=where("TAVERN_RUNS_DIR", data / "runs"),
             cache=where("TAVERN_CACHE_DIR", data / "cache"),
@@ -99,6 +104,34 @@ class Paths:
     def under(cls, root: Path) -> Paths:
         """Everything in one folder (tests, scratch copies), the shipped defaults included (``root/default``)."""
         return replace(cls.from_env({}, root), defaults=root / "default")
+
+
+def move_old_config(old: Path, new: Path) -> bool:
+    """TASK-104.5: ``tavern.toml`` lived beside the data folder before; move it into it once (when the new place has
+    none), so the data folder is all a server keeps. Whether it moved. A relative ``[chat] preset`` it names is
+    resolved from the file's folder, which changes: a warning names one that is no longer found."""
+    if new.exists() or not old.is_file():
+        return False
+    try:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        old.replace(new)
+    except OSError as exc:
+        log.warning("could not move %s to %s (%s); it is not read from there", old, new, exc)
+        return False
+    log.warning("moved %s to %s: the settings now live in the data folder (TASK-104.5)", old, new)
+    try:
+        preset = (_read(new).get("chat") or {}).get("preset") or ""
+    except SettingsError:
+        return True
+    relative = isinstance(preset, str) and preset and not Path(preset).expanduser().is_absolute()
+    if relative and not (new.parent / preset).exists() and (old.parent / preset).exists():
+        log.warning(
+            "%s [chat] preset = %r is read from %s now: move the preset there, or give its full path",
+            CONFIG_NAME,
+            preset,
+            new.parent,
+        )
+    return True
 
 
 # --- models -----------------------------------------------------------------------------------------------------
@@ -814,8 +847,26 @@ def load_settings(paths: Paths | None = None) -> Settings:
         chat=_section(table, "chat", ChatSettings),
         memory=_section({"memory": _memory_table(table)}, "memory", MemorySettings),
         facts=_section(table, "facts", FactsSettings),
-        server=_section(table, "server", ServerSettings),
+        server=_server_settings(table),
     )
+
+
+def _server_settings(table: dict) -> ServerSettings:
+    """``[server]``, with ``TAVERN_HOST`` and ``TAVERN_PORT`` over it (TASK-104.5)."""
+    server = _section(table, "server", ServerSettings)
+    host, port = os.environ.get("TAVERN_HOST"), os.environ.get("TAVERN_PORT")
+    if port:
+        try:
+            port_number = int(port)
+        except ValueError:
+            raise SettingsError(f"TAVERN_PORT must be a port number, got {port!r}") from None
+        try:
+            server = replace(server, port=port_number)
+        except ValueError as exc:
+            raise SettingsError(f"TAVERN_PORT: {exc}") from exc
+    if host:
+        server = replace(server, host=host)
+    return server
 
 
 def fingerprint(path: Path) -> tuple[int, int] | None:

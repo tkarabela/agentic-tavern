@@ -1,7 +1,8 @@
 # Agentic Tavern frontend
 
-Vue 3 + TypeScript (Vite, Pinia, Vue Router): the ingestion inspector (`/`) and the game view
-(`/play?game=<id>`). FastAPI serves the built `index.html` for both paths and the router picks the page.
+Vue 3 + TypeScript (Vite, Pinia, Vue Router): four screens, the games (`/`), the cards (`/cards/:id`), the player
+characters (`/players/:slug`) and the settings (`/settings`), and the game view (`/play?game=<id>`). FastAPI serves
+the built `index.html` for each path and the router picks the page.
 
 ## Running
 
@@ -17,14 +18,21 @@ The dev server forwards `/api` to FastAPI on :8000 (or `TAVERN_BACKEND`, e.g.
 ## Layout
 
 - `src/api/`: the typed client (`client.ts`), short type names (`types.ts`), the generated `schema.d.ts`.
-- `src/stores/`: Pinia stores: `inspector`, `game` (one open game, kept current by its event stream), `models` (online
-  status of the planner and writer).
-- `src/pages/`: `InspectorPage`, `PlayPage` (lazy-loaded); `src/router.ts` maps the paths to them.
-- `src/components/common/`: shared pieces (`LlmCall`, `KvRow`, `ChipList`, `MarkdownText`, ...).
-- `src/components/inspector/`: the inspector's panels, one component per card tab in `tabs/`.
+- `src/stores/`: Pinia stores: `library` (the cards, players and games every screen lists, and the top bar's
+  status line), `game` (one open game, kept current by its event stream), `models` (online status of the planner
+  and writer).
+- `src/pages/`: `HomePage`, `CardsPage`, `PlayersPage`, `SettingsPage`, `PlayPage` (all but the first lazy-loaded);
+  `src/router.ts` maps the paths to them, and `App.vue` puts the top bar (`common/TopNav`) over all but the game.
+- `src/components/common/`: shared pieces (`LlmCall`, `KvRow`, `ChipList`, `MarkdownText`, `StageDots`, ...).
+- `src/components/home/`: `NewGame` (a card prepared for a player, then the game started).
+- `src/components/cards/`: `CardEditor` (the raw card, the input) and `CardAnalysis` (what ingestion made of it), with
+  one component per analysis tab in `analysis/`.
+- `src/components/players/`, `src/components/settings/`: the player form; the settings form (`SettingInput` for one
+  key of any kind, `EndpointBox` for a model or a role, `RolesTable` for the stages).
 - `src/components/play/`: the game view: chat entries, `StepRow` with one view per step kind in `steps/`
   (`StepData.vue` picks it by the record's `kind`), the state panels in `panels/`.
-- `src/lib/`: framework-free helpers with unit tests (Markdown, player profiles, transcript merging).
+- `src/lib/`: framework-free helpers with unit tests (Markdown, player profiles, a card's raw form, transcript
+  merging, following a job, an image as PNG).
 - `src/style.css` is the shared look; `src/app.css` holds small additions.
 
 ## Checks

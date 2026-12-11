@@ -136,19 +136,19 @@ def _png_text_chunks(data: bytes) -> dict[str, bytes]:
     return chunks
 
 
-def _decode_text(raw: bytes) -> str:
+def decode_text(raw: bytes) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw.decode("cp1252", errors="replace")
 
 
-def _card_json_from_png(data: bytes) -> str:
+def card_json_from_png(data: bytes) -> str:
     chunks = _png_text_chunks(data)
     for key in ("ccv3", "chara"):
         if key in chunks:
             try:
-                return _decode_text(base64.b64decode(chunks[key]))
+                return decode_text(base64.b64decode(chunks[key]))
             except ValueError as exc:
                 raise CardParseError(f"invalid base64 in '{key}' chunk") from exc
     raise CardParseError("PNG has no 'chara' or 'ccv3' text chunk")
@@ -235,7 +235,7 @@ def normalize_card(card_json: str, source_file: str) -> NormalizedCard:
 
 def load_card(path: Path) -> NormalizedCard:
     data = path.read_bytes()
-    card_json = _card_json_from_png(data) if path.suffix.lower() == ".png" else _decode_text(data)
+    card_json = card_json_from_png(data) if path.suffix.lower() == ".png" else decode_text(data)
     return normalize_card(card_json, path.name)
 
 

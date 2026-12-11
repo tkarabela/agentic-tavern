@@ -3,7 +3,7 @@ import type { SessionState } from "@/api/types";
 import ChipList from "@/components/common/ChipList.vue";
 import { charName } from "@/lib/session";
 
-import PendingStage from "../PendingStage.vue";
+import PendingStage from "./PendingStage.vue";
 
 const props = defineProps<{ state: SessionState }>();
 const names = (ids: readonly string[]) => ids.map((id) => charName(props.state, id));

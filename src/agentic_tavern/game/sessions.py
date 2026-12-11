@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.errors import ConflictError, InvalidRequestError, NotFoundError
 from agentic_tavern.llm.speculation import Speculation
-from agentic_tavern.models import SessionState
+from agentic_tavern.models import PlayerProfile, SessionState
+from agentic_tavern.storage.prepared import player_key
 
 from . import gauges as G
 from . import record_lane as R
@@ -30,6 +31,7 @@ from .world import chapter_end_offered
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping
+    from pathlib import Path
 
     from agentic_tavern.cards import CardLibrary
     from agentic_tavern.chat.book import Book, BookEntry
@@ -62,6 +64,9 @@ class GameSessions:
             str, asyncio.Task
         ] = {}  # per game: its record lane, running after a turn (TASK-055)
         self._changes: dict[str, asyncio.Event] = {}  # per game: set at its next change
+        # TASK-104.2: per game, the action running in the background, and whether the player cancelled it
+        self._running: dict[str, asyncio.Task] = {}
+        self._cancelled: set[str] = set()
         self.closing = False  # the server is stopping: followers should stop following
 
     # --- loading and background work ---------------------------------------------------------------------
@@ -132,6 +137,7 @@ class GameSessions:
         variant: bool = False,
         begin: Callable[[], None] | None = None,
         ahead: Callable[[GameState], Coroutine[object, object, None]] | None = None,
+        restore: Callable[[GameState, bool], GameState | None] | None = None,
     ) -> None:
         """Run ``coro`` in the background, the game busy meanwhile. First the record lane's work is settled (TASK-055):
         the lane still running after the last turn is waited for, and a queue left without one (a fork, a server
@@ -140,15 +146,22 @@ class GameSessions:
 
         TASK-084: ``ahead`` (a new turn's first stages, ``turn.speculate``) runs on a copy of the game while the lane
         is waited for, its calls made ahead; ``coro`` takes their answers where its requests are the same
-        (``llm.speculation``). Only while a lane runs and ``[game] calls_ahead`` is on."""
+        (``llm.speculation``). Only while a lane runs and ``[game] calls_ahead`` is on.
+
+        TASK-104.2: the player may cancel it (``cancel``). ``restore`` is then given the game left and whether
+        ``begin`` ran, and returns the state the game goes back to (None: the game stays as it is)."""
         lane = self._lanes.get(game.game_id)
         spec = self._ahead(game, lane, ahead)
+        begun = False
 
         async def run() -> None:
+            nonlocal begun
+            cancelled = False
             try:
                 await self._settle(game, lane)
                 if begin is not None:
                     begin()
+                    begun = True
                 if spec is None:
                     await coro
                 else:
@@ -163,25 +176,84 @@ class GameSessions:
                         ", ".join(spec.stages_taken) or "none",
                         ", ".join(spec.left()) or "none",
                     )
+            except asyncio.CancelledError:
+                if game.game_id not in self._cancelled:
+                    raise  # the server is stopping: the game is marked interrupted at its next load
+                cancelled = True
+                task = asyncio.current_task()
+                if task is not None:
+                    task.uncancel()
             except Exception as exc:  # noqa: BLE001 - background task: report any failure in the transcript
                 add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
             finally:
                 if spec is not None:
                     spec.close()
                     spec.discard()
+                if self._running.get(game.game_id) is asyncio.current_task():
+                    del self._running[game.game_id]
+                self._cancelled.discard(game.game_id)
                 game.busy = False
                 game.current_step = ""
-                game.touch()
-                self.store.save(game)
-                if variant:
-                    self.store.save_variant(game)
-                self._start_lane(game)
+                if cancelled:
+                    self._after_cancel(game, restore(game, begun) if restore else None)
+                else:
+                    game.touch()
+                    self.store.save(game)
+                    if variant:
+                        self.store.save_variant(game)
+                    self._start_lane(game)
 
         game.busy = True
         self._notify(game.game_id)
         task = asyncio.create_task(run())
+
+        def unstarted(t: asyncio.Task) -> None:
+            """Cancelled before its first step (``run`` never ran): the action never started."""
+            if t.cancelled():
+                coro.close()
+                self._running.pop(game.game_id, None)
+                self._cancelled.discard(game.game_id)
+                game.busy = False
+                game.touch()
+
+        task.add_done_callback(unstarted)
+        self._running[game.game_id] = task
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def _after_cancel(self, game: GameState, restored: GameState | None) -> None:
+        """TASK-104.2: the cancelled action's game made whole: ``restored`` (the state before it) becomes the live
+        state, or else ``game`` stays, its steps still running marked as cancelled."""
+        if restored is not None and restored is not game:
+            game = self._replace(game.game_id, game, restored)
+        for e in game.transcript:
+            if e.streaming:
+                e.streaming = False
+            if e.step is not None and e.step.status == StepStatus.RUNNING:
+                e.step.status = StepStatus.ERROR
+                e.step.summary = "cancelled"
+        add_system(game, "Cancelled.")
+        self.store.save(game)
+        log.info("%s: the action was cancelled", game.game_id)
+
+    def cancel(self, game_id: str) -> None:
+        """TASK-104.2: stop the action running on the game (a turn, a chapter choice, a reroll, the opening, Make
+        actor). Its model call in flight is closed; the game goes back to where it was before the action."""
+        game = self.get(game_id)
+        task = self._running.get(game_id)
+        if not game.busy or task is None or task.done():
+            raise ConflictError("nothing is running")
+        self._cancelled.add(game_id)
+        task.cancel()
+
+    def _back_to_snapshot(self, game: GameState, begun: bool, turn: int) -> GameState | None:  # noqa: FBT001 - as _spawn calls it
+        """``restore`` for a turn or a chapter choice: the snapshot ``begin`` took before turn ``turn``, if it ran."""
+        if not begun:
+            return None
+        previous = self.store.pop_snapshot(game, turn)
+        if previous is not None:
+            previous.swipe_index, previous.swipe_count = 0, 1  # begin dropped the variants
+        return previous
 
     def _ahead(
         self,
@@ -212,8 +284,12 @@ class GameSessions:
         """Wait for ``lane``, then run whatever record work is still queued (``record_lane``; it never raises)."""
         started = time.perf_counter()
         if lane is not None and not lane.done():
-            with suppress(asyncio.CancelledError):
-                await lane
+            try:  # shielded: cancelling the action that waits (TASK-104.2) leaves the lane running
+                await asyncio.shield(lane)
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise  # this action was cancelled, not the lane
             log.info(
                 "%s: the next action waited %.1f s for the record lane",
                 game.game_id,
@@ -305,10 +381,13 @@ class GameSessions:
     ) -> GameState:
         """Start a game: a staged one from an ingested card, its opening written in the background; or (TASK-047) a
         chat game from the card itself. ``mode``: default ``[game] mode``. A chat game's player is the saved player
-        ``player`` (a slug), or else the run's."""
+        ``player`` (a slug), or else the run's. TASK-104.1: a staged game without ``run_id`` starts from the card as
+        prepared for the saved player ``player`` and opening ``greeting`` (``POST /api/prepare``)."""
         mode = mode or GameMode(self.settings.get().game.mode)
         if mode == GameMode.CHAT:
             return self._create_chat(run_id, card_id, greeting, player)
+        if not run_id:
+            return self._create_prepared(card_id, greeting, player)
         try:
             run = self.storage.runs.get(run_id)
         except FileNotFoundError as exc:
@@ -335,6 +414,34 @@ class GameSessions:
         self._spawn(game, start_game(game, ctx, card))
         return game
 
+    def _saved_player(self, slug: str) -> tuple[PlayerProfile, Path | None]:
+        """A saved player's profile and portrait (NotFoundError for an unknown one)."""
+        found = next((p for p in self.storage.players.list() if p["slug"] == slug), None)
+        if found is None:
+            raise NotFoundError("unknown player")
+        return found["profile"], self.storage.players.portrait(slug)
+
+    def _create_prepared(self, card_id: str, greeting: int, player: str) -> GameState:
+        """TASK-104.1: a staged game from the card as prepared for the saved player ``player`` and the opening."""
+        if not player:
+            raise InvalidRequestError("a game needs a player (or a run to take the player from)")
+        profile, portrait = self._saved_player(player)
+        base = self.storage.prepared.load(card_id, player_key(profile), greeting)
+        if base is None:
+            raise ConflictError(
+                "the card is not prepared for this player and opening yet: prepare it first"
+            )
+        card = self.cards.get(card_id)
+        game = new_game(
+            base, card.greeting(greeting) if card else "", greeting, game_id=self.store.new_id()
+        )
+        ctx = self._context(game)
+        self._keep(game)
+        self.store.save(game)
+        self.store.set_portrait(game.game_id, portrait)
+        self._spawn(game, start_game(game, ctx, card))
+        return game
+
     def _create_chat(self, run_id: str, card_id: str, greeting: int, player: str) -> GameState:
         """TASK-047.2: a chat game from the card's own text, with no ingestion call; the greeting is its first
         message."""
@@ -347,11 +454,7 @@ class GameSessions:
             raise InvalidRequestError(f"the card has no opening {greeting}") from exc
         portrait = None
         if player:
-            found = next((p for p in self.storage.players.list() if p["slug"] == player), None)
-            if found is None:
-                raise NotFoundError("unknown player")
-            profile = found["profile"]
-            portrait = self.storage.players.portrait(player)
+            profile, portrait = self._saved_player(player)
         elif run_id:
             try:
                 run = self.storage.runs.get(run_id)
@@ -471,13 +574,15 @@ class GameSessions:
         ctx = self._context(game)
         play = run_chat_turn if game.mode == GameMode.CHAT else run_turn
         action = LastAction(kind=ActionKind.TURN, text=text)
+        turn = game.turn + 1
         self._spawn(
             game,
             play(game, text, ctx),
             begin=lambda: self._begin(game, ctx, action),
             ahead=None if game.mode == GameMode.CHAT else lambda copy: speculate(copy, text, ctx),
+            restore=lambda g, begun: self._back_to_snapshot(g, begun, turn),
         )
-        return game.turn + 1
+        return turn
 
     def choose_chapter(self, game_id: str, choice: ChapterChoice) -> None:
         """At the end of a chapter, or when its end is offered (the finale's climax is settled and the scene plays
@@ -493,7 +598,13 @@ class GameSessions:
         async def work() -> None:  # the replay reads the action _begin sets, so it is made after it
             await self._replay(game, ctx)
 
-        self._spawn(game, work(), begin=lambda: self._begin(game, ctx, action))
+        turn = game.turn + 1
+        self._spawn(
+            game,
+            work(),
+            begin=lambda: self._begin(game, ctx, action),
+            restore=lambda g, begun: self._back_to_snapshot(g, begun, turn),
+        )
 
     def make_actor(self, game_id: str, character_id: str, brief: str = "") -> None:
         """Give a person introduced in play an actor of their own now, in the background; ``brief`` (the player's
@@ -507,6 +618,8 @@ class GameSessions:
         if len(brief) > MAX_BRIEF:
             raise InvalidRequestError(f"the brief is longer than {MAX_BRIEF} characters")
         ctx = self._context(game)
+        before = game.model_copy(deep=True)  # TASK-104.2: what a cancel goes back to
+        before.follow(None)
 
         async def work() -> None:
             with suppress(
@@ -514,7 +627,7 @@ class GameSessions:
             ):  # the step shows the failure; they stay voiced by the adjudicator
                 await promote_character(game, ctx, character_id, brief, manual=True)
 
-        self._spawn(game, work())
+        self._spawn(game, work(), restore=lambda _g, _begun: before)
 
     def edit_gauge(self, game_id: str, gauge_id: str, value: int | None, note: str = "") -> str:
         """TASK-036: the player sets one of the card's gauges to ``value``, or (None) removes it, through the gauges'
@@ -563,9 +676,18 @@ class GameSessions:
             game
         )  # the outcome we are leaving (kept in sync: it may have been played on)
         count = max(count, game.swipe_index + 1)
+        left = game.swipe_index
         fresh = self._replace(game_id, game, previous)
         fresh.last_action, fresh.swipe_index, fresh.swipe_count = game.last_action, count, count + 1
-        self._spawn(fresh, self._replay(fresh, ctx), variant=True)
+
+        def back(g: GameState, _begun: bool) -> GameState | None:  # noqa: FBT001 - as _spawn calls it
+            """TASK-104.2: a cancelled reroll goes back to the variant it left."""
+            kept = self.store.load_variant(g, left)
+            if kept is not None:
+                kept.swipe_index, kept.swipe_count = left, count
+            return kept
+
+        self._spawn(fresh, self._replay(fresh, ctx), variant=True, restore=back)
         return count
 
     def swipe(self, game_id: str, index: int) -> int:

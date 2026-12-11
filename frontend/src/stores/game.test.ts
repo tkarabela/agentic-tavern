@@ -187,3 +187,23 @@ test("undo with no player message in the turn, or a refused undo, leaves no draf
   expect(await game.undo()).toBe(false);
   expect(game.draft).toBeNull();
 });
+
+test("a cancelled turn hands its message back, even when the stream says it ended first", async () => {
+  const game = useGameStore();
+  game.open("g");
+  latest().emit(view({ full: true, world: world(1) }));
+  api.POST.mockImplementationOnce(() => ok({ accepted: true, turn: 2 }));
+  expect(await game.send("I wait.")).toBe(true);
+  latest().emit(view({ seq: 2, busy: true }));
+  // TASK-104.2: the server restores the game and the stream says so before the cancel's answer comes
+  api.POST.mockImplementationOnce(() => {
+    latest().emit(view({ seq: 3, busy: false }));
+    return ok({ accepted: true });
+  });
+  expect(await game.cancel()).toBe(true);
+  expect(api.POST).toHaveBeenLastCalledWith("/api/games/{game_id}/cancel", {
+    params: { path: { game_id: "g" } },
+  });
+  expect(game.draft).toBe("I wait.");
+  expect(await game.cancel()).toBe(false); // nothing runs now
+});

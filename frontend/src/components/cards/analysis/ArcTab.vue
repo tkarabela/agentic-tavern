@@ -5,7 +5,7 @@ import KvRow from "@/components/common/KvRow.vue";
 import PlainList from "@/components/common/PlainList.vue";
 import { charName, threadTitle } from "@/lib/session";
 
-import PendingStage from "../PendingStage.vue";
+import PendingStage from "./PendingStage.vue";
 
 const props = defineProps<{ state: SessionState }>();
 const names = (ids: readonly string[]) => ids.map((id) => charName(props.state, id));

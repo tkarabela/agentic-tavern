@@ -4,3 +4,372 @@
 .nl {
   white-space: pre-line;
 }
+
+/* --- TASK-104.6: the four screens --- */
+.nav {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.brand {
+  font-weight: 600;
+  margin-right: 12px;
+}
+.nav-link {
+  text-decoration: none;
+  color: var(--text);
+  padding: 5px 10px;
+  border-radius: 5px;
+}
+.nav-link.active {
+  background: var(--chip);
+  font-weight: 600;
+}
+.status-line {
+  flex: 1;
+  margin: 0 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.small {
+  font-size: 12px;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: normal;
+}
+.mono {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.sep {
+  flex: 1;
+}
+button.auto {
+  width: auto;
+}
+a.button,
+label.button,
+summary.button {
+  display: inline-block;
+  font-size: 14px;
+  text-decoration: none;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: 5px;
+  padding: 7px 12px;
+  margin: 0;
+  cursor: pointer;
+  width: auto;
+  list-style: none;
+}
+a.button.secondary,
+label.button.secondary,
+summary.button.secondary {
+  background: var(--chip);
+  color: var(--text);
+}
+label.button.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+label.inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  white-space: nowrap;
+}
+label.inline select {
+  width: auto;
+}
+.row-half {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.form-actions,
+.editor-bar,
+.analysis-bar,
+.settings-bar,
+.new-game-actions,
+.card-head,
+.sidebar-actions,
+.portrait-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.card-head h2 {
+  margin: 0;
+}
+
+/* the home screen */
+.new-game-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+.start-btn {
+  width: auto;
+  padding: 7px 24px;
+}
+.prepare-progress {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.games-table td {
+  vertical-align: middle;
+}
+
+/* lists in a sidebar: the whole row is the link */
+.card-list li {
+  padding: 0;
+}
+.row-link {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px;
+  color: inherit;
+  text-decoration: none;
+  width: 100%;
+}
+
+/* players */
+.avatar.portrait {
+  width: 96px;
+  height: 96px;
+}
+.avatar.portrait.empty,
+.card-image.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+}
+.player-form {
+  max-width: 760px;
+}
+
+/* the card form */
+.editor-head {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.image-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.card-image {
+  width: 180px;
+  height: 240px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+label.field {
+  margin-bottom: 12px;
+}
+.field-name {
+  font-family: ui-monospace, monospace;
+  color: var(--text);
+}
+.list-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.lore-entry {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.lore-flags {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.lore-flags label {
+  margin: 0;
+}
+
+/* settings */
+.settings-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  padding: 8px 0;
+}
+.settings-bar h2 {
+  margin: 0;
+}
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.setting-label code {
+  display: block;
+  font-size: 13px;
+}
+.setting-input {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.setting-input > input,
+.setting-input > select,
+.setting-input > textarea {
+  flex: 1;
+  min-width: 0;
+}
+.setting-input label.check {
+  margin: 0;
+}
+.setting.unset input,
+.setting.unset select {
+  color: var(--muted);
+}
+.setting.compact {
+  display: block;
+  border: 0;
+  padding: 0;
+}
+button.reset {
+  width: auto;
+  padding: 2px 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.endpoint-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.alias-name {
+  width: 16em;
+}
+.roles-wrap {
+  overflow-x: auto;
+}
+.roles-table th {
+  white-space: nowrap;
+}
+.roles-table td {
+  min-width: 7em;
+}
+.roles-table td.stage-cell {
+  min-width: 14em;
+}
+.roles-table tr:not(.used) .stage-cell code {
+  color: var(--muted);
+}
+
+/* the game: download menu */
+details.download {
+  position: relative;
+}
+.download-menu {
+  position: absolute;
+  right: 0;
+  top: 110%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+  white-space: nowrap;
+}
+.download-menu a {
+  padding: 4px 8px;
+}
+
+@media (max-width: 900px) {
+  .new-game-grid,
+  .editor-head,
+  .setting {
+    grid-template-columns: 1fr;
+  }
+}
+summary.button.small-btn {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+/* the new game: the card's image and the player's portrait beside their pickers */
+.new-game-grid {
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.pick {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.pick-fields {
+  flex: 1;
+  min-width: 0;
+}
+.pick-image {
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.pick-image.card-pic {
+  width: 120px;
+  height: 160px;
+}
+.pick-image.player-pic {
+  width: 120px;
+  height: 120px;
+}
+.pick-image.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  color: var(--muted);
+  background: var(--chip);
+}
+
+/* the game: one column (internals hidden, or a chat game without a book) is kept to a readable width */
+.play-layout.chat-mode {
+  grid-template-columns: minmax(0, 960px);
+  justify-content: center;
+}
+.play-layout.chat-mode .chat-col {
+  border-left: 1px solid var(--border);
+}
+
+/* the card form keeps to a readable width */
+.card-editor {
+  max-width: 1000px;
+}

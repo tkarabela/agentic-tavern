@@ -427,14 +427,15 @@ def test_a_chat_game_replays_with_its_edits_and_no_divergence(chat_game, tmp_pat
 
 
 def test_chat_settings_and_the_mode_are_read_from_the_config(tmp_path):
-    cfg = tmp_path / "tavern.toml"
+    cfg = tmp_path / "data" / "tavern.toml"
+    cfg.parent.mkdir()
     cfg.write_text(
         '[game]\nmode = "chat"\n[chat]\npreset = "presets/pixi.json"\nprompt_tokens = 16000\n',
         encoding="utf-8",
     )
     s = load_settings(Paths.under(tmp_path))
     assert s.game.mode == "chat" and s.chat.prompt_tokens == 16000
-    assert s.chat.preset_path(s.paths.config) == tmp_path / "presets" / "pixi.json"
+    assert s.chat.preset_path(s.paths.config) == tmp_path / "data" / "presets" / "pixi.json"
     assert ChatSettings().preset_path(cfg) is None
     cfg.write_text('[game]\nmode = "freeform"\n', encoding="utf-8")
     with pytest.raises(SettingsError, match="mode"):

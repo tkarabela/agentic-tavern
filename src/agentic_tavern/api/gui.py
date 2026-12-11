@@ -1,6 +1,7 @@
 """The GUI: the Vue app built into ``Paths.frontend`` (``npm run build`` in ``frontend/``).
 
-Its pages (``/``: the inspector, ``/play?game=<id>``: a game) are one ``index.html``; the router picks the page.
+Its pages (``/``: the games, ``/cards``, ``/players``, ``/settings``, each with its own sub-pages, and
+``/play?game=<id>``: a game; TASK-104.6) are one ``index.html``; the router picks the page.
 The build's assets (``/assets``) have content-hashed names, so browsers may cache them for good, while
 ``index.html`` is revalidated on every load: after an upgrade the browser asks for the page again and gets the new
 asset names, so it never runs an outdated GUI against a newer API.
@@ -15,7 +16,13 @@ from fastapi.responses import FileResponse, HTMLResponse
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-PAGES = ("/", "/play")
+PAGES = ("/", "/play", "/cards", "/players", "/settings")
+SECTIONS = ("/cards/", "/players/")  # a card's or a player's own page
+
+
+def is_page(path: str) -> bool:
+    return path in PAGES or path.startswith(SECTIONS)
+
 
 router = APIRouter(include_in_schema=False)
 
@@ -28,7 +35,7 @@ async def cache_headers(
     path = request.url.path
     if path.startswith("/assets/") and response.status_code == HTTPStatus.OK:
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif path in PAGES:
+    elif is_page(path):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -56,3 +63,5 @@ def _app_page(request: Request) -> Response:
 
 for _path in PAGES:
     router.add_api_route(_path, _app_page, methods=["GET"], response_model=None)
+for _section in SECTIONS:
+    router.add_api_route(_section + "{rest:path}", _app_page, methods=["GET"], response_model=None)

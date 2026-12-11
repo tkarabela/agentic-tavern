@@ -10,12 +10,21 @@ from typing import TYPE_CHECKING
 from .cache import CardCache
 from .games import GameStore
 from .players import PlayerStore
+from .prepared import PreparedCache
 from .runs import RunDir, RunStore
 
 if TYPE_CHECKING:
     from agentic_tavern.settings import Paths
 
-__all__ = ["CardCache", "GameStore", "PlayerStore", "RunDir", "RunStore", "Storage"]
+__all__ = [
+    "CardCache",
+    "GameStore",
+    "PlayerStore",
+    "PreparedCache",
+    "RunDir",
+    "RunStore",
+    "Storage",
+]
 
 
 @dataclass(frozen=True)
@@ -24,6 +33,7 @@ class Storage:
     runs: RunStore
     cache: CardCache
     players: PlayerStore
+    prepared: PreparedCache  # TASK-104.1: ingestion's step 2 per card, player and opening
 
     @classmethod
     def at(cls, paths: Paths) -> Storage:
@@ -32,4 +42,5 @@ class Storage:
             runs=RunStore(paths.runs),
             cache=CardCache(paths.cache),
             players=PlayerStore(paths.players),
+            prepared=PreparedCache(paths.cache / "prepared"),
         )

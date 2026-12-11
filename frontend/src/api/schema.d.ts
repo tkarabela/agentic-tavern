@@ -11,7 +11,31 @@ export interface paths {
     /** List Cards */
     get: operations["list_cards"];
     put?: never;
-    post?: never;
+    /**
+     * Create Card
+     * @description A new card from its JSON (from scratch, a name is all it needs), saved as a ``.json`` card.
+     */
+    post: operations["create_card"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import Card
+     * @description Add a card file (a ``.png`` or ``.json`` character card): the request body is the file, ``name`` its name.
+     */
+    post: operations["import_card"];
     delete?: never;
     options?: never;
     head?: never;
@@ -27,6 +51,31 @@ export interface paths {
     };
     /** Get Card */
     get: operations["get_card"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Card
+     * @description Delete the card's file. Games started from it keep their own copy.
+     */
+    delete: operations["delete_card"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/analysis": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Card Analysis
+     * @description Ingestion's step 1 of the card (its analysis and characters, read from the card alone) as cached; a 404
+     *     while the card has not been analysed.
+     */
+    get: operations["get_card_analysis"];
     put?: never;
     post?: never;
     delete?: never;
@@ -45,6 +94,112 @@ export interface paths {
     /** Get Card Avatar */
     get: operations["get_card_avatar"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download Card
+     * @description The card as a file to save: a PNG card (a card without an image gets a plain one) or its JSON.
+     */
+    get: operations["download_card"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/image": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Card Image
+     * @description Set the card's image (a PNG; the GUI converts other images). A ``.json`` card becomes a ``.png`` card.
+     */
+    put: operations["put_card_image"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/prepared": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Prepared
+     * @description The card's step 2 as cached, per player and opening, newest first.
+     */
+    get: operations["list_prepared"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/prepared/{player_key}/{greeting}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Prepared
+     * @description The card as prepared for a player (by the key ``list_prepared`` gives) and an opening.
+     */
+    get: operations["get_prepared"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/raw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Card Raw
+     * @description The card's JSON as its file holds it, in the V2 shape (``spec``, ``spec_version``, ``data``): every field,
+     *     those the engine does not read included.
+     */
+    get: operations["get_card_raw"];
+    /**
+     * Put Card Raw
+     * @description Save the edited card over its file (a PNG card keeps its image). The card's id changes with its content, so
+     *     it is analysed again before its next game; games already started keep their own copy.
+     */
+    put: operations["put_card_raw"];
     post?: never;
     delete?: never;
     options?: never;
@@ -131,6 +286,28 @@ export interface paths {
     patch: operations["edit_book_entry"];
     trace?: never;
   };
+  "/api/games/{game_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel Action
+     * @description TASK-104.2: stop the action running on the game (a turn, a chapter choice, a reroll, the opening, Make actor).
+     *     Its model call in flight is closed and the game goes back to where it was before it; a cancelled opening can be
+     *     retried. The event stream shows it done.
+     */
+    post: operations["cancel_action"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}/chapter": {
     parameters: {
       query?: never;
@@ -163,6 +340,26 @@ export interface paths {
      *     player, backstory events); the brief is canon. Runs in the background, recorded as a step.
      */
     post: operations["make_actor"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download Game
+     * @description TASK-104.4: the story as a file to save: Markdown (``md``) or a SillyTavern chat (``jsonl``).
+     */
+    get: operations["download_game"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -480,6 +677,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/jobs/{job_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel Job
+     * @description TASK-104.2: stop an ingestion or a preparation. A step it had not finished is not cached.
+     */
+    post: operations["cancel_job"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/models/status": {
     parameters: {
       query?: never;
@@ -557,6 +774,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/prepare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Prepare
+     * @description TASK-104.1: get a card ready for a game of a saved player and an opening, in the background (follow it on
+     *     ``GET /api/jobs/{job_id}``). A step done before is taken from its cache; when both were, the job is done at once.
+     *     Then ``POST /api/games`` with the card, the player and the opening, and no run.
+     */
+    post: operations["prepare"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/runs": {
     parameters: {
       query?: never;
@@ -584,6 +823,33 @@ export interface paths {
     /** Get Run */
     get: operations["get_run"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Settings
+     * @description Every setting the form covers: its value in the file (null: not set), its default, its hint. API keys are
+     *     never sent, only whether one is set. ``problem`` says why the file as it is cannot be used.
+     */
+    get: operations["get_settings"];
+    /**
+     * Put Settings
+     * @description Write the form into the settings file (its comments and the keys the form does not cover stay). Refused, the
+     *     file unchanged, when the settings it would give cannot be used. They apply at once; ``[server]`` at the next
+     *     start. A key left null keeps the stored one; an empty one removes it.
+     */
+    put: operations["put_settings"];
     post?: never;
     delete?: never;
     options?: never;
@@ -1502,6 +1768,17 @@ export interface components {
       things: components["schemas"]["NamedEntity"][];
     };
     /**
+     * CardAnalysisView
+     * @description TASK-104.1: ingestion's step 1 of a card (it reads the card alone), as cached.
+     */
+    CardAnalysisView: {
+      analysis: components["schemas"]["CardAnalysis"];
+      /** Characters */
+      characters: components["schemas"]["CharacterRecord"][];
+      /** Trace */
+      trace: components["schemas"]["LLMCall"][];
+    };
+    /**
      * CardCalendar
      * @description TASK-034: the days a card's story is played over, each with its own events, as the card states them.
      */
@@ -1521,6 +1798,11 @@ export interface components {
        * @description The card's own rules about its calendar, word for word ('Never skip a day'); else empty
        */
       rules: string[];
+    };
+    /** CardDeleted */
+    CardDeleted: {
+      /** Deleted */
+      deleted: string;
     };
     /** CardDetail */
     CardDetail: {
@@ -1733,6 +2015,15 @@ export interface components {
       errors: {
         [key: string]: string;
       };
+    };
+    /**
+     * CardSaved
+     * @description TASK-104.3: a card written; its id changes with its content.
+     */
+    CardSaved: {
+      card: components["schemas"]["CardSummary"];
+      /** Card Id */
+      card_id: string;
     };
     /** CardSummary */
     CardSummary: {
@@ -2702,6 +2993,26 @@ export interface components {
       title: string;
     };
     /**
+     * Endpoint
+     * @description A ``[models.<alias>]`` (``name`` the alias), or ``[planner]`` / ``[writer]`` with their stages.
+     */
+    Endpoint: {
+      /** Fields */
+      fields: components["schemas"]["Field"][];
+      /** Name */
+      name: string;
+      /**
+       * Original
+       * @default
+       */
+      original: string;
+      /**
+       * Roles
+       * @default []
+       */
+      roles: components["schemas"]["RoleRow"][];
+    };
+    /**
      * EndpointInfo
      * @description One model as shown in the GUI (``LLMClient.describe``).
      */
@@ -3040,6 +3351,32 @@ export interface components {
      * @enum {string}
      */
     Feasibility: "ok" | "questionable" | "impossible";
+    /** Field */
+    Field: {
+      /**
+       * Choices
+       * @default []
+       */
+      choices: string[];
+      /** Default */
+      default?: unknown;
+      /** Hint */
+      hint: string;
+      /**
+       * Is Set
+       * @default false
+       */
+      is_set: boolean;
+      /** Key */
+      key: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "bool" | "int" | "float" | "str" | "choice" | "list" | "json" | "secret";
+      /** Value */
+      value?: unknown;
+    };
     /**
      * FinaleAnswer
      * @description What the player did with the chapter's question on a finale turn (the adjudicator labels it).
@@ -4108,6 +4445,8 @@ export interface components {
       | "other";
     /** JobStatus */
     JobStatus: {
+      /** Cancelled */
+      cancelled: boolean;
       /** Done */
       done: boolean;
       /** Error */
@@ -5179,6 +5518,45 @@ export interface components {
       slug: string;
     };
     /**
+     * PrepareRequest
+     * @description TASK-104.1: get a card ready for a game of a saved player: ingestion's step 1 (the card alone) and step 2 (the
+     *     player and the opening), each taken from its cache when it was run before.
+     */
+    PrepareRequest: {
+      /** Card Id */
+      card_id: string;
+      /**
+       * Force Refresh
+       * @default false
+       */
+      force_refresh: boolean;
+      /**
+       * Greeting
+       * @default 0
+       */
+      greeting: number;
+      /** Player */
+      player: string;
+    };
+    /**
+     * PreparedEntry
+     * @description TASK-104.1: a card prepared for a player and an opening (ingestion's step 2, cached).
+     */
+    PreparedEntry: {
+      /** Card Id */
+      card_id: string;
+      /** Greeting */
+      greeting: number;
+      /** Ok */
+      ok: boolean;
+      /** Player Key */
+      player_key: string;
+      /** Player Name */
+      player_name: string;
+      /** Updated */
+      updated: number;
+    };
+    /**
      * Pressure
      * @enum {string}
      */
@@ -5258,6 +5636,29 @@ export interface components {
      * @enum {string}
      */
     Purpose: "turn" | "opening" | "chapter" | "epilogue";
+    /**
+     * RawCard
+     * @description TASK-104.3: a card's JSON as SillyTavern stores it, in the V2 shape; every field it has is kept, those the
+     *     engine does not read included (``data.extensions``, a V3 card's own fields).
+     */
+    RawCard: {
+      /** Data */
+      data: {
+        [key: string]: unknown;
+      };
+      /**
+       * Spec
+       * @default chara_card_v2
+       */
+      spec: string;
+      /**
+       * Spec Version
+       * @default 2.0
+       */
+      spec_version: string;
+    } & {
+      [key: string]: unknown;
+    };
     /**
      * RawStep
      * @description A record that fits no model (a save older than its reader expects): shown as JSON.
@@ -5388,6 +5789,26 @@ export interface components {
      * @enum {string}
      */
     ReviewMode: "any" | "editor" | "none";
+    /**
+     * RoleRow
+     * @description One stage's table, ``[planner.roles.<stage>]``: each of ``SettingsForm.role_fields`` (None: not set).
+     */
+    RoleRow: {
+      /**
+       * Hint
+       * @default
+       */
+      hint: string;
+      /** Stage */
+      stage: string;
+      /**
+       * Values
+       * @default {}
+       */
+      values: {
+        [key: string]: unknown;
+      };
+    };
     /**
      * RoleStatus
      * @description Result of an online check (``LLMClient.check_status``).
@@ -5675,6 +6096,15 @@ export interface components {
         [key: string]: number;
       };
     };
+    /** Section */
+    Section: {
+      /** Fields */
+      fields: components["schemas"]["Field"][];
+      /** Hint */
+      hint: string;
+      /** Name */
+      name: string;
+    };
     /** SeedEvent */
     SeedEvent: {
       /**
@@ -5832,6 +6262,53 @@ export interface components {
        * @description Hard constraints of the world (magic, tech, politics, physics) that the story must respect
        */
       world_rules: string[];
+    };
+    /** SettingsForm */
+    SettingsForm: {
+      /**
+       * Models
+       * @default []
+       */
+      models: components["schemas"]["Endpoint"][];
+      /**
+       * Path
+       * @default
+       */
+      path: string;
+      planner: components["schemas"]["Endpoint"];
+      /**
+       * Problem
+       * @default
+       */
+      problem: string;
+      /**
+       * Role Fields
+       * @default []
+       */
+      role_fields: components["schemas"]["Field"][];
+      /**
+       * Sections
+       * @default []
+       */
+      sections: components["schemas"]["Section"][];
+      /**
+       * Stages
+       * @default []
+       */
+      stages: components["schemas"]["StageInfo"][];
+      writer: components["schemas"]["Endpoint"];
+    };
+    /** StageInfo */
+    StageInfo: {
+      /** Hint */
+      hint: string;
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: "planner" | "writer";
+      /** Stage */
+      stage: string;
     };
     /** StageStatus */
     StageStatus: {
@@ -6453,6 +6930,121 @@ export interface operations {
       };
     };
   };
+  create_card: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RawCard"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardSaved"];
+        };
+      };
+      /** @description Not a card the engine can load */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_card: {
+    parameters: {
+      query?: {
+        name?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": string;
+        "application/octet-stream": string;
+        "image/png": string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardSaved"];
+        };
+      };
+      /** @description Not a card the engine can load */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Content Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   get_card: {
     parameters: {
       query?: never;
@@ -6493,6 +7085,86 @@ export interface operations {
       };
     };
   };
+  delete_card: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardDeleted"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_card_analysis: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardAnalysisView"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   get_card_avatar: {
     parameters: {
       query?: never;
@@ -6511,6 +7183,295 @@ export interface operations {
         };
         content: {
           "image/png": unknown;
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_card: {
+    parameters: {
+      query?: {
+        format?: "png" | "json";
+      };
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The card file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+          "image/png": unknown;
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_card_image: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "image/png": string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardSaved"];
+        };
+      };
+      /** @description Not a card the engine can load */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Content Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_prepared: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PreparedEntry"][];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_prepared: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+        player_key: string;
+        greeting: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionState"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_card_raw: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RawCard"];
+        };
+      };
+      /** @description Not a card the engine can load */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_card_raw: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RawCard"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardSaved"];
+        };
+      };
+      /** @description Not a card the engine can load */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
         };
       };
       /** @description Not Found */
@@ -6867,6 +7828,73 @@ export interface operations {
       };
     };
   };
+  cancel_action: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
   chapter_choice: {
     parameters: {
       query?: never;
@@ -6961,6 +7989,76 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  download_game: {
+    parameters: {
+      query?: {
+        format?: "md" | "jsonl";
+      };
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The story as a file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/jsonl": unknown;
+          "text/markdown": unknown;
         };
       };
       /** @description Bad Request */
@@ -8077,6 +9175,55 @@ export interface operations {
       };
     };
   };
+  cancel_job: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobStatus"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   get_models_status: {
     parameters: {
       query?: {
@@ -8430,6 +9577,66 @@ export interface operations {
       };
     };
   };
+  prepare: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PrepareRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobStatus"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
   list_runs: {
     parameters: {
       query?: never;
@@ -8481,6 +9688,77 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsForm"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  put_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsForm"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsForm"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
         headers: {
           [name: string]: unknown;
         };
