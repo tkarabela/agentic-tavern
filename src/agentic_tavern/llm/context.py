@@ -155,6 +155,59 @@ def probe_context(base_url: str, api_key: str, model: str) -> ContextInfo | None
     return None
 
 
+def probe_server(base_url: str, api_key: str) -> str:
+    """Which server answers an OpenAI-compatible ``base_url`` (blocking), for how ``thinking`` is sent (TASK-103):
+    one of ``settings.SERVERS``, "openai" when none of the others answers. KoboldCpp is asked first, since it
+    also answers llama.cpp's ``/props``."""
+    v1 = base_url.rstrip("/")
+    root = v1.removesuffix("/v1")
+    if _get(_get_json(f"{root}/api/extra/version", api_key), "result") == "KoboldCpp":
+        return "koboldcpp"
+    props = _get_json(f"{root}/props", api_key)
+    if isinstance(props, dict) and ("default_generation_settings" in props or "role" in props):
+        return "llama.cpp"
+    if isinstance(_get(_get_json(f"{root}/model/info", api_key), "data"), list):
+        return "litellm"
+    models = _get(_get_json(f"{v1}/models", api_key), "data")
+    if isinstance(models, list) and any(
+        isinstance(m, dict) and "max_model_len" in m for m in models
+    ):
+        return "vllm"
+    return "openai"
+
+
+def probe_listed_context(
+    base_url: str, api_key: str, model: str, provider: str
+) -> ContextInfo | None:
+    """A hosted provider's context size for ``model`` from its model list (blocking, TASK-103): OpenRouter's
+    ``context_length``, Anthropic's ``max_input_tokens``; opencode go's list is read for either."""
+    v1 = base_url.rstrip("/")
+    if provider == "anthropic":
+        body = _get_json_headers(
+            f"{v1}/v1/models/{model}",
+            {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+        )
+        value = _get(body, "max_input_tokens")
+    else:
+        entry = _entry(_get_json(f"{v1}/models", api_key), "id", model)
+        value = entry.get("context_length") or _get(entry, "top_provider", "context_length")
+        value = value or entry.get("max_input_tokens") or entry.get("context_window")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return ContextInfo(value, f"{provider} model list")
+    return None
+
+
+def _get_json_headers(url: str, headers: dict[str, str]) -> object:
+    request = urllib.request.Request(  # noqa: S310 - the configured endpoint (https)
+        url, headers={**headers, "Accept": "application/json", "User-Agent": USER_AGENT}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_S) as response:  # noqa: S310 - as above
+            return json.loads(response.read())
+    except OSError, ValueError:
+        return None
+
+
 def estimate_tokens(messages: Sequence[Mapping[str, object]]) -> int:
     chars = sum(len(str(m.get("content") or "")) for m in messages)
     return chars // CHARS_PER_TOKEN + TOKENS_PER_MESSAGE * len(messages)

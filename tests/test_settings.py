@@ -81,7 +81,7 @@ def test_a_writer_without_an_endpoint_tunes_the_planner_fallback(tmp_path):
     [
         ("[model]\n", "unknown section"),
         ('[planner]\nuse = "cloud"\n', r"names no \[models\.cloud\] \(known: none defined\)"),
-        ('[models.cloud]\nmodel = "m"\n', r"\[models\.cloud\]: needs base_url and model"),
+        ('[models.cloud]\nmodel = "m"\n', r"\[models\.cloud\]: needs base_url"),
         (
             '[models.cloud]\nbase_url = "http://x"\nmodel = "m"\n[planner]\nuse = "cloud"\nmodel = "n"\n',
             r"model beside use = 'cloud'",

@@ -30,6 +30,8 @@ class LLMCall(BaseModel):
     completion_tokens: int | None = None
     cached_tokens: int | None = None  # prompt tokens served from the provider's prefix cache
     params: dict = {}  # temperature / max_tokens / extra_body actually sent (after per-role overrides)
+    # TASK-103: the stage's ``thinking`` level, and the level sent where the model has no word for it ("" if none)
+    thinking: str = ""
     # part of completion_tokens: as the server reported it, else counted from ``reasoning`` (see below)
     reasoning_tokens: int | None = None
     # the model's reasoning as the server returned it apart from the answer (``reasoning_content``, or ``reasoning``

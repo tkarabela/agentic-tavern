@@ -131,6 +131,17 @@ class LLMConfig:
     # Stages that run on another model (``use`` in their role table, TASK-008): stage -> that model's config, whose
     # ``roles`` hold the overrides of every stage routed to it. Stages that share an alias share one config.
     routes: dict = field(default_factory=dict)
+    # TASK-103: the kind of backend (PROVIDERS). It sets the default endpoint and key variable, the protocol
+    # (Anthropic Messages for "anthropic", OpenAI chat completions for the rest) and how ``thinking`` is sent.
+    provider: str = "openai-compatible"
+    # TASK-103: how much the model thinks (THINKING_LEVELS); None sends nothing (the provider's default). A stage's
+    # ``thinking`` in its role table goes over this one; ``llm.thinking`` translates it for the provider.
+    thinking: str | None = None
+    # TASK-103: a level renamed for a model with its own names, e.g. {"high": "xhigh"} for Qwen3.8's template
+    thinking_levels: dict = field(default_factory=dict)
+    # TASK-103: the server behind an "openai-compatible" endpoint (SERVERS), for how ``thinking`` is sent; "" asks
+    # the server when the context is detected (``llm.context.probe_server``)
+    server: str = ""
 
 
 _LLM_KEYS = {
@@ -146,6 +157,10 @@ _LLM_KEYS = {
     "context",
     "response_format",
     "roles",
+    "provider",
+    "thinking",
+    "thinking_levels",
+    "server",
 }
 RESPONSE_FORMATS = ("json_object", "json_schema")
 ENDPOINT_KEYS = (
@@ -153,14 +168,74 @@ ENDPOINT_KEYS = (
     "api_key",
     "api_key_env",
     "model",
+    "provider",
 )  # what names a model: an alias holds them
 _ALIAS_KEYS = _LLM_KEYS - {"roles"}
 _SECTION_KEYS = _LLM_KEYS | {"use"}
 
+# TASK-103: the backend kinds, each with its default endpoint and the env var its key is read from by default
+OPENAI_COMPATIBLE = "openai-compatible"
+ANTHROPIC = "anthropic"
+OPENROUTER = "openrouter"
+OPENCODE_GO = "opencode-go"
+PROVIDERS: dict[str, tuple[str, str]] = {
+    OPENAI_COMPATIBLE: ("", ""),
+    OPENROUTER: ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    OPENCODE_GO: ("https://opencode.ai/inference/go/v1", "OPENCODE_API_KEY"),
+    ANTHROPIC: ("https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+}
+# TASK-103: ``thinking``: "off", or an effort from the least to the most (each provider takes the nearest it has)
+THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
+# TASK-103: the servers an "openai-compatible" endpoint can be, for how ``thinking`` is sent ("openai": any other)
+SERVERS = ("llama.cpp", "vllm", "koboldcpp", "litellm", "openai")
 
-def _normalize_url(url: str) -> str:
+
+def _normalize_url(url: str, provider: str = OPENAI_COMPATIBLE) -> str:
     url = url.rstrip("/")
+    if provider == ANTHROPIC:  # the Anthropic SDK adds /v1 to its paths itself
+        return url.removesuffix("/v1")
     return url if url.endswith("/v1") else url + "/v1"
+
+
+def _provider(section: dict, name: str) -> str:
+    value = section.get("provider", OPENAI_COMPATIBLE)
+    if value not in PROVIDERS:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: provider must be one of {', '.join(PROVIDERS)}, got {value!r}"
+        )
+    return value
+
+
+def _thinking(value: object, name: str) -> str | None:
+    if value is None or (isinstance(value, str) and value in THINKING_LEVELS):
+        return value
+    raise SettingsError(
+        f"{CONFIG_NAME} [{name}]: thinking must be one of {', '.join(THINKING_LEVELS)}, got {value!r}"
+    )
+
+
+def _thinking_levels(section: dict, name: str) -> dict:
+    value = section.get("thinking_levels") or {}
+    bad = (
+        [value]
+        if not isinstance(value, dict)
+        else [k for k, v in value.items() if k not in THINKING_LEVELS or not isinstance(v, str)]
+    )
+    if bad:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: thinking_levels maps a level ({', '.join(THINKING_LEVELS)}) to the name the "
+            f'model takes, e.g. {{ high = "xhigh" }}; got {value!r}'
+        )
+    return dict(value)
+
+
+def _server(section: dict, name: str) -> str:
+    value = section.get("server", "")
+    if value and value not in SERVERS:
+        raise SettingsError(
+            f"{CONFIG_NAME} [{name}]: server must be one of {', '.join(SERVERS)}, got {value!r}"
+        )
+    return value
 
 
 def _timeout(section: dict, name: str) -> float | None:
@@ -220,8 +295,14 @@ def _aliases(table: dict) -> dict[str, dict]:
                 f"{where}: unknown setting(s) {', '.join(unknown)}; known: {', '.join(sorted(_ALIAS_KEYS))}"
                 + (hint if "roles" in unknown else "")
             )
-        if not (alias.get("base_url") and alias.get("model")):
-            raise SettingsError(f"{where}: needs base_url and model")
+        provider = _provider(alias, f"models.{name}")
+        if not alias.get("model"):
+            raise SettingsError(f"{where}: needs model")
+        if not (alias.get("base_url") or PROVIDERS[provider][0]):
+            raise SettingsError(
+                f'{where}: needs base_url (or a provider with its own endpoint: provider = "{ANTHROPIC}", '
+                f'"{OPENROUTER}" or "{OPENCODE_GO}")'
+            )
     return models
 
 
@@ -246,14 +327,18 @@ def _use(section: dict, where: str, aliases: dict[str, dict]) -> tuple[dict, str
 
 
 def _config(section: dict, role: str, where: str, alias: str) -> LLMConfig | None:
-    """The endpoint ``section`` (expanded by ``_use``) names; None without ``base_url`` and ``model``."""
-    base_url, model = section.get("base_url"), section.get("model")
+    """The endpoint ``section`` (expanded by ``_use``) names; None without ``model`` and an endpoint (``base_url``,
+    or the provider's own). The key: ``api_key``, else the env var ``api_key_env`` names, else the provider's."""
+    provider = _provider(section, where)
+    default_url, default_env = PROVIDERS[provider]
+    base_url, model = section.get("base_url") or default_url, section.get("model")
     if not (base_url and model):
         return None
-    key_env = section.get("api_key_env")
+    key_env = section.get("api_key_env") or default_env
     api_key = section.get("api_key") or (os.environ.get(key_env, "") if key_env else "")
+    thinking = _thinking(section.get("thinking"), where)
     return LLMConfig(
-        base_url=_normalize_url(base_url),
+        base_url=_normalize_url(base_url, provider),
         api_key=api_key or "none",  # local servers usually accept anything
         model=model,
         role=role,
@@ -266,6 +351,10 @@ def _config(section: dict, role: str, where: str, alias: str) -> LLMConfig | Non
         context=_context(section, where),
         response_format=_response_format(section, where),
         alias=alias,
+        provider=provider,
+        thinking=thinking,
+        thinking_levels=_thinking_levels(section, where),
+        server=_server(section, where),
     )
 
 
@@ -283,6 +372,7 @@ def _roles(section: dict, role: str, own: str, aliases: dict[str, dict]) -> tupl
                 f"{CONFIG_NAME} [{where}]: {', '.join(inline)}: a stage picks another model with "
                 'use = "<alias>", and the model is defined in [models.<alias>]'
             )
+        _thinking(table.get("thinking"), where)
         overrides = {k: v for k, v in table.items() if k != "use"}
         if "use" not in table or table["use"] == own:
             roles[stage] = overrides
@@ -292,7 +382,7 @@ def _roles(section: dict, role: str, own: str, aliases: dict[str, dict]) -> tupl
     routes: dict = {}
     for name, stages in routed.items():
         cfg = _config(aliases[name], role, f"models.{name}", name)
-        if cfg is None:  # not reached: _aliases requires base_url and model
+        if cfg is None:  # not reached: _aliases requires a model and an endpoint
             continue
         cfg = replace(cfg, roles=stages)
         for stage in stages:

@@ -6256,6 +6256,11 @@
           "stage": {
             "title": "Stage",
             "type": "string"
+          },
+          "thinking": {
+            "default": "",
+            "title": "Thinking",
+            "type": "string"
           }
         },
         "required": [
@@ -6279,6 +6284,7 @@
           "completion_tokens",
           "cached_tokens",
           "params",
+          "thinking",
           "reasoning_tokens",
           "reasoning",
           "reasoning_estimated",

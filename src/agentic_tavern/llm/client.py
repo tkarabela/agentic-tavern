@@ -4,6 +4,7 @@ OpenAI-compatible endpoint, with retries and trace capture; its online check and
 import asyncio
 import inspect
 import json
+import logging
 import re
 import time
 import types
@@ -23,7 +24,10 @@ from openai import (
 from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 
+from agentic_tavern.settings import ANTHROPIC, OPENAI_COMPATIBLE, OPENCODE_GO
+
 from . import speculation as S
+from .anthropic_api import AnthropicTransport
 from .context import (
     CHARS_PER_TOKEN,
     RECOMMENDED_CONTEXT,
@@ -33,8 +37,11 @@ from .context import (
     estimate_tokens,
     is_overflow_error,
     probe_context,
+    probe_listed_context,
+    probe_server,
 )
 from .status import OnlineStatus
+from .thinking import OFF, Thinking, translate
 from .trace import LLMCall
 
 if typing.TYPE_CHECKING:
@@ -46,6 +53,8 @@ if typing.TYPE_CHECKING:
     from agentic_tavern.settings import LLMConfig
 
     from .status import ModelInfo, RoleStatus
+
+log = logging.getLogger(__name__)
 
 MAX_TOKENS = 16000  # a structured answer's cap on a large context, thinking included
 # On a small context the cap is this share of it, so the prompt keeps the rest: on 32k a planner call reserves 8k, not
@@ -64,6 +73,11 @@ LISTED_MODELS = 3  # model ids quoted when the configured one is not among them
 # ``x-<vendor>-session-id`` (at least 8 characters of letters, digits, hyphens or underscores).
 SESSION_HEADER = "x-session-id"
 VENDOR_SESSION_HEADER = "x-tavern-session-id"
+OPENCODE_SESSION_HEADER = (
+    "x-opencode-session"  # opencode go's own, for its routing and prompt cache (TASK-103)
+)
+# TASK-103.4: a stage asked for no thinking whose answer still spent this many tokens thinking is warned about
+THINKING_LEAK_TOKENS = 200
 # What a gateway accepts as a session id (LiteLLM, opencode go: ``^[A-Za-z0-9_-]{8,}$``). An id it rejects is
 # dropped, and a provider that requires one then refuses the request (opencode go: MissingSessionID).
 SESSION_ID_MIN = 8
@@ -331,6 +345,22 @@ class LLMClient:
             timeout=config.timeout or TIMEOUT_S,
             default_headers={"User-Agent": USER_AGENT},  # replaces the SDK's "AsyncOpenAI/Python …"
         )
+        # TASK-103: Anthropic's Messages API, behind the same seam (``_create``) as the OpenAI client
+        self._anthropic = (
+            AnthropicTransport(
+                api_key=config.api_key,
+                base_url=config.base_url,
+                timeout=config.timeout or TIMEOUT_S,
+                headers={"User-Agent": USER_AGENT},
+            )
+            if config.provider == ANTHROPIC
+            else None
+        )
+        # TASK-103: the server behind an openai-compatible endpoint, for how ``thinking`` is sent ("" until asked)
+        self.server = config.server
+        self._thinking_checked: set[str] = (
+            set()
+        )  # stages whose first answer TASK-103.4 has looked at
         self.host = urlsplit(config.base_url).netloc.rpartition("@")[
             2
         ]  # for the call records; no credentials
@@ -368,11 +398,66 @@ class LLMClient:
         async with self._probe_lock:
             if not self._probed:
                 cfg = self.config
-                self.context = await asyncio.to_thread(
-                    probe_context, cfg.base_url, cfg.api_key, cfg.model
-                )
+                if cfg.provider == OPENAI_COMPATIBLE:
+                    self.context = await asyncio.to_thread(
+                        probe_context, cfg.base_url, cfg.api_key, cfg.model
+                    )
+                else:  # a hosted provider says it in its model list (TASK-103)
+                    self.context = await asyncio.to_thread(
+                        probe_listed_context, cfg.base_url, cfg.api_key, cfg.model, cfg.provider
+                    )
                 self._probed = True
+            await self._detect_server()
         return self.context
+
+    async def _detect_server(self) -> None:
+        """Ask which server answers an openai-compatible endpoint, once, when the settings do not say (TASK-103)."""
+        cfg = self.config
+        if self.server or cfg.provider != OPENAI_COMPATIBLE or not self._wants_server():
+            return
+        self.server = await asyncio.to_thread(probe_server, cfg.base_url, cfg.api_key)
+
+    def _wants_server(self) -> bool:
+        """Whether any stage on this model asks for a thinking level (the only use of the server's kind)."""
+        cfg = self.config
+        return bool(cfg.thinking) or any(
+            isinstance(r, dict) and r.get("thinking") for r in cfg.roles.values()
+        )
+
+    def thinking_for(self, stage: str) -> Thinking:
+        """``thinking`` for ``stage`` (its role table's, else the model's) in this provider's words (TASK-103)."""
+        cfg = self.config
+        level = (cfg.roles.get(stage) or {}).get("thinking") or cfg.thinking
+        return translate(
+            level,
+            provider=cfg.provider,
+            model=cfg.model,
+            server=self.server,
+            names=cfg.thinking_levels,
+        )
+
+    def _check_thinking(self, call: LLMCall, stage: str, text: str) -> None:
+        """TASK-103.4: once per stage, warn when a stage asked for no thinking and its answer still thought (the
+        reasoning tokens, or the tokens that did not reach the text when the provider hides its thinking)."""
+        if stage in self._thinking_checked or call.completion_tokens is None:
+            return
+        self._thinking_checked.add(stage)
+        thinking = self.thinking_for(stage)
+        if thinking.sent != OFF:
+            return
+        thought = call.reasoning_tokens
+        if thought is None:
+            thought = call.completion_tokens - len(text) // CHARS_PER_TOKEN
+        if thought >= THINKING_LEAK_TOKENS:
+            log.warning(
+                "%s, stage %s: thinking = %r, but the answer spent about %d tokens thinking; the model or server "
+                "may not take %s (set the stage's extra, or report it)",
+                self.label,
+                stage,
+                thinking.asked,
+                thought,
+                json.dumps(thinking.fields),
+            )
 
     def _check_cut(
         self, call: LLMCall, messages: Sequence[Mapping[str, object]], max_tokens: int
@@ -417,7 +502,10 @@ class LLMClient:
     async def check_endpoint(self) -> RoleStatus:
         client = self._client.with_options(timeout=STATUS_TIMEOUT_S, max_retries=0)
         try:
-            page = await client.models.list()
+            if self._anthropic is not None:
+                ids = set(await self._anthropic.model_ids())
+            else:
+                ids = {m.id for m in (await client.models.list()).data}
         except (AuthenticationError, PermissionDeniedError) as exc:
             return {"status": OnlineStatus.AUTH_ERROR, "message": self.config_error(exc).args[0]}
         except NotFoundError:
@@ -429,17 +517,23 @@ class LLMClient:
             }
         except Exception as exc:  # noqa: BLE001 - any other failure is reported, not raised
             return {"status": OnlineStatus.ERROR, "message": f"{type(exc).__name__}: {exc}"[:500]}
-        ids = {m.id for m in page.data}
         if ids and self.config.model not in ids:
             listed = ", ".join(sorted(ids)[:LISTED_MODELS]) + (
                 " …" if len(ids) > LISTED_MODELS else ""
             )
             return {
                 "status": OnlineStatus.OK,
-                "message": f"online; the server lists {listed}, not '{self.config.model}' "
+                "message": f"online{self._kind()}; the server lists {listed}, not '{self.config.model}' "
                 "(fine for a server that runs a single model)",
             }
-        return {"status": OnlineStatus.OK, "message": "online"}
+        return {"status": OnlineStatus.OK, "message": f"online{self._kind()}"}
+
+    def _kind(self) -> str:
+        """The provider, and the server behind an openai-compatible one once known, for the status (TASK-103)."""
+        cfg = self.config
+        if cfg.provider != OPENAI_COMPATIBLE:
+            return f" ({cfg.provider})"
+        return f" ({self.server})" if self.server else ""
 
     def describe(self) -> ModelInfo:
         ctx = self.context
@@ -476,6 +570,9 @@ class LLMClient:
         cfg = self.config
         role = cfg.roles.get(stage) or {}
         extra = _deep_merge(cfg.extra, role.get("extra") or {})
+        # TASK-103: ``thinking`` in the provider's words, under what ``extra`` says (a hand-written extra wins)
+        if fields := self.thinking_for(stage).fields:
+            extra = _deep_merge(fields, extra)
         if session:
             extra = {"prompt_cache_key": session_id(f"{session}-{stage}"), **extra}
         return {
@@ -487,7 +584,16 @@ class LLMClient:
     async def _create(self, call: LLMCall, **request: Any) -> Any:  # noqa: ANN401 - the SDK's completion or stream
         """Send one request (``call``: its record so far). The seam ``llm.replay.ReplayClient`` replaces."""
         del call
+        if self._anthropic is not None:
+            return await self._anthropic.create(**request)
         return await self._client.chat.completions.create(**request)
+
+    def _headers(self, session: str | None) -> dict[str, str]:
+        """The session headers, with opencode go's own (TASK-103)."""
+        headers = session_headers(session)
+        if session and self.config.provider == OPENCODE_GO:
+            headers[OPENCODE_SESSION_HEADER] = headers[SESSION_HEADER]
+        return headers
 
     async def _send(self, call: LLMCall, **request: Any) -> Any:  # noqa: ANN401 - the SDK's completion or stream
         """``_create``, or TASK-084's calls made ahead (``llm.speculation``): the copy's call is sent and kept; the
@@ -580,6 +686,7 @@ class LLMClient:
                 mode="prose",
                 messages=list(messages),
                 params=params,
+                thinking=self.thinking_for(stage).label,
             )
             trace.append(call)
             started = time.perf_counter()
@@ -594,7 +701,7 @@ class LLMClient:
                     stop=stops or None,
                     stream=True,
                     stream_options={"include_usage": True},
-                    extra_headers=session_headers(session),
+                    extra_headers=self._headers(session),
                     **params,
                 )
                 async for chunk in stream:
@@ -641,6 +748,7 @@ class LLMClient:
                     + (f"; {hidden}" if hidden else "")
                 )
             call.ok = True
+            self._check_thinking(call, stage, text)
             if on_delta:
                 on_delta(cleaned)
             return cleaned
@@ -721,6 +829,7 @@ class LLMClient:
                 mode="schema" if schema else "json",
                 messages=list(messages),
                 params=params,
+                thinking=self.thinking_for(stage).label,
             )
             trace.append(call)
             started = time.perf_counter()
@@ -730,7 +839,7 @@ class LLMClient:
                     model=self.config.model,
                     messages=messages,
                     response_format=response_format,
-                    extra_headers=session_headers(session),
+                    extra_headers=self._headers(session),
                     **params,
                 )
             except Exception as exc:  # network / API errors: recorded on the call; retried unless the config is wrong
@@ -749,6 +858,7 @@ class LLMClient:
             call.raw_response = content
             _record_usage(call, response.usage)
             _note_reasoning(call, _reasoning_text(choice.message))
+            self._check_thinking(call, stage, content)
             self._check_cut(call, messages, params["max_tokens"])
             if choice.finish_reason == "length":
                 call.error = f"output truncated at max_tokens={params['max_tokens']}"

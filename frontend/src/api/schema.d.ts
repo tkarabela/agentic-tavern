@@ -4299,6 +4299,11 @@ export interface components {
       served_model: string;
       /** Stage */
       stage: string;
+      /**
+       * Thinking
+       * @default
+       */
+      thinking: string;
     };
     /** LastAction */
     LastAction: {
