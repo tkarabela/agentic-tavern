@@ -23,6 +23,7 @@ const call: Call = {
   raw_response: '{"ok": true}',
   first_token_s: null,
   ok: false,
+  pending: false,
   error: "ValidationError: missing field",
   latency_s: 1.5,
   prompt_tokens: 1200,
@@ -63,4 +64,28 @@ test("a call's reasoning shows with its token count, marked when estimated", () 
     props: { call: { ...thought, reasoning_tokens: 5, reasoning_estimated: true } },
   });
   expect(estimated.find("summary").text().replace(/\s+/g, " ")).toContain("(~5 reasoning)");
+});
+
+test("a call still in flight reads as running, not failed", () => {
+  const running = {
+    ...call,
+    pending: true,
+    error: "",
+    latency_s: 0,
+    prompt_tokens: null,
+    completion_tokens: null,
+  };
+  const w = mount(LlmCall, { props: { call: running } });
+  expect(w.classes()).not.toContain("fail");
+  const summary = w.find("summary").text().replace(/\s+/g, " ");
+  expect(summary).toContain("attempt 2 · running");
+  expect(summary).not.toContain("FAILED");
+  expect(summary).not.toContain("0s");
+  expect(summary).not.toContain("tok");
+});
+
+test("a finished call reads ok", () => {
+  const w = mount(LlmCall, { props: { call: { ...call, ok: true, error: "" } } });
+  expect(w.classes()).not.toContain("fail");
+  expect(w.find("summary").text().replace(/\s+/g, " ")).toContain("attempt 2 · ok");
 });

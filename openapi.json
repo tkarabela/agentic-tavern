@@ -6201,6 +6201,11 @@
             "title": "Params",
             "type": "object"
           },
+          "pending": {
+            "default": false,
+            "title": "Pending",
+            "type": "boolean"
+          },
           "prompt_tokens": {
             "anyOf": [
               {
@@ -6278,6 +6283,7 @@
           "raw_response",
           "first_token_s",
           "ok",
+          "pending",
           "error",
           "latency_s",
           "prompt_tokens",

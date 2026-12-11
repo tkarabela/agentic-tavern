@@ -4263,6 +4263,11 @@ export interface components {
       params: {
         [key: string]: unknown;
       };
+      /**
+       * Pending
+       * @default false
+       */
+      pending: boolean;
       /** Prompt Tokens */
       prompt_tokens: number | null;
       /**
