@@ -411,14 +411,15 @@ def _llm(section: dict, role: str, aliases: dict[str, dict] | None = None) -> LL
 def _writer(
     section: dict, planner: LLMConfig | None, aliases: dict[str, dict] | None = None
 ) -> LLMConfig | None:
-    """The ``[writer]`` model, else the planner (keeping its timeout and context unless ``[writer]`` sets them;
-    ``[writer.roles]`` apply either way, and route their stages as the planner's do)."""
+    """The ``[writer]`` model, else the planner (keeping its timeout, context and thinking unless ``[writer]`` sets
+    them; ``[writer.roles]`` apply either way, and route their stages as the planner's do)."""
     aliases = aliases or {}
     own = _llm(section, "writer", aliases)
     timeout, context = (
         _timeout(section, "writer"),
         _context(section, "writer"),
     )  # checked either way
+    thinking = _thinking(section.get("thinking"), "writer")
     if own is not None or planner is None:
         return own
     roles, routes = _roles(section, "writer", planner.alias, aliases)
@@ -430,6 +431,7 @@ def _writer(
         routes={stage: replace(cfg, role="writer") for stage, cfg in routes.items()},
         timeout=timeout or planner.timeout,
         context=context or planner.context,
+        thinking=thinking or planner.thinking,
     )
 
 

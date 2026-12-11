@@ -615,3 +615,13 @@ def test_a_short_answer_that_thought_despite_off_is_warned_about(caplog):
             llm.structured(stage="actor", label="l", system="", user="", output=Answer, trace=[])
         )
     assert [r for r in caplog.records if "spent about 86 tokens thinking" in r.getMessage()]
+
+
+def test_a_writer_without_its_own_model_still_takes_its_thinking(tmp_path):
+    planner, writer = _load(
+        tmp_path,
+        '[planner]\nprovider = "openrouter"\nmodel = "m"\nthinking = "low"\n[writer]\nthinking = "off"\n',
+    ).models()
+    assert (
+        planner.thinking == "low" and writer.thinking == "off" and writer.provider == "openrouter"
+    )
