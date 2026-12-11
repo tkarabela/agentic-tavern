@@ -35,8 +35,10 @@ export const useGameStore = defineStore("game", () => {
   const forkTurns = ref<number[]>([]);
   const connectionError = ref<string | null>(null);
   const notices = ref<string[]>([]); // failed actions, shown below the transcript until the next full reload
-  /** A message taken back by Undo, for the reply box to pick up (and clear). */
+  /** A message taken back by Undo (or a cancelled turn), for the reply box to pick up (and clear). */
   const draft = ref<string | null>(null);
+  /** TASK-104.2: the message of the turn running now, handed back if it is cancelled. */
+  let sending: string | null = null;
   let source: EventSource | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let applied = 0; // views taken in so far
@@ -104,6 +106,7 @@ export const useGameStore = defineStore("game", () => {
     epoch.value = view.epoch;
     modelsInfo.value = view.models;
     busy.value = view.busy;
+    if (!view.busy) sending = null;
     currentStep.value = view.current_step;
     openingMissing.value = view.opening_missing;
     if (failed) void models.check(true); // a failed turn may mean a model went offline
@@ -166,8 +169,30 @@ export const useGameStore = defineStore("game", () => {
 
   const path = () => ({ path: { game_id: id.value ?? "" } });
 
-  const send = (text: string) =>
-    act(() => call(client.POST("/api/games/{game_id}/turn", { params: path(), body: { text } })), true);
+  async function send(text: string): Promise<boolean> {
+    sending = text; // before the request: the stream may say the turn is over before it answers
+    const sent = await act(
+      () => call(client.POST("/api/games/{game_id}/turn", { params: path(), body: { text } })),
+      true,
+    );
+    if (!sent) sending = null;
+    return sent;
+  }
+  /** TASK-104.2: stop the running action (a turn, a chapter choice, a reroll, the opening, Make actor); the game
+   * goes back to where it was before it, and a cancelled turn's message goes back into the reply box. */
+  async function cancel(): Promise<boolean> {
+    if (!busy.value || !id.value) return false;
+    const text = sending; // the stream may end the turn before the answer comes
+    try {
+      await call(client.POST("/api/games/{game_id}/cancel", { params: path() }));
+      if (text !== null) draft.value = text;
+      sending = null;
+      return true;
+    } catch (e) {
+      notices.value.push(errorMessage(e));
+      return false;
+    }
+  }
   const choose = (choice: "end" | "continue") =>
     act(() => call(client.POST("/api/games/{game_id}/chapter", { params: path(), body: { choice } })), true);
   /** Roll back the last turn; the player's message of it goes to `draft`, to be edited and sent again. */
@@ -262,6 +287,7 @@ export const useGameStore = defineStore("game", () => {
     open,
     close,
     send,
+    cancel,
     choose,
     undo,
     reroll,

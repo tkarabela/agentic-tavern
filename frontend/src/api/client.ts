@@ -48,3 +48,15 @@ export async function putFile(url: string, file: Blob): Promise<void> {
     throw new ApiError(response.status, `${String(response.status)} ${detail(error)}`);
   }
 }
+
+/** Send a file as the raw request body and read the JSON answer (an import, a card's image). */
+export async function sendFile<T>(url: string, file: Blob, method: "PUT" | "POST" = "PUT"): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+  const body: unknown = await response.json().catch(() => response.statusText);
+  if (!response.ok) throw new ApiError(response.status, `${String(response.status)} ${detail(body)}`);
+  return body as T;
+}

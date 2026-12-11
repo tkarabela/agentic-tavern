@@ -25,7 +25,7 @@ watch(
 <template>
   <div ref="el" class="chat">
     <div v-if="!game.id" class="empty">
-      Start a game from the <RouterLink to="/">inspector</RouterLink> (▶ Play on a card's Overview).
+      Start a game from the <RouterLink to="/">home page</RouterLink> (New game).
     </div>
     <ChatEntry v-for="e in game.entries" :key="e.id" :entry="e" />
     <SwipeBar />

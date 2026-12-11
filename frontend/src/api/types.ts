@@ -52,3 +52,15 @@ export type StepOf<K extends StepData["kind"]> = StepData extends infer S
       : never
     : never
   : never;
+
+// TASK-104: cards edited, prepared for a player, jobs, the settings form
+export type RawCard = Schemas["RawCard"];
+export type CardSaved = Schemas["CardSaved"];
+export type CardAnalysisView = Schemas["CardAnalysisView"];
+export type PreparedEntry = Schemas["PreparedEntry"];
+export type JobStatus = Schemas["JobStatus"];
+export type SettingsForm = Schemas["SettingsForm"];
+export type SettingField = Schemas["Field"];
+export type SettingsSection = Schemas["Section"];
+export type SettingsEndpoint = Schemas["Endpoint"];
+export type RoleRow = Schemas["RoleRow"];

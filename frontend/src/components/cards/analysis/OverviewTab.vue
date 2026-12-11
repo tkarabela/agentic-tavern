@@ -1,71 +1,26 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRouter } from "vue-router";
 
 import type { SessionState } from "@/api/types";
 import ChipList from "@/components/common/ChipList.vue";
 import KvRow from "@/components/common/KvRow.vue";
-import MarkdownText from "@/components/common/MarkdownText.vue";
 import PlainList from "@/components/common/PlainList.vue";
-import { snippet, useOpenings } from "@/composables/useOpenings";
-import { charName, playable, stage, threadTitle } from "@/lib/session";
-import { playRoute } from "@/router";
-import { useInspectorStore } from "@/stores/inspector";
+import { charName, stage, threadTitle } from "@/lib/session";
 
-import IngestOneButton from "../IngestOneButton.vue";
-import PendingStage from "../PendingStage.vue";
+import PendingStage from "./PendingStage.vue";
 
 const props = defineProps<{ state: SessionState }>();
-const store = useInspectorStore();
-const router = useRouter();
-
-async function play(cardId: string): Promise<void> {
-  const gameId = await store.startGame(cardId);
-  if (gameId) await router.push(playRoute(gameId));
-}
 
 const s = computed(() => props.state);
-const canPlay = computed(() => playable(s.value));
-const validated = computed(() => stage(s.value, "validate")?.status === "done");
+const validated = computed(
+  () => stage(s.value, "validate")?.status === "done" || stage(s.value, "validate")?.status === "cached",
+);
 const names = (ids: readonly string[]) => ids.map((id) => charName(s.value, id));
-
-// cards with several openings (alternate greetings): pick which one the game starts from
-const { count: openingCount, texts: openingTexts, pick: opening } = useOpenings(s, canPlay);
-const preview = computed(() => (openingCount.value > 1 ? openingTexts.value[opening.value] : undefined));
 </script>
 
 <template>
   <PendingStage v-if="!s.analysis" :state="s" stage="analyze" />
   <template v-else>
-    <div class="play-bar">
-      <button type="button" class="play-btn" :disabled="!canPlay" @click="play(s.card_id)">
-        ▶ Play this story
-      </button>
-      <label
-        v-if="openingCount > 1"
-        class="opening-pick"
-        :title="`This card has ${openingCount} openings. Any but the first costs two extra LLM calls the first time it is played in this run.`"
-      >
-        Opening
-        <select v-model.number="opening">
-          <option v-for="i in openingCount" :key="i" :value="i - 1">
-            {{ i }}{{ i === 1 ? " (first message)" : ""
-            }}{{ openingTexts[i - 1] ? ` — ${snippet(openingTexts[i - 1] ?? "")}` : "" }}
-          </option>
-        </select>
-      </label>
-      <span class="muted">{{
-        canPlay
-          ? `Starts a new game from run ${s.run_id}.`
-          : "Available once ingestion of this card has finished."
-      }}</span>
-      <IngestOneButton :card-id="s.card_id" />
-    </div>
-    <details v-if="preview" class="box opening-preview">
-      <summary>Opening {{ opening + 1 }} of {{ openingCount }}</summary>
-      <MarkdownText :text="preview" />
-    </details>
-
     <div class="grid">
       <div class="box">
         <h3>Card</h3>

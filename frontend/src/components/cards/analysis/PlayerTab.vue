@@ -6,7 +6,7 @@ import PlainList from "@/components/common/PlainList.vue";
 import { PLAYER_FIELDS } from "@/lib/player";
 import { charName } from "@/lib/session";
 
-import PendingStage from "../PendingStage.vue";
+import PendingStage from "./PendingStage.vue";
 
 defineProps<{ state: SessionState }>();
 </script>

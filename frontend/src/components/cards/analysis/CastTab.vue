@@ -5,7 +5,7 @@ import KnowledgeList from "@/components/common/KnowledgeList.vue";
 import KvRow from "@/components/common/KvRow.vue";
 import PlainList from "@/components/common/PlainList.vue";
 
-import PendingStage from "../PendingStage.vue";
+import PendingStage from "./PendingStage.vue";
 
 defineProps<{ state: SessionState }>();
 </script>

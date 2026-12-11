@@ -43,13 +43,17 @@ onUnmounted(() => {
 <template>
   <div class="play-page">
     <PlayHeader v-model:show-internals="showInternals" />
-    <div class="play-layout" :class="{ 'chat-mode': game.isChat && !game.book?.entries.length }">
+    <div
+      class="play-layout"
+      :class="{ 'chat-mode': !showInternals || (game.isChat && !game.book?.entries.length) }"
+    >
       <section class="chat-col">
         <ChatLog :class="{ 'hide-internals': !showInternals }" />
         <ChapterChoice />
         <ChatComposer />
       </section>
-      <aside v-if="!game.isChat" class="state-col">
+      <template v-if="!showInternals"></template>
+      <aside v-else-if="!game.isChat" class="state-col">
         <StatePanels />
       </aside>
       <aside v-else-if="game.book?.entries.length" class="state-col">
