@@ -5,6 +5,7 @@ description = "Interactive fiction from character cards: a planner model runs th
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "anthropic>=2.20.0",
     "fastapi>=0.162.0",
     "huggingface-hub>=2.4",
     "numpy>=2.3",

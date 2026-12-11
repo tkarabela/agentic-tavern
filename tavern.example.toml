@@ -4,84 +4,107 @@
 # Environment variables only say where things are: TAVERN_CONFIG (this file) and the TAVERN_*_DIR folders.
 
 # The models, each defined once under a name of your choosing: [planner], [writer] and each of their stages pick one
-# with use = "<name>". A model has base_url, model and its key (api_key_env, or api_key), and may set any other
-# setting of [planner] / [writer] below as its default (backend-specific ones such as extra belong here). Settings
-# where the model is used go over the model's own, and a stage's over those.
+# with use = "<name>". A model has its provider, model and key, and may set any other setting of [planner] / [writer]
+# below as its default (backend-specific ones such as extra belong here). Settings where the model is used go over
+# the model's own, and a stage's over those.
+#
+# provider (TASK-103): what kind of backend serves the model.
+#   "openai-compatible" (the default) any server with an OpenAI chat API, at base_url: KoboldCpp (:5001), llama.cpp
+#                       (:8080), LM Studio (:1234), Ollama (:11434), TabbyAPI, vLLM, LiteLLM, ...
+#   "opencode-go"       opencode go; the key from OPENCODE_API_KEY
+#   "openrouter"        OpenRouter; the key from OPENROUTER_API_KEY
+#   "anthropic"         Claude, through Anthropic's own API; the key from ANTHROPIC_API_KEY. Claude takes no
+#                       temperature (it is dropped), and its thinking is not shown in the trace, only its cost.
+# The three named providers need no base_url (set one for a proxy in front of them). api_key_env names another env
+# var for the key, or api_key = "..." gives it directly.
 [models.cloud]
-base_url = "https://your-litellm-or-openai-compatible-endpoint"   # "/v1" is appended if missing
-api_key_env = "LLM_API_KEY"   # read the key from this env var (or use api_key = "..." directly)
-model = "your-model-name"
+provider = "opencode-go"
+model = "deepseek-v4.1-flash"
+# The same model through a LiteLLM proxy instead:
+#   base_url = "https://your-litellm-endpoint"   # "/v1" is appended if missing
+#   api_key_env = "LLM_API_KEY"
+#   model = "opencode_go/deepseek-v4.1-flash"
 
-# Any OpenAI-compatible local server works: KoboldCpp (:5001), llama.cpp server (:8080),
-# LM Studio (:1234), Ollama (:11434), TabbyAPI, vLLM, ...
 [models.local-writer]
 base_url = "http://localhost:5001/v1"
 model = "local-roleplay-finetune"
 # Backend-specific samplers, sent as extra_body. Names differ per server:
 # KoboldCpp: min_p, rep_pen, rep_pen_range, dry_multiplier; llama.cpp: min_p, repeat_penalty; ...
 extra = { min_p = 0.05, rep_pen = 1.05 }
+# A local model that thinks: turn it off for the writer (Gemma 4 and its fine-tunes otherwise think out of sight and
+# spend the beat's cap, TASK-049):
+#   thinking = "off"
 
 # The rational model: ingestion and every JSON / decision role in the game loop. Instead of use, [planner] and
-# [writer] may also name an endpoint themselves, with base_url, model and api_key_env as a [models.<name>] does.
+# [writer] may also name an endpoint themselves, with provider, base_url, model and api_key_env as a [models.<name>]
+# does.
 [planner]
 use = "cloud"
 # response_format = "json_schema"   # constrain each answer to its JSON schema (default "json_object"). For a local
                                     # planner on llama.cpp or vLLM: answers always parse and are complete, at no
                                     # latency cost and no quality gain; keep the default for cloud models.
 
+# thinking (TASK-103): how much the model thinks, in one word for every provider:
+#   "off", "minimal", "low", "medium", "high", "xhigh", "max"; left out, the provider's default.
+# Set it on a model, on [planner] / [writer], or per stage (below); the stage's wins. The engine sends it in the
+# provider's own words: OpenRouter's reasoning, opencode go's and LiteLLM's reasoning_effort / thinking, llama.cpp's and
+# vLLM's chat_template_kwargs, Claude's adaptive thinking and effort. A model without that level gets the nearest it
+# has (opencode go and OpenRouter list each model's levels); one whose thinking cannot be turned off (Claude Opus 5.5,
+# some OpenRouter models) gets its lowest effort for "off". The trace's calls keep the level asked and the level sent,
+# and a stage that asked for "off" but still thought is logged as a warning. An extra written by hand still goes over
+# what thinking sends.
+# For an openai-compatible endpoint the engine asks which server answers it; set server = "llama.cpp", "vllm",
+# "koboldcpp", "litellm" or "openai" on the model if it guesses wrong. A model with its own names for the levels
+# renames them: Qwen3.8's template takes low, medium and xhigh, and defaults to xhigh:
+#   thinking_levels = { high = "xhigh" }
+
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
-# terms, play_layer, direction, arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler, and the ingestion stages analyze,
-# characters, player, director.
-# Keys: temperature, max_tokens, extra (deep-merged over [planner.extra]), and use = "<name>" to run the stage on
-# another model. A stage on another model takes that model's settings, then its own table's; the [planner] settings
-# are for the planner's model and do not reach it. A profile that is local except for the director:
+# terms, play_layer, direction, arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler, and the
+# ingestion stages analyze, characters, player, director.
+# Keys: temperature, max_tokens, thinking, extra (deep-merged over [planner.extra]), and use = "<name>" to run the
+# stage on another model. A stage on another model takes that model's settings, then its own table's; the [planner]
+# settings are for the planner's model and do not reach it. A profile that is local except for the director:
 #   [planner.roles.director]
 #   use = "cloud"
-#   extra = { reasoning = { effort = "low" } }
+#   thinking = "low"
 # max_tokens: a structured answer's cap, thinking included. By default 16000, or a quarter of a smaller context
 # (8192 on 32k), so the prompt keeps the rest; raise it per stage for a model that thinks longer on a small context.
 # Reasoning models spend most of their time thinking, so this is the main latency lever. The tuned cloud profile:
 # no thinking for the interpreter, low effort for the actor, adjudicator, continuity, asks, arc_planner and
 # choice_check stages, and the provider's default for the rest (director, opening, chapter_opening, epilogue, answer)
 # and for the writer.
-# Each backend names the setting differently, and some ignore a form they do not know without an error, so check
-# the reasoning tokens in a trace after changing it. The lines below are for opencode go through LiteLLM, which
-# refuses `thinking` and `reasoning_effort` unless they are listed in `allowed_openai_params`.
-#   OpenRouter:  interpreter  extra = { reasoning = { enabled = false } }
-#                others       extra = { reasoning = { effort = "low" } }
-#   llama.cpp:   interpreter  extra = { chat_template_kwargs = { enable_thinking = false } }
 [planner.roles.interpreter]      # parsing the player's input: no deliberation needed
-extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
+thinking = "off"
 [planner.roles.actor]            # one short in-character decision
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 [planner.roles.adjudicator]      # the latency bottleneck
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 [planner.roles.continuity]       # a checklist review
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 [planner.roles.asks]             # the list of what each NPC asked for, rebuilt every few turns after the prose
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 [planner.roles.arc_planner]      # the next chapter's plan: at the provider's default it thought to its 16000 cap on a
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 # third of the closes; at low effort on DeepSeek Flash none of 51 (TASK-088)
 [planner.roles.choice_check]     # after the arc planner: does its plan put a choice made to the player again
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 [planner.roles.terms]            # at a chapter's close with [facts] off: the times and terms still open
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 # low effort: thinking off lists as many terms but four times as many settled ones (TASK-089). On a local planner
 # leave thinking on: Gemma 4 31B without it lists 41 % of the open terms against 56 % (it may think to its cap)
 [planner.roles.direction]        # at each chapter's close: the story's premise, question and possible endings (TASK-091)
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 [planner.roles.play_layer]       # at each chapter's close: the card's secrets now out and goals now over (TASK-092)
 use = "cloud"
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 # Keep this stage on a cloud model when the planner is local. Read blind, DeepSeek Flash at low effort marked 0.09 to
 # 0.36 items wrongly a close; Gemma 4 31B 1.73, nearly all goals taken as over while still live (its secret marks
 # 0.27). A mark is never taken back. Without a cloud model, set [game] play_layer = "secrets".
 [planner.roles.keeper]           # a chat game's book ([chat] book): with thinking it took 6-38 s and 4x the cost
-extra = { thinking = { type = "disabled" }, allowed_openai_params = ["thinking"] }
+thinking = "off"
 [planner.roles.chronicler]       # the fact store's reader ([facts]): use a cloud model. Measured on DeepSeek Flash
-extra = { reasoning_effort = "low", allowed_openai_params = ["reasoning_effort"] }
+thinking = "low"
 # at low effort, per turn: 0.89 of its facts right, 0.83 of the facts found (EXP-091). Gemma 4 31B, local, per
 # scene: 0.78 right, 0.44 found, and the wrong source event (so the wrong holders) for a sixth of its facts. On a
 # local planner, route this stage to a cloud model (use = "<name>") or leave [facts] off.
