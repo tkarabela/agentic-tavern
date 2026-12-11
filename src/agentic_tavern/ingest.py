@@ -90,6 +90,12 @@ async def _stage(state: SessionState, name: IngestStage) -> AsyncIterator[StageS
 # --- helpers ------------------------------------------------------------------
 
 
+def session_of(state: SessionState) -> str:
+    """The session id of the ingestion's calls (a gateway routes and caches by it; opencode go refuses a call without
+    one): the run's, or for a preparation (TASK-104.1, no run) the card's, the player's and the opening's."""
+    return state.run_id or f"prep-{state.card_id}-{player_key(state.player)}-{state.greeting}"
+
+
 def _cast_targets(card: NormalizedCard, analysis: CardAnalysis) -> list[tuple[str, str]]:
     """(name, role) pairs to build records for: primary first, then secondary, capped."""
     ordered = [c for c in analysis.cast if c.role == CastRole.PRIMARY] + [
@@ -208,7 +214,7 @@ async def _calendar(state: SessionState, card: NormalizedCard, llm: LLMClient) -
         output=CardCalendar,
         trace=state.trace,
         check=lambda c: extraction_problems(c, text),
-        session=state.run_id,
+        session=session_of(state),
     )
     return clean(extracted, text)
 
@@ -225,7 +231,7 @@ async def _layout(state: SessionState, card: NormalizedCard, llm: LLMClient) -> 
         output=CardLayout,
         trace=state.trace,
         check=lambda lay: layout_problems(lay, text),
-        session=state.run_id,
+        session=session_of(state),
     )
     return clean_layout(extracted, text)
 
@@ -246,7 +252,7 @@ async def _gauges(state: SessionState, card: NormalizedCard, llm: LLMClient) -> 
         output=CardGauges,
         trace=state.trace,
         check=lambda g: gauge_problems(g, text),
-        session=state.run_id,
+        session=session_of(state),
     )
     return clean_gauges(extracted, text)
 
@@ -292,7 +298,7 @@ async def _player_independent_stages(
             output=CardAnalysis,
             trace=state.trace,
             require=("cast", "setting.name", "opening_situation"),
-            session=state.run_id,
+            session=session_of(state),
         )
         analysis.calendar = await _calendar(state, card, llm)
         analysis.layout = await _layout(state, card, llm)
@@ -331,7 +337,7 @@ async def _player_independent_stages(
                     output=CharacterExtraction,
                     trace=state.trace,
                     require=("summary", "traits", "backstory"),
-                    session=state.run_id,
+                    session=session_of(state),
                 )
                 for name, _ in targets
             ]
@@ -370,7 +376,7 @@ async def _opening_stages(
             trace=state.trace,
             temperature=0.6,
             require=("in_world_role", "npc_views", "hooks"),
-            session=state.run_id,
+            session=session_of(state),
         )
         for view in integration.npc_views:
             record = _find_character(characters, view.character_id)
@@ -410,7 +416,7 @@ async def _opening_stages(
                 "arc.surprises",
             ),
             check=(lambda p: plan_problems(calendar, 0, p.arc.milestones)) if dated else None,
-            session=state.run_id,
+            session=session_of(state),
         )
         fix_plan(calendar, 0, plan.arc.milestones)
         plan = substitute_player(plan, player.name)

@@ -110,6 +110,21 @@ def test_each_step_is_run_once_and_then_taken_from_its_cache(tmp_path):
     assert "no opening 2" in (prepare(llm, tmp_path, greeting=2).error or "")
 
 
+def test_a_preparation_s_calls_carry_a_session(tmp_path):
+    """opencode go refuses a call without a session header (found in the cloud check): a preparation has no run, so
+    its calls take a session of the card, the player and the opening."""
+    sessions_seen = []
+
+    class Recording(FakeLLM):
+        async def structured(self, **kw):
+            sessions_seen.append(kw.get("session"))
+            return await super().structured(**kw)
+
+    prepare(Recording(step1() | step2()), tmp_path)
+    assert len(sessions_seen) == 7
+    assert set(sessions_seen) == {f"prep-{CARD.card_id}-{player_key(KAEL)}-0"}
+
+
 def test_a_failed_preparation_is_not_kept(tmp_path):
     llm = FakeLLM(step1() | {"player": []})  # the player call fails (no answer queued)
     state = prepare(llm, tmp_path)
