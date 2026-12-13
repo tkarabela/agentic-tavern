@@ -947,6 +947,9 @@ staying in it.
 "if he lies, I leave", "shall we go up?", "may I hold it?") is not done: it goes to pending_acts, not to \
 physical_actions. When OPEN ACTS are shown, keep in pending_acts those still pending, and leave out one this input \
 does, drops or makes moot.
+- A character the player asks or presses, in character, for an act of their own now ("Name the favour", "Approve \
+the deposit in writing", "Say go", "Tell me what the call said") goes in asks_act_of_ids. Asking what they think or \
+see, small talk, or an out-of-character note is not one.
 - Use character ids exactly as listed.
 {NEWCOMERS_RULE} A person the player only mentions, or talks about, is new_people too."""
 
@@ -1868,7 +1871,7 @@ def adjudicator_user(
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
                 f"PLAYER ({PLAYER_ID}) THIS TURN:\n"
-                f"{action.model_dump_json(indent=1, exclude={'materiality', 'pending_acts'})}\n\n"
+                f"{action.model_dump_json(indent=1, exclude={'materiality', 'pending_acts', 'asks_act_of_ids'})}\n\n"
                 + (
                     "THE PLAYER'S OPEN ACTS (put, not done: nobody carries them out in this beat):\n"
                     + "".join(f"- {pending_line(a)}\n" for a in acts)
@@ -2479,7 +2482,10 @@ climax. The new chapter's opening settles it (it happens, or it is refused for g
 it goes on as a thread.
 - A milestone whose completion condition is another character's own act (they disclose, name, decide, permit or \
 answer something) is planned with that character ready to make it when the player asks for it. The climax's \
-condition is the player character's answer alone, with no other character's act in it. No milestone writes a \
+condition is the player character's answer alone, with no other character's act in it; when that answer needs \
+another character's act first (a favour named before it is paid, a figure given before it is signed) and the act \
+has not happened, the act is a milestone of its own before the climax, never taken as done in the climax's \
+condition ("pays the named favour") or left to a thread. No milestone writes a \
 refusal or a hold into its summary or condition: not "still refuses to … until …", nor an act that waits on the \
 player's patience, on time passing, on the character's own choosing or on someone else leaving.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \

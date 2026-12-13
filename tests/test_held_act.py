@@ -2,6 +2,8 @@
 arc's alarms name whose act it is, and the arc planner sees what it has carried over already."""
 
 from agentic_tavern.game import prompts as P
+from agentic_tavern.game.llm_schemas import PlayerAction
+from agentic_tavern.game.stages.director import asked_for_act, director_reason
 from agentic_tavern.game.state import Chapter
 from agentic_tavern.models import DirectorArc, Milestone, MilestoneWeight
 
@@ -119,3 +121,40 @@ def test_the_actor_makes_an_act_its_direction_tells_it_to_make(game):
     assert P.ACTOR_ACT in text
     assert "who is listening, where you are and your own earlier" in text
     assert text.index("never invent names, details or terms.") < text.index(P.ACTOR_ACT)
+
+
+def _quiet(game):
+    """A beat in progress, the director called last turn: nothing else brings it in."""
+    _arc(
+        game,
+        Milestone(
+            id="m1", title="She Names It", weight=MAIN, involved_character_ids=["player", "lucy"]
+        ),
+        Milestone(id="m2", title="The Answer", weight=MAIN),
+    )
+    game.force_director = False
+    game.turn = game.last_director_turn = game.last_advance_turn = game.beat_turn = 3
+
+
+def test_pressing_a_character_for_an_act_brings_in_the_director(game):
+    _quiet(game)
+    assert director_reason(game, PlayerAction(summary="x")) == ""
+    asked = PlayerAction(summary="x", asks_act_of_ids=["lucy"])
+    assert "milestone m1 is open" in director_reason(game, asked)
+    game.milestone_status["m1"] = "reached"
+    assert director_reason(game, asked) == ""
+
+
+def test_an_ask_of_someone_no_open_milestone_has_does_not(game):
+    _quiet(game)
+    assert asked_for_act(game, PlayerAction(summary="x", asks_act_of_ids=["player"])) == ""
+    assert asked_for_act(game, PlayerAction(summary="x", asks_act_of_ids=["nobody"])) == ""
+
+
+def test_the_interpreter_is_asked_whom_the_player_presses_for_an_act():
+    assert "asks_act_of_ids" in PlayerAction.model_fields
+    assert "goes in asks_act_of_ids" in P.INTERPRETER_SYSTEM
+
+
+def test_the_arc_planner_keeps_an_act_the_climax_needs_as_a_milestone_of_its_own():
+    assert "the act is a milestone of its own before the climax" in P.ARC_PLANNER_SYSTEM

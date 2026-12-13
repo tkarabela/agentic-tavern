@@ -57,6 +57,20 @@ DRIFT_DIRECTOR_GAP = 3  # same, for arc drift
 ARC_DRIFT_TURNS = P.ARC_DRIFT_TURNS
 
 
+def asked_for_act(game: GameState, action: PlayerAction) -> str:
+    """TASK-107.6: the player asks a character, in character, for an act of their own, and an open milestone of the
+    chapter has that character in it: the director answers, so the direction to them is not the last beat's. On the
+    forks of EXP-122's Thistle (rung 3), the director did not run on 10 of 20 turns, and on the turns right after the
+    player pressed for the favour the actor played the last direction: "refuse to name it here"."""
+    asked = [c for c in action.asks_act_of_ids if c != PLAYER_ID]
+    for m in game.arc.milestones if game.arc else []:
+        if game.milestone_status.get(m.id) in DONE_MILESTONES:
+            continue
+        if who := [c for c in asked if c in m.involved_character_ids]:
+            return f"the player asks {P.name_of(game, who[0])} for an act of theirs; milestone {m.id} is open"
+    return ""
+
+
 def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 0) -> str:
     """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none)."""
     hold = held(
@@ -76,6 +90,8 @@ def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 
         return "the player waits — time passes, and what was due comes due"
     if gauge := G.director_reason(game):  # TASK-036: a threshold crossed, or a gauge at its floor
         return gauge
+    if asked := asked_for_act(game, action):
+        return asked
     if game.beat_status == BeatStatus.BLOCKED or (
         game.beat_status == BeatStatus.LANDED and game.turn - game.beat_turn >= MIN_BEAT_TURNS
     ):  # beats span turns: a beat that "landed" on its first turn still gets a turn to unfold

@@ -152,6 +152,12 @@ class PlayerAction(BaseModel):
     private_to_ids: list[str] = _f("ids of the characters who perceive private_speech", [])
     addressed_character_ids: list[str] = _f("ids of characters the player speaks to directly", [])
     target_ids: list[str] = _f("ids of characters the player's actions are aimed at", [])
+    asks_act_of_ids: list[str] = _f(  # TASK-107.6: brings in the director (``director_reason``)
+        "ids of characters the player, in character, asks or presses in this input for an act of their own now: to "
+        "tell or disclose something, name it, decide, answer, permit or give ('Name the favour', 'Approve the "
+        "deposit in writing', 'Say go'). Not small talk, not a question about what they see. Empty if none.",
+        [],
+    )
     new_people: list[NewPerson] = _f(
         "Named people the input brings in who are neither in the cast nor introduced in play yet (refer to them by "
         "name in the id fields). Empty if none.",
