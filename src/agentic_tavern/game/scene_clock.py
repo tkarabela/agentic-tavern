@@ -119,9 +119,13 @@ _SPAN_ON = re.compile(
     r"(?:later|on|ahead|hence|afterwards?|from\s+(?:now|today))\b",
     re.IGNORECASE,
 )
-# TASK-108: a skip to the day before or after a time set ('the night before release', 'the morning after the gala')
+# TASK-108: a skip to the day before or after a time set ('the night before release', 'the morning after the gala');
+# a weekday so is the day before or after too (TASK-110's fork 45d: '10 p.m., the Saturday before release' went to
+# the release's own day, past the release)
 _BEFORE_AFTER = re.compile(
-    r"\b(?:day|night|evening|eve|morning|afternoon)\s+(?P<rel>before|after)\b", re.IGNORECASE
+    r"\b(?:day|night|evening|eve|morning|afternoon|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+    r"\s+(?P<rel>before|after)\b",
+    re.IGNORECASE,
 )
 _WORD = re.compile(r"[a-z][a-z'-]{3,}")
 # the words of a skip's label that say when, not what: never matched against a time set's words

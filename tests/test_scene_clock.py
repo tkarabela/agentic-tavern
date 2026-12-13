@@ -499,6 +499,9 @@ def test_the_night_before_a_time_set_is_read_before_a_span_beside_it(game):
     setting = [TimeSet(what=RELEASE, at="five weeks from now, Sunday")]
     landed, read = SC.until_of(game, "the night before release, five weeks from now", setting)
     assert landed is not None and SC.day(SC.of(game), landed) == 4 + 34 and "the day before" in read
+    # fork 45d: a weekday before it is the day before too
+    landed, read = SC.until_of(game, "10 p.m., the Saturday before release", setting)
+    assert landed is not None and SC.day(SC.of(game), landed) == 4 + 34 and "the day before" in read
     span, _ = SC.until_of(game, "9 a.m. three weeks later")  # a span alone: as before
     assert span is not None and span - t > 20 * T.DAY
 
