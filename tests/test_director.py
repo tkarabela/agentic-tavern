@@ -470,11 +470,11 @@ def test_a_demand_is_not_restated_in_the_finale(game):
     game.actor_directions = {cid: "make them sign now"}
     action = PlayerAction(summary="asks what the clause means")
     game.last_director_turn = game.turn
-    assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
+    assert P.ACTOR_NO_REPEAT in P.actor_user(game, cid, action)
     game.turn += 1
-    assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
+    assert P.ACTOR_NO_REPEAT in P.actor_user(game, cid, action)
     game.milestone_status["m4"] = "reached"
-    assert "ALREADY BEEN SAID" in P.actor_user(game, cid, action)
+    assert P.ACTOR_NO_REPEAT in P.actor_user(game, cid, action)
 
 
 def test_facts_alone_do_not_press_the_question(game):

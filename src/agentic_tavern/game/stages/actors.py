@@ -86,7 +86,9 @@ async def _act(
             # left out as listed raw; the events the block did not need come back after.
             every, gave_way = recalled, None
             if recalled and ctx.facts.in_place_of_recalled:
-                recalled, gave_way = P.recalled_beside(recalled, P.held_room(H.HELD_FACTS_TOKENS))
+                recalled, gave_way = P.recalled_beside(
+                    recalled, P.held_room(H.HELD_FACTS_TOKENS), own=cid
+                )
             listed = P.listed_raw(
                 game,
                 cid,
@@ -111,7 +113,9 @@ async def _act(
             if every and gave_way is not None:
                 shown = set(held.data.shown)
                 from_shown = {f.event_id for f in game.facts if f.id in shown}
-                recalled, gave_way = P.given_back(every, gave_way, held.section, from_shown)
+                recalled, gave_way = P.given_back(
+                    every, gave_way, held.section, from_shown, own=cid
+                )
                 if memory is not None:
                     memory = {**memory, "gave_way": gave_way}
         system = P.actor_system(game, cid, facts=reads)

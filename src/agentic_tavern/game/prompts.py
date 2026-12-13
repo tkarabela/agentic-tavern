@@ -491,8 +491,17 @@ def memory_line(game: GameState, m: MemoryRecord) -> str:
     )
 
 
-def event_line(e: EventRecord) -> str:
-    return f"- [{e.id}] {e.description}"
+# TASK-115.1: an event the character itself acted in, as its actor sees it. Its own statements were listed in full
+# in the third person with nothing to say they were its own and already said, and the actor said them again (the
+# actor first on 101 of 133 traced repeats, EXP-124.F4). ``ACTOR_NO_REPEAT`` names the mark.
+OWN_MARK = "(yours, already said or done)"
+
+
+def event_line(e: EventRecord, own: str = "") -> str:
+    """One event of an actor's lists; ``own``: the character whose actor reads it. Its own events in the story carry
+    OWN_MARK; its seed events (its backstory) do not: what happened before the story was not said in it."""
+    mark = f"{OWN_MARK} " if own and own in e.actor_ids and e.source != EventSource.SEED else ""
+    return f"- [{e.id}] {mark}{e.description}"
 
 
 def _left_out(n: int) -> str:
@@ -514,14 +523,14 @@ def _with_memories(
         cid,
         listed,
         always,
-        _line_size,
+        lambda e: _line_size(e, cid),
         lambda m: len(memory_line(game, m)) + 1,
         overhead,
     )
 
 
-def _line_size(e: EventRecord) -> int:
-    return len(event_line(e)) + 1  # + the line break
+def _line_size(e: EventRecord, own: str = "") -> int:
+    return len(event_line(e, own)) + 1  # + the line break
 
 
 def held_room(ceiling: int) -> int:
@@ -532,12 +541,12 @@ def held_room(ceiling: int) -> int:
 
 
 def recalled_beside(
-    recalled: Sequence[EventRecord], room: int
+    recalled: Sequence[EventRecord], room: int, own: str = ""
 ) -> tuple[list[EventRecord], list[str]]:
     """TASK-082, ``[facts] in_place_of_recalled``: (the recalled events left once ``room`` characters are taken from
     them by size, the oldest giving way first; the ids of those that gave way). TASK-086: the room is the block's
     most (``held_room``), taken before the block is chosen, so the block can show a fact whose event gave way."""
-    gone = K.give_way(recalled, room, _line_size)
+    gone = K.give_way(recalled, room, lambda e: _line_size(e, own))
     return [e for e in recalled if e.id not in gone], [e.id for e in recalled if e.id in gone]
 
 
@@ -546,6 +555,7 @@ def given_back(
     gone: Sequence[str],
     held: B.Section,
     shown_events: set[str],
+    own: str = "",
 ) -> tuple[list[EventRecord], list[str]]:
     """TASK-086: of the recalled events that gave way (``recalled_beside``), those the block did not need come back,
     the newest first, while the room they freed beyond the block and its rules still holds them; an event a fact in
@@ -553,14 +563,14 @@ def given_back(
     the ids still given way."""
     out = set(gone)
     spare = (
-        sum(_line_size(e) for e in recalled if e.id in out)
+        sum(_line_size(e, own) for e in recalled if e.id in out)
         - len(held.render())
         - len(ACTOR_FACTS_RULES)
     )
     for e in reversed([e for e in recalled if e.id in out]):
-        if e.id not in shown_events and _line_size(e) <= spare:
+        if e.id not in shown_events and _line_size(e, own) <= spare:
             out.discard(e.id)
-            spare -= _line_size(e)
+            spare -= _line_size(e, own)
     return [e for e in recalled if e.id not in out], [i for i in gone if i in out]
 
 
@@ -594,7 +604,7 @@ def memory_sections(
                     chunk=5,
                 )
             )
-    out.append(_events_section(listed, always, omitted))
+    out.append(_events_section(listed, always, omitted, cid))
     return out
 
 
@@ -615,10 +625,12 @@ def listed_raw(
     return {e.id for e in listed} | {e.id for e in recalled or ()}
 
 
-def _events_section(listed: Sequence[EventRecord], always: set[str], omitted: int) -> B.Section:
+def _events_section(
+    listed: Sequence[EventRecord], always: set[str], omitted: int, own: str = ""
+) -> B.Section:
     return B.Section(
         "EVENTS YOU KNOW ABOUT:\n",
-        [event_line(e) for e in listed],
+        [event_line(e, own) for e in listed],
         "\n\n",
         priority=1,
         keep=ACTOR_KEEP_EVENTS,
@@ -1455,10 +1467,14 @@ MOMENT = {
 # times in 15 turns). NPCs in short games looped outside the finale too; with the actor's own list of what it has
 # asked for (``own_asks``) and this rule on every turn, an actor repeated about half as often (EXP-045). Its last
 # sentence offered "wait and watch" as a way out; on forks the patched NPCs went passive more often (EXP-046.F2), so
-# it now points to acting on the answer (EXP-047).
-ACTOR_NO_REPEAT = """WHAT YOU WANTED SETTLED HAS ALREADY BEEN SAID. Do not put the same demand, offer or question \
-again in other words. Act on what was just said or done to you: take it up, push back once in a new way, do what you \
-said you would do, or go after something else you want."""
+# it now points to acting on the answer (EXP-047). TASK-115.2: it covered what the character asked for, and the
+# repeats were mostly what it had stated, ruled, refused or offered (EXP-124.F3, F4): it now covers what it said.
+ACTOR_NO_REPEAT = f"""WHAT YOU HAVE SAID STANDS. The events marked {OWN_MARK} are your own: what you stated, ruled, \
+warned, refused, offered or set as terms there has been said, and those present heard it. Do not say it again in full, \
+and do not put the same demand, offer or question again in other words. When it bears on this beat, point to it in a \
+few words and add only what is new, or act on it; if you are asked for it again, answer in one short line. Act on \
+what was just said or done to you: take it up, push back once in a new way, do what you said you would do, or go \
+after something else you want."""
 
 
 def actor_user(
@@ -1503,7 +1519,7 @@ def actor_user(
             *([held] if held is not None else []),
             B.Section(  # after the stable prefix: this list changes every beat
                 "OLDER EVENTS YOU NOW RECALL (brought to mind by what is happening):\n",
-                [event_line(e) for e in recalled or ()],
+                [event_line(e, cid) for e in recalled or ()],
                 "\n\n",
                 priority=2,
                 keep=ACTOR_KEEP_RECALLED,

@@ -17,6 +17,7 @@ from . import entities as E
 from . import gauges as G
 from . import places as PL
 from . import scene_clock as SC
+from . import wording as W
 from .enums import (
     OPEN_MILESTONES,
     STORY_KINDS,
@@ -1513,4 +1514,47 @@ def actor_problems(game: GameState, cid: str, p: ActorProposal) -> list[str]:
                     f"{name_of(game, cid)} does; what {player} does, says or feels is the player's to decide"
                 )
                 break
-    return problems
+    return problems + restated_problems(game, cid, p)
+
+
+# TASK-115.3: a speech that says again one of the character's own earlier lines, by EXP-124.F1's measure (8 words or
+# more; this share of them in three-word runs of one earlier line, and this share of its content words in it). The
+# mark and the rule (TASK-115.1, .2) moved the actor little on Haiku; the check sends such a speech back once.
+RESTATED_MIN, RESTATED_RUN3, RESTATED_CONTENT = 8, 0.35, 0.6
+_SUMMARY_SPEECH = re.compile(
+    r"(?:^|\s)says: (.*?)(?:\s\*[^*]*\*)?$", re.DOTALL
+)  # in an actor step's summary
+
+
+def own_lines(game: GameState, cid: str) -> list[tuple[int, str]]:
+    """What ``cid``'s actor said on earlier turns: the speech in its steps' summaries (``stages.actors``), which saves
+    keep."""
+    out = []
+    for e in game.transcript:
+        st = e.step
+        if (
+            e.turn < game.turn
+            and st
+            and st.name == f"actor:{cid}"
+            and (m := _SUMMARY_SPEECH.search(st.summary))
+        ):
+            out.append((e.turn, m.group(1).strip()))
+    return out
+
+
+def restated_problems(game: GameState, cid: str, p: ActorProposal) -> list[str]:
+    said = (p.speech_intent or "").strip()
+    if len(W.words(said)) < RESTATED_MIN:
+        return []
+    for turn, line in reversed(own_lines(game, cid)):
+        sh = W.shares(said, line)
+        if sh.run3 >= RESTATED_RUN3 and sh.content >= RESTATED_CONTENT:
+            return [
+                (
+                    f"speech_intent says again what {name_of(game, cid)} already said at T{turn} "
+                    f'("{line[:160]}"): that stands, and those present heard it. Do not say it again: point to it '
+                    "in a few words and say only what is new, or act on it; if you were asked for it again, answer "
+                    "in one short line"
+                )
+            ]
+    return []
