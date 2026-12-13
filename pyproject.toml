@@ -1,6 +1,6 @@
 [project]
 name = "agentic-tavern"
-version = "0.6.13"
+version = "0.6.14"
 description = "Interactive fiction from character cards: a planner model runs the story, a writer model narrates it"
 readme = "README.md"
 requires-python = ">=3.14"
