@@ -706,13 +706,20 @@ def commit(
     c = of(game)
     before = day(c)
     minutes, label_step, by, skip = turn_step(game, res, action, moved=moved)
+    # on the player's skip the times the answer sets are placed on the clock as it stands before the skip, as its own
+    # until reads them (TASK-110's smoke: 'RELEASE, five weeks from now', set with the skip to the night before it,
+    # was put five weeks after the skip's landing); on any other turn after the beat's step ('nine minutes left' is
+    # said at its end)
+    setting = [n for ts in res.times_set if (n := _set(game, c, ts))] if skip else []
     s = advance(game, minutes, step=label_step, by=by, players=skip)
+    if not skip:
+        setting = [n for ts in res.times_set if (n := _set(game, c, ts))]
     notes = [
         f"clock +{s.minutes} min ({s.step})"
         + (f", {s.held} min held: {_held_by(game, skip)}" if s.held else "")
     ]
     notes += _done(game, c, res.times_done)
-    notes += [n for ts in res.times_set if (n := _set(game, c, ts))]
+    notes += setting
     notes += _passed(game, c)
     if text := _show(game, c):
         notes.append(f"time → {text}")
