@@ -8994,6 +8994,14 @@
               }
             ]
           },
+          "checked": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Checked",
+            "type": "array"
+          },
           "error": {
             "default": "",
             "title": "Error",
@@ -9039,6 +9047,7 @@
           "kind",
           "manual",
           "added",
+          "checked",
           "brief",
           "character",
           "backstory",

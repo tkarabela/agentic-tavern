@@ -6396,6 +6396,11 @@ export interface components {
       brief: string;
       character: components["schemas"]["CharacterRecord-Output"] | null;
       /**
+       * Checked
+       * @default []
+       */
+      checked: string[];
+      /**
        * Error
        * @default
        */

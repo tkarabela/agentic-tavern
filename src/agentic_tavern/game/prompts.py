@@ -66,6 +66,8 @@ from .world import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from pydantic import BaseModel
+
     from agentic_tavern.models import Milestone
 
     from .llm_schemas import (
@@ -1455,26 +1457,73 @@ Sources, in order of authority:
 1. THE PLAYER'S DESCRIPTION is canon: the player has authority over the people they bring into the story. \
 Everything it states is true and must be in the record (name, traits, past, relationships, secrets, wants), even \
 where you would have chosen otherwise. Build the rest around it.
-2. The story so far. What the story records stands: never contradict it. The person has not appeared in it.
+2. The story so far and the records of the people in it. What they state stands: never contradict it. The person \
+has not appeared in it.
 3. The world and the characters they are tied to: fill every remaining gap plausibly, with a past, motives and \
 secrets that give them something to do in this story.
 
 Rules:
 - name: their full name (the description's, if it gives one); never the name of someone already in THE CAST.
 - Only describe this person. Other characters appear in relationships and in backstory events.
+- Keep the description's facts as it states them, and which way they run: who owes whom, who left whom. What the \
+description says the player does not know stays unknown to the player: it may be this person's secret, never part \
+of an event the player took part in or witnessed.
+- Fit the story's facts and dates. Read the world, the records and the story so far before you invent: a past must \
+fit their ages, the years they name, where they were and what they could do (someone alone or out of reach then \
+cannot be in an event with this person; someone too young then cannot have done it). Do not move or restate the \
+story's state (a claim filed, a deal made, who knows what): what the story says has not happened has not happened.
+- Leave the story's open questions open. What the story keeps unsaid or unsolved (who someone is, why something \
+happened, who is behind a mark or a plot) stays unsaid: never settle it in the record or the events. Give this \
+person a stake in it, or a guess, or a piece of it marked as their belief.
 - Knowledge is epistemic: list what THIS person knows; put important blind spots in knowledge_limits. Mark facts \
-from the description as provenance 'card', your extrapolations as 'inferred'. They know nothing of what happened in \
-the story so far unless they would plausibly have heard of it.
+from the description as provenance 'card', everything you invent as 'inferred'. They know nothing of what happened \
+in the story so far unless they would plausibly have heard of it.
 - backstory_events: what happened before the story that shapes them now, above all their shared past with \
-characters already in the story where it fits, each with who knows about it first-hand. It must fit those \
-characters' records (RELATED CHARACTERS): add to their past, never change what their records state.
-- The player: stance_toward_player, history_with_player and beliefs_about_player hold only what this person could \
-plausibly know. Never invent the player's past, possessions or relationships, or decide their feelings or choices; \
-a backstory event may involve '{PLAYER_ID}' only as far as the description states it.
-- whereabouts: where they are now, out of the player's sight, and what they are doing; not where the player is.
+characters already in the story where it fits. It must fit those characters' records (RELATED CHARACTERS): add to \
+their past, never change what their records state. actor_ids: who did it, this person among them when they did; \
+witness_ids: who saw it or was told it at the time. Nobody else knows it: list only those who could.
+- The player: write nothing about the player that the description and the story do not state. Not their past, \
+family, home, skills, possessions or other relationships; not what they did, felt, said, chose or owe; not what came \
+of their tie with this person since (stayed close, lost touch, never spoke again). history_with_player is the \
+description's tie in a sentence, no more; an event with '{PLAYER_ID}' holds only what the description states. \
+stance_toward_player and beliefs_about_player are this person's own view and may be wrong, but are not new facts.
+- Keep the record consistent with itself and with its events: what they did, know, believe and do not know agree.
+- whereabouts: where they are now and what they are doing, somewhere the player is not: not in the place of WHERE \
+THINGS STAND, nor in a room, hall, gallery or ship that is part of it, nor within sight or hearing of the scene. \
+Never make them one of the people already in the scene or named in it.
 - voice.sample_lines: 2-3 short lines in their voice, in the story's language.
 - Use character ids as listed in THE CAST; '{PLAYER_ID}' is the player.
 - Respect the player's tone preferences and content boundaries."""
+
+
+ADD_CHARACTER_CHECK_SYSTEM = f"""You check the work of the Casting agent of an interactive-fiction engine. The player \
+added a person to the story who is not in it yet (THE PLAYER'S DESCRIPTION is canon), and the agent wrote their \
+record, where they are now and their backstory events. Read the material it was given and its ANSWER, and list \
+every problem of these kinds, quoting the answer's words:
+
+- description: something the description states is missing from the answer or turned round (who owes whom, who \
+left whom, what the player does not know), or a person or role it names is replaced by someone else.
+- contradiction: the answer clashes with the world, a character's record, the story so far or its current state: \
+dates and ages that do not fit, someone in an event who could not have been there or done it (alone, out of reach, \
+too young), or something treated as done, sent, filed or known that the story says has not happened or is private \
+to the people in the scene.
+- open_question: the answer settles what the story keeps open or unsaid (who someone is, why something happened, \
+who is behind a mark or plot) instead of leaving it open.
+- player: the answer states anything about the player ('{PLAYER_ID}') that the description and the story do not: \
+their past, family, home, skills or possessions, what they did, felt, said, chose or owe, or how their tie with this \
+person went since. This person's own view of the player is fine when it is plainly a view.
+- present: the answer puts the person where the player is now (WHERE THINGS STAND), in a part of that place, within \
+sight or hearing of the scene, or makes them someone already in the scene or named in it.
+- ids: an event's actor_ids or witness_ids list someone who, by the event's own words, did not do or see it, or \
+leave out this person from an event they did or saw.
+- inconsistent: the record contradicts itself or its events (what they did, know, believe, do not know).
+
+Report only real problems, each once, with what would fix it. An answer that is sound gets an empty list."""
+
+
+def add_character_check_user(casting_user: str, answer: BaseModel) -> str:
+    """TASK-116.3: the casting check's prompt: what the casting call was given, and its answer."""
+    return f"{casting_user}\n\nTHE ANSWER:\n{answer.model_dump_json(indent=1)}"
 
 
 def add_character_user(game: GameState, description: str) -> str:

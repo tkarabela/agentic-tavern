@@ -16,7 +16,7 @@ from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import EventSource, StepKind
 from agentic_tavern.game.ids import cast, is_adhoc, resolve
 from agentic_tavern.game.knowledge import known, mentioning
-from agentic_tavern.game.llm_schemas import AddedCharacter, Promotion
+from agentic_tavern.game.llm_schemas import AddedCharacter, CastingCheck, Promotion
 from agentic_tavern.game.record_lane import queue_seed
 from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import PromoteStep
@@ -25,6 +25,8 @@ from agentic_tavern.models import CastRole, CharacterRecord
 from agentic_tavern.util import unique_id
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from agentic_tavern.game.context import TurnContext
     from agentic_tavern.game.state import GameState
 
@@ -166,6 +168,34 @@ def added_id(game: GameState, name: str) -> str:
     return unique_id(name, {c.id for c in cast(game)}, fallback="npc")
 
 
+def casting_check(
+    game: GameState, ctx: TurnContext, casting_user: str, trace: list, found: list[str]
+) -> Callable[[AddedCharacter], Awaitable[list[str]]]:
+    """TASK-116.3: the check of an added person's record, a model's reading (as TASK-088's): the problems it finds
+    are shown to the casting call once to fix (``LLMClient.structured``'s ``check``). ``found`` collects them for the
+    step. A failed check finds nothing: the record stands as it is."""
+
+    async def check(p: AddedCharacter) -> list[str]:
+        try:
+            res = await ctx.planner.structured(
+                stage="promote",
+                label="add character: check",
+                system=P.system(game, P.ADD_CHARACTER_CHECK_SYSTEM),
+                user=P.add_character_check_user(casting_user, p),
+                output=CastingCheck,
+                trace=trace,
+                temperature=0.2,
+                session=game.game_id,
+            )
+        except Exception:  # noqa: BLE001 - the check is a help, never a failure
+            return []
+        problems = [f"{x.kind}: {x.problem.strip()}" for x in res.problems if x.problem.strip()]
+        found.extend(problems)
+        return problems
+
+    return check
+
+
 async def add_character(game: GameState, ctx: TurnContext, description: str) -> str:
     """TASK-116.3: invent the person the player describes (canon), not yet in the story, and give them an actor.
     They are placed nowhere: the director sees them apart (``prompts.not_yet_met_section``) and brings them in
@@ -173,16 +203,18 @@ async def add_character(game: GameState, ctx: TurnContext, description: str) -> 
     async with step(game, StepKind.PROMOTE, title=f"Add character · {ADDED_NAME}") as st:
         data = PromoteStep(manual=True, added=True, brief=description.strip())
         st.data = data.model_dump()
+        user = P.add_character_user(game, description)
         try:
             p = await ctx.planner.structured(
                 stage="promote",
                 label="add character",
                 system=P.system(game, P.ADD_CHARACTER_SYSTEM),
-                user=P.add_character_user(game, description),
+                user=user,
                 output=AddedCharacter,
                 trace=st.calls,
                 temperature=0.7,
                 require=("name", "summary", "traits"),
+                check=casting_check(game, ctx, user, st.calls, data.checked),
                 session=game.game_id,
             )
         except Exception as exc:

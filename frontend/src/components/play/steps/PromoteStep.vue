@@ -45,6 +45,7 @@ defineProps<{ data: StepOf<"promote"> }>();
       <KvRow label="Long-term goals"><PlainList :items="data.character.goals.long_term" /></KvRow>
       <KvRow label="Secrets"><PlainList :items="data.character.secrets" /></KvRow>
       <KvRow v-if="data.backstory.length" label="Backstory"><PlainList :items="data.backstory" /></KvRow>
+      <KvRow v-if="data.checked.length" label="The check found"><PlainList :items="data.checked" /></KvRow>
     </dl>
   </details>
 </template>

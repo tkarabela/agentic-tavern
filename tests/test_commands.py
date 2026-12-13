@@ -17,6 +17,8 @@ from agentic_tavern.game.enums import ActionKind, ArcState, EntryKind, GameMode
 from agentic_tavern.game.ids import profiled, register, waiting_ids
 from agentic_tavern.game.llm_schemas import (
     AddedCharacter,
+    CastingCheck,
+    CastingProblem,
     ChapterOutcome,
     PastEvent,
     PlayerAction,
@@ -241,6 +243,29 @@ def test_a_failed_add_character_adds_nobody(game):
     assert game.transcript[-1].step.title == f"Add character · {promote.ADDED_NAME}"
 
 
+def test_the_casting_check_reads_the_answer_against_what_the_call_was_given(game):
+    found: list[str] = []
+    trace: list = []
+    problem = CastingProblem(kind="player", problem="'Kael owes her money': not in the description")
+    planner = FakeLLM(
+        {"promote": [CastingCheck(problems=[problem, CastingProblem(kind="ids", problem=" ")])]}
+    )
+    given = "THE PLAYER'S DESCRIPTION (canon): Vera"
+    check = promote.casting_check(game, models(planner), given, trace, found)
+    assert (
+        asyncio.run(check(vera())) == [f"player: {problem.problem}"] == found
+    )  # an empty problem is dropped
+    prompt = trace[0].messages[0]["content"]
+    assert prompt.startswith(given) and "SECRET-sold-the-player-out-once" in prompt
+    # a failed check finds nothing: the record stands
+    assert (
+        asyncio.run(
+            promote.casting_check(game, models(FakeLLM({"promote": []})), "", [], [])(vera())
+        )
+        == []
+    )
+
+
 # --- the replay -----------------------------------------------------------------------------------------------------
 
 
@@ -249,12 +274,26 @@ def test_a_game_with_both_commands_replays_identically(game, tmp_path):
     planner = Scripted(
         PLANNER,
         {
-            "promote": _json(vera()),
+            "promote": _json(
+                vera(whereabouts="behind the bar"),
+                CastingCheck(
+                    problems=[
+                        CastingProblem(kind="present", problem="'behind the bar': where Kael is")
+                    ]
+                ),
+                vera(),  # the answer shown back once with the problem, fixed
+                CastingCheck(),
+            ),
             "outcome": _json(ChapterOutcome(outcome="Kael pressed Lucy for the shard.")),
         },
     )
     ctx = TurnContext(Models(planner, planner), settings)
-    asyncio.run(promote.add_character(game, ctx, DESCRIPTION))
+    cid = asyncio.run(promote.add_character(game, ctx, DESCRIPTION))
+    assert game.npc_state[cid].whereabouts.startswith("at her stall")  # the fixed answer
+    st = game.transcript[-1].step
+    data = step_data(st.name, st.data)
+    assert isinstance(data, PromoteStep)
+    assert data.checked == ["present: 'behind the bar': where Kael is"]
     asyncio.run(run_pending(game, ctx))
     game.last_action = LastAction(
         kind=ActionKind.CLOSE
