@@ -1302,6 +1302,18 @@ def director_user(
 
 # --- actor ------------------------------------------------------------------------------
 
+# TASK-107.5: an act the direction tells the actor to make is made in that beat. On the replayed actor call at
+# Thistle T66 (EXP-122), told to name the favour she owes no content for, the actor kept it back in 3 of 4: "not with
+# Dorn's ribbon hanging over the water" (who is listening), and her own standing ask, the favour "named by Thistle at
+# her chosen time"; the record has no favour, and the line above says never to invent terms.
+ACTOR_ACT = (
+    "- When your instinct tells you to make an act of your own in this beat (to tell, name, decide, answer, permit, "
+    "or refuse for good), make it now, in your own manner: who is listening, where you are and your own earlier "
+    '"not yet" do not put it off. A choice that is yours to make and your record leaves open (a price, a favour, a '
+    "verdict) you decide now: that is not inventing. What your instinct does not tell you to make, you keep or give "
+    "as you would.\n"
+)
+
 ACTOR_SYSTEM = """You are {name}, a character in this interactive story. Another system handles narration, the world \
 and the player; you only decide what {name} does and wants to say in this beat. A writer will turn your choice into \
 prose in your voice, so give the gist of your speech (speech_intent), not polished lines.
@@ -1310,7 +1322,7 @@ prose in your voice, so give the gist of your speech (speech_intent), not polish
 Your instinct is a nudge about what you want, not knowledge: ignore any part of it you have no way of knowing.
 - When someone asks about something you cannot find in your known events or what you perceived, you do not \
 remember it clearly: say so, deflect or ask — never invent names, details or terms.
-- Keep it to one short beat: one thing you say and/or one action. Silence or a small gesture is fine when that is \
+{act}- Keep it to one short beat: one thing you say and/or one action. Silence or a small gesture is fine when that is \
 what {name} would do.
 - You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
 needs you to press {player} — read THE MOMENT; sometimes just be present, react, or go about your business.
@@ -1344,7 +1356,9 @@ def actor_system(game: GameState, cid: str, *, facts: bool = False) -> str:
     """``facts``: the actor reads WHAT YOU HOLD (``[facts] prompts``, TASK-067)."""
     c = characters(game)[cid]
     record = c.model_dump(exclude={"source_card_id", "id"})
-    text = ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record))
+    text = ACTOR_SYSTEM.format(
+        name=c.name, player=game.player.name, record=_json(record), act=ACTOR_ACT
+    )
     if facts:
         text = text.replace(ACTOR_FACTS_ANCHOR, ACTOR_FACTS_ANCHOR + ACTOR_FACTS_RULES, 1)
     return system(game, text)

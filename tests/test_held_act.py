@@ -112,3 +112,10 @@ def test_the_arc_planner_sees_what_was_carried_already(game):
 def test_with_nothing_carried_the_arc_planner_s_list_is_as_before(game):
     _arc(game, Milestone(id="m1", title="Step", completion_condition="Lucy names the price."))
     assert '"carried_over_before"' not in P.chapter_user(game)
+
+
+def test_the_actor_makes_an_act_its_direction_tells_it_to_make(game):
+    text = P.actor_system(game, "lucy")
+    assert P.ACTOR_ACT in text
+    assert "who is listening, where you are and your own earlier" in text
+    assert text.index("never invent names, details or terms.") < text.index(P.ACTOR_ACT)
