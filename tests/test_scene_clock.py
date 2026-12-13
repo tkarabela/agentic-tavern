@@ -370,7 +370,12 @@ def test_a_skip_that_names_no_more_than_its_time_goes_as_before(game):
 def test_a_skip_whose_day_the_clock_cannot_place_is_logged_unread(game):
     at(game, "10:38 a.m.")  # no weekday named
     on(game, 1, 14 * H + 17)
-    for label in ("2 p.m. on the fifteenth", "Friday, 6 p.m.", "9 a.m. the day after the gala"):
+    for label in (
+        "2 p.m. on the fifteenth",
+        "Friday, 6 p.m.",
+        "9 a.m. the day after the gala",
+        "the night before release",  # no time set for the release (TASK-108 rung 3)
+    ):
         target, read = SC.until_of(game, label)
         assert target == SC.time_of(game, label) and read == "its day unread"
     play(game, step("until", until="2 p.m. on the fifteenth"), sleeps())

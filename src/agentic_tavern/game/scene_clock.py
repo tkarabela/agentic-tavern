@@ -579,7 +579,11 @@ def until_of(game: GameState, text: str, setting: Sequence[TimeSet] = ()) -> tup
         return found
     at = time_of(game, text)
     if at is not None and (
-        _UNPLACED_DAY.search(text) or (T.weekday(text) >= 0 and not _places_a_day(game, c, text))
+        _UNPLACED_DAY.search(text)
+        or (T.weekday(text) >= 0 and not _places_a_day(game, c, text))
+        or (
+            _BEFORE_AFTER.search(text) and _what_words(text)
+        )  # TASK-108 rung 3: an event with no time set
     ):
         return at, "its day unread"
     return at, ""
