@@ -22,7 +22,7 @@ from agentic_tavern.game.llm_schemas import (
 from agentic_tavern.game.migrations import load_game
 from agentic_tavern.game.planner_checks import adjudication_problems
 from agentic_tavern.game.stages.commit import commit
-from agentic_tavern.game.state import GameState
+from agentic_tavern.game.state import Appointment, GameState
 
 
 def at(game: GameState, time: str) -> None:
@@ -292,6 +292,124 @@ def test_an_until_that_names_no_time_is_asked_again(game):
     at(game, "Late evening")
     res = step("until", until="whenever")
     assert any("names no time" in p for p in adjudication_problems(game, {}, res, sleeps()))
+
+
+# --- a skip goes as far as its label says (TASK-108) ----------------------------------------------------------------
+
+H = 60
+RELEASE = "RELEASE, a Sunday five weeks out, written on the board"
+
+
+def on(game: GameState, d: int, minute: int) -> int:
+    """The clock moved on by the player's skips to ``minute`` of game day ``d``; returns the minute."""
+    c = SC.of(game)
+    SC.advance(game, d * T.DAY + minute - SC.now(c), step="skip", by="player", players=True)
+    assert SC.day(c) == d
+    return SC.now(c)
+
+
+@pytest.mark.parametrize(
+    ("turn", "d", "minute", "label", "released", "minutes"),
+    [
+        # EXP-122.F3, SOLSTICE (the opening named no weekday): a span, a numbered day, the release by its words
+        (
+            "S34",
+            3,
+            10 * H + 10,
+            "9 a.m. three weeks later, the morning of the Haeundae shoot",
+            False,
+            30170,
+        ),
+        ("S35", 4, 9 * H, "6 p.m., three weeks later", False, 30780),
+        ("S45", 4, 20 * H + 19, "the night before release", False, 49106),  # set in the same answer
+        ("S46", 4, 22 * H + 45, "the night before release", True, 48960),
+        ("S50", 6, 10 * H + 25, "9 p.m., the night before the release", True, 46715),
+        ("S51", 6, 21 * H, "8 a.m. on day 40, the release morning", True, 46740),
+        ("S54", 8, 8 * H + 4, "the morning of release day, day 40", True, 44696),
+        ("S56", 8, 10 * H + 30, "8 a.m. Sunday, the release day", True, 44490),
+        ("S57", 9, 8 * H, "8 a.m. on the Sunday release day, day 40", True, 43200),
+        ("S58", 10, 8 * H, "8 a.m. on day 40, the morning of release day", True, 41760),
+        # The Orison: a numbered day ahead, and one that is today, a minute gone by
+        ("O66", 3, 8 * H + 4, "8:03 a.m. on the fourth day (one minute ago)", False, 0),
+        ("O77", 5, 8 * H, "8 a.m. the eighth day", False, 2880),
+        ("O78", 6, 8 * H, "8:00 a.m. the tenth day", False, 4320),
+    ],
+)
+def test_a_skip_goes_as_far_as_its_label_says(game, turn, d, minute, label, released, minutes):
+    """EXP-122.F3: each of these took a day at most (the next coming of its time of day)."""
+    at(game, "10:38 a.m.")
+    t = on(game, d, minute)
+    setting = []
+    if released:  # a5, set at T45 as 'five weeks from now, Sunday': day 40, 22:45
+        SC.of(game).appointments.append(
+            Appointment(id="a5", what=RELEASE, at=39 * T.DAY + 22 * H + 45)
+        )
+    else:
+        setting = [TimeSet(what=RELEASE, at="five weeks from now, Sunday")]
+    target, _ = SC.until_of(game, label, setting if turn == "S45" else [])
+    assert target is not None and target - t == minutes
+
+
+def test_a_skip_that_names_no_more_than_its_time_goes_as_before(game):
+    at(game, "10:38 a.m.")
+    t = on(game, 2, 21 * H)
+    for label in (
+        "10 p.m. the third day",
+        "the next morning",
+        "6 p.m.",
+        "dawn",
+        "the end of the three-day fair, 11 p.m.",
+    ):
+        assert SC.until_of(game, label) == (
+            SC.time_of(game, label),
+            "" if "third" not in label else "day 3",
+        )
+    assert SC.until_of(game, "in twenty minutes") == (t + 20, "")
+
+
+def test_a_skip_whose_day_the_clock_cannot_place_is_logged_unread(game):
+    at(game, "10:38 a.m.")  # no weekday named
+    on(game, 1, 14 * H + 17)
+    for label in (
+        "2 p.m. on the fifteenth",
+        "Friday, 6 p.m.",
+        "9 a.m. the day after the gala",
+        "the night before release",  # no time set for the release (TASK-108 rung 3)
+    ):
+        target, read = SC.until_of(game, label)
+        assert target == SC.time_of(game, label) and read == "its day unread"
+    play(game, step("until", until="2 p.m. on the fifteenth"), sleeps())
+    assert SC.of(game).steps[-1].step == "until '2 p.m. on the fifteenth' (its day unread)"
+
+
+def test_a_skip_past_the_longest_is_held_and_says_so(game):
+    at(game, "10:38 a.m.")
+    game.turn += 1
+    s, _, notes = SC.commit(game, step("until", until="8 a.m. on day 400"), sleeps(), moved=False)
+    assert s.minutes == SC.LONGEST and s.held > 0
+    assert notes[0].endswith("min held: a skip goes 365 days at most")
+    assert SC.day(SC.of(game)) == 365
+
+
+def test_a_skip_to_a_time_set_goes_to_its_day(game):
+    at(game, "10:38 a.m.")
+    res = step("minutes")
+    res.times_set = [TimeSet(what="the gala at the old theatre", at="in three days, at 7 p.m.")]
+    play(game, res)
+    t = SC.now(SC.of(game))
+    assert SC.until_of(game, "the morning of the gala") == (3 * T.DAY + 9 * H, "[a1]")
+    assert SC.until_of(game, "9 a.m. the day after the gala") == (
+        4 * T.DAY + 9 * H,
+        "[a1], the day after",
+    )
+    assert SC.until_of(game, "the gala") == (3 * T.DAY + 19 * H, "[a1]")
+    assert SC.until_of(game, "the dinner") == (None, "")  # names no time set: as before, no time
+    play(game, step("until", until="the night before the gala"), sleeps())
+    s = SC.of(game).steps[-1]
+    assert (s.minutes, s.step) == (
+        2 * T.DAY + 22 * H + 45 - t,
+        "until 'the night before the gala' ([a1], the day before)",
+    )
 
 
 # --- undo and forks ------------------------------------------------------------------------------------------------
