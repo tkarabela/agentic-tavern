@@ -477,6 +477,35 @@ def test_a_skip_to_the_day_before_an_event_with_no_time_is_sent_back(game):
     assert not SC.problems(game, step("until", until="the next morning"), asked)
 
 
+def test_a_time_set_with_the_skip_to_it_is_placed_before_the_skip(game):
+    """TASK-110's smoke: the release set 'five weeks from now, Sunday' in the answer that skips to the night before it
+    was placed five weeks after the landing; on the player's skip the answer's times are placed before the step, as
+    its until reads them. On another turn a time is still placed after the beat's step."""
+    at(game, "10:38 a.m.")
+    on(game, 4, 20 * H + 19)
+    res = step("until", until="Saturday night, the night before release")
+    res.times_set = [TimeSet(what=RELEASE, at="five weeks from now, Sunday")]
+    play(game, res, skips("end the scene, skip to the night before release"))
+    c = SC.of(game)
+    release = next(a for a in c.appointments if a.what == RELEASE)
+    assert SC.day(c, release.at) == 4 + 35 and 0 < release.at - SC.now(c) < T.DAY
+
+
+def test_the_night_before_a_time_set_is_read_before_a_span_beside_it(game):
+    """TASK-110's fork 45c: 'the night before release, five weeks from now' went by the span to the release's own
+    night, a day late and past the release set in the same answer."""
+    at(game, "10:38 a.m.")
+    t = on(game, 4, 20 * H + 19)
+    setting = [TimeSet(what=RELEASE, at="five weeks from now, Sunday")]
+    landed, read = SC.until_of(game, "the night before release, five weeks from now", setting)
+    assert landed is not None and SC.day(SC.of(game), landed) == 4 + 34 and "the day before" in read
+    # fork 45d: a weekday before it is the day before too
+    landed, read = SC.until_of(game, "10 p.m., the Saturday before release", setting)
+    assert landed is not None and SC.day(SC.of(game), landed) == 4 + 34 and "the day before" in read
+    span, _ = SC.until_of(game, "9 a.m. three weeks later")  # a span alone: as before
+    assert span is not None and span - t > 20 * T.DAY
+
+
 # --- undo and forks ------------------------------------------------------------------------------------------------
 
 

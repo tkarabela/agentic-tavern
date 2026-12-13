@@ -208,6 +208,60 @@ def test_ooc_skip_time_closes_the_scene_and_softens_the_next_director(game):
     assert game.pending_ooc == ""
 
 
+def _adjudicator_prompt(game) -> str:
+    adj = next(
+        e.step
+        for e in reversed(game.transcript)
+        if e.kind == "step" and e.step.name == "adjudicator"
+    )
+    return adj.calls[0].messages[-1]["content"]
+
+
+def test_a_skip_asked_with_the_scenes_end_is_the_players_skip(game):
+    """TASK-110: '((end the scene, skip to ...))' filed as end_scene is filed as the skip in code: the adjudicator is
+    given the skip's note, and the clock takes its until as the player's (as end_scene, it held the step to an hour
+    and the check refused the until)."""
+    ooc_turn(
+        game,
+        "end_scene",
+        "end the scene, skip to the next morning",
+        Adjudication(
+            beat_sheet=sheet(),
+            scene_closed=True,
+            scene_update=SceneUpdate(elapsed="until", until="next morning"),
+            turn_summary="Night passes.",
+        ),
+    )
+    prompt = _adjudicator_prompt(game)
+    assert "TO SKIP AHEAD IN TIME" in prompt and "TO WRAP UP THIS SCENE" not in prompt
+    assert game.scene.time == "Morning, the next day" and game.pending_ooc == "skip ahead in time"
+    interp = next(
+        e.step for e in game.transcript if e.kind == "step" and e.step.name == "interpreter"
+    )
+    assert "OOC skip_time" in interp.summary and "the model filed end_scene" in interp.summary
+
+
+def test_the_scenes_end_with_a_skip_to_a_place_and_the_chapters_end_are_filed_as_given(game):
+    """TASK-110: a skip to a place names no later time, and the chapter's skip is the arc planner's: as before."""
+    ooc_turn(
+        game,
+        "end_scene",
+        "end the scene here; skip to inside the inn",
+        Adjudication(beat_sheet=sheet()),
+    )
+    assert "TO WRAP UP THIS SCENE" in _adjudicator_prompt(game)
+    assert "TO SKIP AHEAD IN TIME" not in _adjudicator_prompt(game)
+    ooc_turn(
+        game,
+        "end_chapter",
+        "end the chapter; skip to the next morning",
+        Adjudication(beat_sheet=sheet(), turn_summary="Kael goes home to sleep."),
+    )
+    assert "TO END THE CHAPTER HERE" in _adjudicator_prompt(game)
+    assert "TO SKIP AHEAD IN TIME" not in _adjudicator_prompt(game)
+    assert game.arc_state == "awaiting_choice"
+
+
 def test_ooc_steer_is_remembered_and_shown(game):
     planner, _ = ooc_turn(game, "steer", "make Lucy less clingy", Adjudication(beat_sheet=sheet()))
     assert game.ooc_notes == ["make Lucy less clingy"] and "director turn" in planner.calls
