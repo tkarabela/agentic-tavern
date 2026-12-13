@@ -266,6 +266,37 @@ def test_the_actor_rule_is_shown_on_an_ordinary_turn(game):
     assert f"{P.ACTOR_NO_REPEAT}\n\nTHE MOMENT:" in user
 
 
+def test_the_actor_sees_its_own_events_as_said(game):
+    """TASK-115: an event the character acted in is marked as its own and said, for its own actor only; its backstory
+    is not; the rule names the mark and covers what it stated, refused or offered."""
+    game.ledger += [
+        EventRecord(
+            id="t7",
+            turn=7,
+            actor_ids=["lucy"],
+            witness_ids=["lucy", "maine", "player"],
+            description="Lucy states her price: forty crowns, paid tonight.",
+        ),
+        EventRecord(
+            id="lucy.b9",
+            actor_ids=["lucy"],
+            witness_ids=["lucy"],
+            source=EventSource.SEED,
+            description="Lucy once sold a forged deed.",
+        ),
+    ]
+    game.knowledge.setdefault("lucy", []).extend(["t7", "lucy.b9"])
+    game.knowledge.setdefault("maine", []).append("t7")
+    action = PlayerAction(summary="waits")
+    lucy = P.actor_user(game, "lucy", action)
+    assert f"- [t7] {P.OWN_MARK} Lucy states her price: forty crowns, paid tonight." in lucy
+    assert "- [lucy.b9] Lucy once sold a forged deed." in lucy
+    assert "- [t7] Lucy states her price" in P.actor_user(game, "maine", action)
+    assert P.OWN_MARK in P.ACTOR_NO_REPEAT
+    for said in ("stated", "refused", "offered", "terms", "one short line"):
+        assert said in P.ACTOR_NO_REPEAT
+
+
 # --- saves ----------------------------------------------------------------------------------------------------------
 
 

@@ -16,7 +16,7 @@ from agentic_tavern.game.llm_schemas import (
 )
 from agentic_tavern.game.stages import Turn
 from agentic_tavern.game.stages import adjudicator as adjudicator_stage
-from agentic_tavern.game.state import Entry
+from agentic_tavern.game.state import Entry, StepInfo
 from tests.fakes import FakeLLM, models
 
 # the conftest game: player Kael; Lucy and Maine present, Kiwi not
@@ -113,6 +113,38 @@ def test_actors_do_not_decide_what_the_player_does(game):
     assert not problems(action="Kael's glass gets a refill.")  # about the glass
     assert not problems(action='says "Kael, sit down."')  # speech is not narration
     assert not problems(proposed_events=["Lucy blocks the door"])
+
+
+def test_an_actor_saying_again_its_own_earlier_line_is_sent_back(game):
+    """TASK-115.3: the speech against the character's own earlier speech (its actor steps' summaries), on earlier
+    turns only; another character's line, a short line, a pointer back and something new pass."""
+    said = "The price is forty crowns, paid tonight, and not a copper less, Kael."
+
+    def spoke(turn: int, cid: str, text: str) -> None:
+        summary = f"[calm] name the price says: {text} *taps the table*"
+        step = StepInfo(name=f"actor:{cid}", summary=summary)
+        n = len(game.transcript)
+        game.transcript.append(Entry(id=n, seq=n, turn=turn, kind=EntryKind.STEP, step=step))
+
+    def problems(speech: str) -> list[str]:
+        return PC.actor_problems(game, "lucy", ActorProposal(intent="x", speech_intent=speech))
+
+    game.turn = 5
+    spoke(3, "lucy", said)
+    spoke(4, "maine", "I will pay what Lucy asks, forty crowns tonight.")
+    assert PC.own_lines(game, "lucy") == [(3, said)]
+    again = "I said it plainly: the price is forty crowns, paid tonight, and not a copper less."
+    found = problems(again)
+    assert len(found) == 1 and "already said at T3" in found[0]
+    assert not problems("Forty crowns. You heard me.")  # short
+    assert not problems(
+        "My price stands as I gave it. Now, who sent you to my bar?"
+    )  # a pointer, then new
+    assert not PC.actor_problems(  # Maine's own line is not Lucy's
+        game, "maine", ActorProposal(intent="x", speech_intent=again)
+    )
+    spoke(5, "lucy", "Something else entirely that she says this turn, at length and more.")
+    assert PC.own_lines(game, "lucy") == [(3, said)]  # this turn's own step is not an earlier line
 
 
 def test_the_adjudicator_stage_fixes_witnesses_and_shows_rule_breaks_back(game):
