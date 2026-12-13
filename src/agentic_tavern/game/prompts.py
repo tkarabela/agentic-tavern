@@ -1674,10 +1674,13 @@ OOC_ADJUDICATOR = {
     OOCRequest.SKIP_TIME: (
         "\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD IN TIME. Let this beat close the scene "
         "(scene_closed + scene_summary), with scene_update.elapsed until and the time the skip lands at in until "
-        "(and location, if it changes). Nothing dramatic happens to the player during the skip unless already "
-        "established. Check what is already arranged (TIMES SET, arrivals, departures, appointments): anything due "
-        "before the skip lands has happened by then — land the skip at it or show its result, never at a time "
-        "that contradicts it.\n"
+        "(and location, if it changes). When the player asks to skip past the rest of today, until gives the day "
+        "as well as the time: the span in the player's words ('three weeks later, 9 a.m.'), the day by its number "
+        "('8 a.m., day 40'), or an event by its name in TIMES SET ('the night before the release'); an event the "
+        "story has given a time but TIMES SET lacks, set in times_set first. Nothing dramatic happens to the "
+        "player during the skip unless already established. Check what is already arranged (TIMES SET, arrivals, departures, appointments): anything due "
+        "before the skip lands has happened by then — show its result, or, only if the player must meet it, land "
+        "the skip at it and name it in until; never land at a time that contradicts it.\n"
     ),
 }
 

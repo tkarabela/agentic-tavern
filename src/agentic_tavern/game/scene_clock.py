@@ -920,8 +920,9 @@ def planner_lines(game: GameState, viewer: str | None = None) -> str:
 
 def problems(game: GameState, res: Adjudication, action: PlayerAction | None) -> list[str]:
     """What the adjudicator's answer does with the time against the rules: a step of hours that is not the
-    player's, an until that names no time or goes past the day the player may turn to, an id in times_done that is
-    none."""
+    player's, an until that names no time or goes past the day the player may turn to, a skip's until a day or more
+    short of the span the player asked for or on the day before or after an event with no time (TASK-109), an id in
+    times_done that is none."""
     su = res.scene_update
     out = []
     given = "elapsed" in su.model_fields_set
@@ -936,11 +937,27 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
     if given and su.elapsed == Elapsed.HOURS and (skip or journey(action, moved)):
         out += _short_night(game, res)
     if given and su.elapsed == Elapsed.UNTIL and (skip or journey(action, moved)):
-        at = until_of(game, su.until, res.times_set)[0] if su.until.strip() else None
+        at, read = until_of(game, su.until, res.times_set) if su.until.strip() else (None, "")
         if at is None:
             out.append(
                 f"scene_update.elapsed is until, but until ('{su.until}') names no time: give the time the player "
                 "waits for ('dawn', 'the next morning', '6 p.m.'), or elapsed hours"
+            )
+        elif (
+            skip and cal.active(game) is None and (short := _short_of_asked(game, res, action, at))
+        ):
+            out.append(short)
+        elif (
+            read == "its day unread"
+            and (rel := _BEFORE_AFTER.search(su.until))
+            and _what_words(su.until)
+        ):
+            out.append(
+                f"scene_update.until '{su.until}' lands on the {rel[0].lower()} an event the clock has no time for, "
+                "so the skip goes only to its time of day: if the story has said when that event is, set it in "
+                "times_set as the story states it ('five weeks from now, Sunday') and keep until; if it never said, "
+                "make no time up and give the day in until as the span the player asked for ('three weeks later, "
+                "10 p.m.')"
             )
         elif skip and (calendar := cal.active(game)) is not None:
             c = of(game)
@@ -974,6 +991,52 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
         if raw.strip().strip("[]").lower() not in known
     ]
     return out
+
+
+def _asked_to(c: SceneClock, request: str) -> tuple[int, str, str] | None:
+    """TASK-109: where a player's request to skip ahead (their out-of-character words) reaches, when it names a span
+    of a day or more ('skip three weeks ahead', 'skip two days') or a game day by its number ('skip to day 40'): (the
+    clock minute, what was asked, an until that would say it); None when it names neither (a time today, an event, a
+    date: the clock cannot tell how far those are)."""
+    t = now(c)
+    if (span := T.duration(request)) is not None and span >= DAY:
+        words = T.span_words(span)
+        return t + span, words, f"{words} later, 9 a.m."
+    if (d := _named_day(c, request)) is not None and d > day(c):
+        return _next_at(c, t, DAWN, d - day(c)), f"to day {d + 1}", f"8 a.m., day {d + 1}"
+    return None
+
+
+def _short_of_asked(
+    game: GameState, res: Adjudication, action: PlayerAction | None, at: int
+) -> str | None:
+    """TASK-109: the skip's until lands a day or more short of where the player asked to skip to (TASK-108's fork
+    34b: 'skip three weeks ahead', until '12:00', 110 minutes, the noon of a deadline of Bae's), unless until names
+    the time set it stops at, due before then (The Orison T60, 'skip two days', stopped at the Magpie's fuel
+    deadline): the skip passes a time the player need not meet, and the beat shows its result."""
+    request = action.ooc_note.strip() if action is not None else ""
+    c = of(game)
+    if not request or (asked := _asked_to(c, request)) is None:
+        return None
+    goal, words, example = asked
+    if at > goal - DAY:
+        return None
+    t = now(c)
+    label = _what_words(res.scene_update.until)
+    due = [(a.what, a.at) for a in open_appointments(c) if not a.words and t < a.at <= goal]
+    due += [
+        (ts.what, x)
+        for ts in res.times_set
+        if (x := set_time_of(game, ts.at)) is not None and t < x <= goal
+    ]
+    if any(abs(at - x) <= SHOWN_FOR and label & _what_words(what) for what, x in due):
+        return None
+    return (
+        f"the player asked to skip {words} ('{request}'), but scene_update.until '{res.scene_update.until}' lands "
+        f"{T.span_words(at - t)} on: give the day the skip lands on in until ('{example}'). A time set before then "
+        "that the player need not meet has happened by then: show its result in the beat. Only if the player must "
+        "meet it, land the skip at it and name it in until ('12:00, the landlord's deadline')"
+    )
 
 
 def _beat_texts(res: Adjudication) -> list[str]:
