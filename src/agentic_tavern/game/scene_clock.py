@@ -559,7 +559,8 @@ def until_of(game: GameState, text: str, setting: Sequence[TimeSet] = ()) -> tup
     day named by its number or by days from today, as ``set_time_of`` places it (today's time just gone by is now,
     not tomorrow's); a span of days or weeks with a time of day ('9 a.m. three weeks later'), at that time on the day
     the span reaches; a time set in the story that the label names by its words ('the night before release'), open
-    on the clock or set in the same answer (``setting``), on its day or the day before or after; else ``time_of``.
+    on the clock or set in the same answer (``setting``), on its day or the day before or after (the day before or
+    after one is read before a span: TASK-110); else ``time_of``.
     A label whose day the clock cannot place (a date, a weekday it does not know, a numbered day gone by) goes to
     its time of day, and is said to be unread, so the step's log shows it (EXP-122.F3: SOLSTICE's release, 35 days
     out, never came; each skip to it moved the clock to the next 8 a.m.)."""
@@ -573,6 +574,13 @@ def until_of(game: GameState, text: str, setting: Sequence[TimeSet] = ()) -> tup
         if at is not None:
             return max(at, t), f"day {d + 1}"
         return time_of(game, text), "its day unread: gone by"
+    # the day before or after a time set is read before a span beside it (TASK-110's fork 45c: 'the night before
+    # release, five weeks from now' went by the span to the release's own night, a day late and past the release)
+    if (
+        _BEFORE_AFTER.search(text)
+        and (found := _to_time_set(game, c, text, r, setting)) is not None
+    ):
+        return found
     if r is not None and (span := _span_on(text)) is not None:
         return _next_at(c, t, r.minute, day(c, t + span) - day(c, t)), T.span_words(span)
     if (found := _to_time_set(game, c, text, r, setting)) is not None:
