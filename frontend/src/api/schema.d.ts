@@ -4320,6 +4320,11 @@ export interface components {
        */
       addressed_character_ids: string[];
       /**
+       * Asks Act Of Ids
+       * @description ids of characters the player, in character, asks or presses in this input for an act of their own now: to tell or disclose something, name it, decide, answer, permit or give ('Name the favour', 'Approve the deposit in writing', 'Say go'). Not small talk, not a question about what they see. Empty if none.
+       */
+      asks_act_of_ids: string[];
+      /**
        * Bluffs
        * @description Claims the player makes in their spoken words about their own character (what they carry, who they are, their past) that contradict what the player has established: the player profile, what they stated or did earlier, or what this input establishes outside their spoken words (an action, a hidden action, a thought, an OOC note). What the narrator or NPCs said about the player, and unconfirmed items, establish nothing. Each as 'claims ... — the truth: ...'. Empty if none.
        */

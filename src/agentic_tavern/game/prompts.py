@@ -66,6 +66,8 @@ from .world import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from agentic_tavern.models import Milestone
+
     from .llm_schemas import (
         ActorProposal,
         BeatSheet,
@@ -774,7 +776,11 @@ def chapter_pacing(game: GameState, chapter_turns: int, *, slow: bool = False) -
     lines = [
         f"Turns in this chapter: {chapter_turn(game)}{budget}",
         f"Milestones done before the climax: {done} of {total}{main}"
-        + (f"; the climax, {top.id} '{top.title}', is staged by the finale" if top else ""),
+        + (
+            f"; the climax, {top.id} '{top.title}', is staged by the finale{CLIMAX_ASKED}"
+            if top
+            else ""
+        ),
     ]
     if slow:
         lines.append(
@@ -788,14 +794,41 @@ def chapter_pacing(game: GameState, chapter_turns: int, *, slow: bool = False) -
         lines.append(
             "THE ARC IS BEHIND ITS BUDGET: prefer a beat that moves an open main milestone (set its milestone_id), "
             "through what the player is already doing, or abandon a milestone that no longer fits (milestone_updates). "
-            "A minor milestone is never pressed: leave it be."
+            "A minor milestone is never pressed: leave it be." + BEHIND_ACT
         )
     for m, turns in stale_milestones(game):
         lines.append(
             f"MILESTONE {m.id} ('{m.title}') HAS BEEN IN VIEW FOR {turns} TURNS: let this beat land it, or abandon "
-            "it if the story has moved past it."
+            "it if the story has moved past it." + stale_act(game, m)
         )
     return lines
+
+
+# TASK-107: an act of a character's that a milestone waits on is not held back once the player asks for it
+# (EXP-122.F2: the director kept such an act back for a finale that never came, under its own stale and behind-budget
+# alarms; only its own turned direction released it)
+CLIMAX_ASKED = (
+    " (but if the climax is another character's own act and the player asks that character for it, it is not kept "
+    "for the finale: see WHEN THE PLAYER ASKS FOR AN ACT)"
+)
+BEHIND_ACT = (
+    " A milestone whose condition is a character's own act (a disclosure, a decision, an answer, a permission) moves "
+    "only when that character makes it: direct them to make it in this beat, or abandon the milestone."
+)
+
+
+def stale_act(game: GameState, m: Milestone) -> str:
+    """TASK-107.2: the stale alarm names whose act the milestone may wait on, so that the direction to that character
+    lands it in this beat instead of holding it while the scene goal presses it."""
+    cast_ = characters(game)
+    names = [cast_[c].name for c in m.involved_character_ids if c != PLAYER_ID and c in cast_]
+    if not names:
+        return ""
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    return (
+        f" If its condition is an act of {who}'s own, direct that character in this beat to make it, or abandon the "
+        "milestone: never press it in the scene goal while the direction to that character holds it back."
+    )
 
 
 def pacing(game: GameState, chapter_turns: int = 0, *, slow: bool = False) -> str:
@@ -914,6 +947,9 @@ staying in it.
 "if he lies, I leave", "shall we go up?", "may I hold it?") is not done: it goes to pending_acts, not to \
 physical_actions. When OPEN ACTS are shown, keep in pending_acts those still pending, and leave out one this input \
 does, drops or makes moot.
+- A character the player asks or presses, in character, for an act of their own now ("Name the favour", "Approve \
+the deposit in writing", "Say go", "Tell me what the call said") goes in asks_act_of_ids. Asking what they think or \
+see, small talk, or an out-of-character note is not one.
 - Use character ids exactly as listed.
 {NEWCOMERS_RULE} A person the player only mentions, or talks about, is new_people too."""
 
@@ -970,6 +1006,16 @@ the player's own business. The last milestone is the chapter's climax: the final
 done. A chapter has a turn budget (PACING): when the arc falls behind it, prefer beats that move a milestone through \
 what the player is already doing, and abandon a milestone (milestone_updates, status abandoned) that the story has \
 moved past instead of waiting for it.
+- WHEN THE PLAYER ASKS FOR AN ACT, IT IS GIVEN OR REFUSED. When the player, in character, asks or presses a \
+character for an act an open milestone waits on (a disclosure, a decision, an answer, a permission; the climax's \
+included), the direction to that character in this beat is to give it now, or to refuse it for good: a refusal that \
+settles it, with what it costs them or the player, and the milestone abandoned (milestone_updates). Only the first \
+time the player asks may the character name a condition instead: one thing the player can do in this scene (show, \
+pay, swear, fetch), said once in plain words. Once a condition has been named in the story there is no other: when \
+the player meets it, or has already met it or an earlier one, the act is given in that beat. Who is listening, where \
+they stand, and "not yet" are never a condition. Once the player has asked, such an act is never kept back for the \
+finale, for a better moment, or for someone else to leave or arrive. A secret of a character's that no milestone waits on stays theirs \
+to keep.
 - Give private directions to NPCs as wants/attempts, never as scripted lines.
 - An NPC knows only what they witnessed or were told: WHO KNOWS WHAT lists the private events and who knows them, \
 and the player's private_speech is known only to private_to_ids. Never direct an NPC to use, mention or hint at \
@@ -1259,6 +1305,18 @@ def director_user(
 
 # --- actor ------------------------------------------------------------------------------
 
+# TASK-107.5: an act the direction tells the actor to make is made in that beat. On the replayed actor call at
+# Thistle T66 (EXP-122), told to name the favour she owes no content for, the actor kept it back in 3 of 4: "not with
+# Dorn's ribbon hanging over the water" (who is listening), and her own standing ask, the favour "named by Thistle at
+# her chosen time"; the record has no favour, and the line above says never to invent terms.
+ACTOR_ACT = (
+    "- When your instinct tells you to make an act of your own in this beat (to tell, name, decide, answer, permit, "
+    "or refuse for good), make it now, in your own manner: who is listening, where you are and your own earlier "
+    '"not yet" do not put it off. A choice that is yours to make and your record leaves open (a price, a favour, a '
+    "verdict) you decide now: that is not inventing. What your instinct does not tell you to make, you keep or give "
+    "as you would.\n"
+)
+
 ACTOR_SYSTEM = """You are {name}, a character in this interactive story. Another system handles narration, the world \
 and the player; you only decide what {name} does and wants to say in this beat. A writer will turn your choice into \
 prose in your voice, so give the gist of your speech (speech_intent), not polished lines.
@@ -1267,7 +1325,7 @@ prose in your voice, so give the gist of your speech (speech_intent), not polish
 Your instinct is a nudge about what you want, not knowledge: ignore any part of it you have no way of knowing.
 - When someone asks about something you cannot find in your known events or what you perceived, you do not \
 remember it clearly: say so, deflect or ask — never invent names, details or terms.
-- Keep it to one short beat: one thing you say and/or one action. Silence or a small gesture is fine when that is \
+{act}- Keep it to one short beat: one thing you say and/or one action. Silence or a small gesture is fine when that is \
 what {name} would do.
 - You have your own life: when there is an opening, push your own immediate goal forward. But not every beat \
 needs you to press {player} — read THE MOMENT; sometimes just be present, react, or go about your business.
@@ -1301,7 +1359,9 @@ def actor_system(game: GameState, cid: str, *, facts: bool = False) -> str:
     """``facts``: the actor reads WHAT YOU HOLD (``[facts] prompts``, TASK-067)."""
     c = characters(game)[cid]
     record = c.model_dump(exclude={"source_card_id", "id"})
-    text = ACTOR_SYSTEM.format(name=c.name, player=game.player.name, record=_json(record))
+    text = ACTOR_SYSTEM.format(
+        name=c.name, player=game.player.name, record=_json(record), act=ACTOR_ACT
+    )
     if facts:
         text = text.replace(ACTOR_FACTS_ANCHOR, ACTOR_FACTS_ANCHOR + ACTOR_FACTS_RULES, 1)
     return system(game, text)
@@ -1811,7 +1871,7 @@ def adjudicator_user(
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
                 f"PLAYER ({PLAYER_ID}) THIS TURN:\n"
-                f"{action.model_dump_json(indent=1, exclude={'materiality', 'pending_acts'})}\n\n"
+                f"{action.model_dump_json(indent=1, exclude={'materiality', 'pending_acts', 'asks_act_of_ids'})}\n\n"
                 + (
                     "THE PLAYER'S OPEN ACTS (put, not done: nobody carries them out in this beat):\n"
                     + "".join(f"- {pending_line(a)}\n" for a in acts)
@@ -2416,7 +2476,18 @@ question.
 - First re-evaluate the ended chapter as a whole. It may have ended before its milestones were reached: carry over \
 at most 2 unfinished milestones that still matter, with their completion conditions unchanged; the rest of what is \
 unfinished goes on as threads or is dropped. Build on what actually happened and what the player showed interest \
-in — not on what was planned.
+in — not on what was planned. An unfinished milestone marked carried_over_before was carried over already and still \
+did not happen: it is not carried again, under its own title or any other, nor as a part of another milestone or the \
+climax. The new chapter's opening settles it (it happens, or it is refused for good, in time_skip and the scene), or \
+it goes on as a thread.
+- A milestone whose completion condition is another character's own act (they disclose, name, decide, permit or \
+answer something) is planned with that character ready to make it when the player asks for it. The climax's \
+condition is the player character's answer alone, with no other character's act in it; when that answer needs \
+another character's act first (a favour named before it is paid, a figure given before it is signed) and the act \
+has not happened, the act is a milestone of its own before the climax, never taken as done in the climax's \
+condition ("pays the named favour") or left to a thread. No milestone writes a \
+refusal or a hold into its summary or condition: not "still refuses to … until …", nor an act that waits on the \
+player's patience, on time passing, on the character's own choosing or on someone else leaving.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \
 Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
 - arc: a fresh premise, central question, 4 milestones (at most 5; with preconditions and observable completion \
@@ -2863,6 +2934,33 @@ def direction_check_user(
     )
 
 
+_CARRIED_TAG = re.compile(r"\s*\((?:carried|continued)[^)]*\)\s*$", re.IGNORECASE)
+
+
+def _same_milestone(a: Milestone, b: Milestone) -> bool:
+    """The same milestone planned again: its completion condition word for word (the planner carries one "with its
+    completion condition unchanged"), or its title (less a "(carried from …)" tag)."""
+
+    def title(m: Milestone) -> str:
+        return _CARRIED_TAG.sub("", m.title).strip().lower()
+
+    return a.completion_condition.strip() == b.completion_condition.strip() or (
+        bool(title(a)) and title(a) == title(b)
+    )
+
+
+def times_carried(game: GameState, m: Milestone) -> int:
+    """TASK-107.3: how many closes in a row have carried ``m`` (a milestone of the chapter now ending) into its
+    chapter: the earlier chapters, latest first, whose arc has it too. Read from the chapters' arcs, so no mark is
+    kept (EXP-122: SOLSTICE's deposit in four chapters running, Thistle's account of the forgiven debt in three)."""
+    n = 0
+    for c in reversed(game.chapters):
+        if not any(_same_milestone(m, x) for x in c.arc.milestones):
+            break
+        n += 1
+    return n
+
+
 def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     used = set(game.used_surprise_ids)
     npcs = [
@@ -2876,6 +2974,7 @@ def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     unfinished = [
         m.model_dump(include={"id", "title", "summary", "completion_condition"})
         | {"status": game.milestone_status.get(m.id, MilestoneStatus.PENDING)}
+        | ({"carried_over_before": n} if (n := times_carried(game, m)) else {})  # TASK-107.3
         for m in game.arc.milestones
         if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
     ]
