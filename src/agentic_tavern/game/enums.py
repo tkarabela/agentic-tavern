@@ -137,6 +137,7 @@ class ActionKind(StrEnum):
 
     TURN = "turn"
     CHAPTER = "chapter"
+    CLOSE = "close"  # TASK-116.2: the player closed the chapter (``/close-chapter``)
 
 
 class ChapterChoice(StrEnum):

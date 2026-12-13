@@ -36,6 +36,24 @@ def is_adhoc(c: CharacterRecord) -> bool:
 PROFILE_ACTIVE_TURNS = 20
 
 
+def waiting_ids(game: GameState) -> set[str]:
+    """TASK-116.3: the people the player added (``/add-character``) who have not entered the story yet: never
+    present, never seen anywhere, never in an entry's audience or speakers, never acting or speaking."""
+    added = {
+        cid
+        for cid, rt in game.npc_state.items()
+        if rt.added_turn >= 0 and rt.last_spoke_turn < 0 and not rt.seen_turns
+    }
+    if not added:
+        return added
+    added -= {*game.scene.present_character_ids, *game.last_seen}
+    for e in game.transcript:
+        if not added:
+            break
+        added -= {*e.audience, *e.speaker_ids, e.speaker_id}
+    return added
+
+
 def profiled(game: GameState) -> list[CharacterRecord]:
     """The characters whose full profiles the director and the writer are shown: the card's (but name-only ones),
     and the people promoted to actors who are present or acted since ``PROFILE_ACTIVE_TURNS`` before the chapter
@@ -43,12 +61,16 @@ def profiled(game: GameState) -> list[CharacterRecord]:
     while a long game's list of promoted people stops growing."""
     since = game.chapter_start_turn - PROFILE_ACTIVE_TURNS
     present = set(game.scene.present_character_ids)
+    waiting = waiting_ids(
+        game
+    )  # TASK-116.3: the director sees them apart; the writer not until they enter
     return [
         *(c for c in game.base.characters if not is_adhoc(c)),
         *(
             c
             for c in game.extras
             if not is_adhoc(c)
+            and c.id not in waiting
             and (
                 c.id in present
                 or ((rt := game.npc_state.get(c.id)) is not None and rt.last_spoke_turn >= since)

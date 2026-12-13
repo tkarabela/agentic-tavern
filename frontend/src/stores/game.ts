@@ -233,6 +233,9 @@ export const useGameStore = defineStore("game", () => {
       false,
     );
   /** Give a person introduced in play an actor of their own; `brief` (the player's description) is canon. */
+  /** TASK-116.1: a slash command ("/close-chapter", "/add-character <description>"); never sent as a turn. */
+  const command = (text: string) =>
+    act(() => call(client.POST("/api/games/{game_id}/command", { params: path(), body: { text } })), true);
   const makeActor = (characterId: string, brief: string) =>
     act(
       () =>
@@ -294,6 +297,7 @@ export const useGameStore = defineStore("game", () => {
     retryStart,
     swipe,
     makeActor,
+    command,
     edit,
     editBook,
     fork,

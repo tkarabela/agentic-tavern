@@ -246,6 +246,20 @@ class SwipeRequest(BaseModel):
     index: int
 
 
+class CommandRequest(BaseModel):
+    """TASK-116.1: a slash command as the player typed it ('/close-chapter', '/add-character <description>')."""
+
+    text: str
+
+
+class CommandInfo(BaseModel):
+    """TASK-116.1: a slash command the player can give in a staged game."""
+
+    name: str  # without the slash
+    arg: str  # what follows it ('' for nothing)
+    help: str
+
+
 class MakeActorRequest(BaseModel):
     brief: str = ""  # the player's description of the person: canon (traits, past, ties); empty: from the story
 
@@ -303,6 +317,12 @@ class Accepted(BaseModel):
 
 class TurnAccepted(Accepted):
     turn: int
+
+
+class CommandAccepted(Accepted):
+    """TASK-116.1: the command was started in the background."""
+
+    name: str
 
 
 class RerollAccepted(Accepted):

@@ -279,6 +279,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/games/commands": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Commands
+     * @description TASK-116.1: the slash commands a staged game takes.
+     */
+    get: operations["list_commands"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/games/{game_id}": {
     parameters: {
       query?: never;
@@ -394,6 +414,27 @@ export interface paths {
      *     player, backstory events); the brief is canon. Runs in the background, recorded as a step.
      */
     post: operations["make_actor"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/games/{game_id}/command": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Command
+     * @description TASK-116.1: a slash command in a staged game (``GET /api/games/commands`` lists them), carried out as named,
+     *     never played as a turn: 400 for an unknown one or one used wrongly, 409 for a chat game or the wrong moment.
+     */
+    post: operations["run_command"];
     delete?: never;
     options?: never;
     head?: never;
@@ -961,7 +1002,7 @@ export interface components {
      * @description What produced a turn (``LastAction``, replayed by a swipe).
      * @enum {string}
      */
-    ActionKind: "turn" | "chapter";
+    ActionKind: "turn" | "chapter" | "close";
     /** ActorDirection */
     ActorDirection: {
       /**
@@ -2871,6 +2912,40 @@ export interface components {
       step: string;
       /** Turn */
       turn: number;
+    };
+    /**
+     * CommandAccepted
+     * @description TASK-116.1: the command was started in the background.
+     */
+    CommandAccepted: {
+      /**
+       * Accepted
+       * @default true
+       * @constant
+       */
+      accepted: true;
+      /** Name */
+      name: string;
+    };
+    /**
+     * CommandInfo
+     * @description TASK-116.1: a slash command the player can give in a staged game.
+     */
+    CommandInfo: {
+      /** Arg */
+      arg: string;
+      /** Help */
+      help: string;
+      /** Name */
+      name: string;
+    };
+    /**
+     * CommandRequest
+     * @description TASK-116.1: a slash command as the player typed it ('/close-chapter', '/add-character <description>').
+     */
+    CommandRequest: {
+      /** Text */
+      text: string;
     };
     /**
      * CommitStep
@@ -5619,6 +5694,11 @@ export interface components {
     /** NPCRuntime */
     NPCRuntime: {
       /**
+       * Added Turn
+       * @default -1
+       */
+      added_turn: number;
+      /**
        * Current Intent
        * @default
        */
@@ -5648,6 +5728,11 @@ export interface components {
        * @default
        */
       stance_toward_player: string;
+      /**
+       * Whereabouts
+       * @default
+       */
+      whereabouts: string;
     };
     /** NPCUpdate */
     NPCUpdate: {
@@ -6294,6 +6379,11 @@ export interface components {
      *     the player's request (``manual``, with an optional canon ``brief``).
      */
     PromoteStep: {
+      /**
+       * Added
+       * @default false
+       */
+      added: boolean;
       /**
        * Backstory
        * @default []
@@ -8790,6 +8880,62 @@ export interface operations {
       };
     };
   };
+  list_commands: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommandInfo"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
   get_game: {
     parameters: {
       query?: {
@@ -9160,6 +9306,77 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description A turn is running, or the game is in the wrong state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description No usable model config */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  run_command: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        game_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CommandRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommandAccepted"];
         };
       };
       /** @description Bad Request */

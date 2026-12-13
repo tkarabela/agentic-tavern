@@ -47,7 +47,7 @@ from .enums import (
     Purpose,
     ThreadStatus,
 )
-from .ids import cast, is_adhoc, profiled
+from .ids import cast, is_adhoc, profiled, waiting_ids
 from .world import (
     arc_progress,
     behind_budget,
@@ -177,14 +177,20 @@ def characters(game: GameState) -> dict[str, CharacterRecord]:
     return {c.id: c for c in cast(game)}
 
 
+# TASK-116.3: how a person the player added and the story has not met yet is marked for the planners
+NOT_YET_MET = "(added by the player: not in the story yet; nobody here has met them in it)"
+
+
 def introduced_people(game: GameState) -> str:
     """People the story introduced (not on the card), for the planner roles. Not in the shared context: it grows, so
     beyond ``INTRODUCED_TOKENS`` only those present and the most recently active are listed (in the order they came
     into the story)."""
+    waiting = waiting_ids(game)
     lines = [
         f"- id={c.id} | {c.name}"
         + (f" — {c.summary}" if c.summary else "")
         + (" (voiced by the adjudicator)" if is_adhoc(c) else " (an actor)")
+        + (f" {NOT_YET_MET}" if c.id in waiting else "")
         for c in game.extras
     ]
     if B.drop_oldest(lines, INTRODUCED_TOKENS) == 0:
@@ -1213,6 +1219,27 @@ def finale_note(game: GameState, action: PlayerAction | None = None) -> str:
     return f"\n\n{note}"
 
 
+NOT_YET_MET_NOTE = """They are not in the story yet and nobody in it has met them here. Bring one in when the story \
+gives them a way in (an arrival, a message, a meeting your plans set up, someone tied to them bringing them up), and \
+plan for it if it serves the story; not at once, and not only because they are listed."""
+
+
+def not_yet_met_section(game: GameState) -> str:
+    """TASK-116.3: the people the player added who have not entered: their profiles and where they are, for the
+    director ("" when there are none)."""
+    waiting = waiting_ids(game)
+    people = [
+        {"summary": c.summary}
+        | PLY.view(game, c)
+        | {"whereabouts": game.npc_state[c.id].whereabouts}
+        for c in game.extras
+        if c.id in waiting
+    ]
+    if not people:
+        return ""
+    return f"PEOPLE THE PLAYER ADDED (private):\n{_json(people)}\n{NOT_YET_MET_NOTE}\n\n"
+
+
 def director_user(
     game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0, budget: int = 0
 ) -> str:
@@ -1250,6 +1277,7 @@ def director_user(
     others = "".join(f"- {c.id} | {c.name}: {c.summary}\n" for c in brief)
     if others:
         others = f"OTHER PEOPLE IN PLAY (not here lately; profile not shown):\n{others}\n"
+    others += not_yet_met_section(game)  # TASK-116.3
     threads, quiet, closed = director_threads(game)  # TASK-065.4, TASK-080
     quiet = "OPEN THREADS NOT MOVED LATELY:\n" + "\n".join(quiet) + "\n\n" if quiet else ""
     if closed:
@@ -1414,6 +1442,62 @@ a backstory event may involve '{PLAYER_ID}' only if the brief or the story state
 the story's language.
 - Use character ids as listed (or names for people in the story); '{PLAYER_ID}' is the player.
 - Respect the player's tone preferences and content boundaries."""
+
+
+ADD_CHARACTER_SYSTEM = f"""You are the Casting agent of an interactive-fiction engine. The player adds a person to \
+this story who is not in it yet: someone from their past, a villain not yet met, a relation or rival of a character, \
+whoever THE PLAYER'S DESCRIPTION says. You invent them, and build what the engine builds for a card's characters \
+when it reads the card: their PRIVATE character record, how they see the player, the backstory events behind them, \
+and where they are now, so an actor model can portray them faithfully once they enter. They do not enter now: the \
+story brings them in later.
+
+Sources, in order of authority:
+1. THE PLAYER'S DESCRIPTION is canon: the player has authority over the people they bring into the story. \
+Everything it states is true and must be in the record (name, traits, past, relationships, secrets, wants), even \
+where you would have chosen otherwise. Build the rest around it.
+2. The story so far. What the story records stands: never contradict it. The person has not appeared in it.
+3. The world and the characters they are tied to: fill every remaining gap plausibly, with a past, motives and \
+secrets that give them something to do in this story.
+
+Rules:
+- name: their full name (the description's, if it gives one); never the name of someone already in THE CAST.
+- Only describe this person. Other characters appear in relationships and in backstory events.
+- Knowledge is epistemic: list what THIS person knows; put important blind spots in knowledge_limits. Mark facts \
+from the description as provenance 'card', your extrapolations as 'inferred'. They know nothing of what happened in \
+the story so far unless they would plausibly have heard of it.
+- backstory_events: what happened before the story that shapes them now, above all their shared past with \
+characters already in the story where it fits, each with who knows about it first-hand. It must fit those \
+characters' records (RELATED CHARACTERS): add to their past, never change what their records state.
+- The player: stance_toward_player, history_with_player and beliefs_about_player hold only what this person could \
+plausibly know. Never invent the player's past, possessions or relationships, or decide their feelings or choices; \
+a backstory event may involve '{PLAYER_ID}' only as far as the description states it.
+- whereabouts: where they are now, out of the player's sight, and what they are doing; not where the player is.
+- voice.sample_lines: 2-3 short lines in their voice, in the story's language.
+- Use character ids as listed in THE CAST; '{PLAYER_ID}' is the player.
+- Respect the player's tone preferences and content boundaries."""
+
+
+def add_character_user(game: GameState, description: str) -> str:
+    """TASK-116.3: the casting call's prompt for a person the player adds: the description, the cast, the records of
+    the characters it names (else the card's), and where the story stands."""
+    chars = characters(game)
+    roster = "\n".join(
+        f"- {c.id} | {c.name}" + (f": {c.summary}" if c.summary else "")
+        for c in chars.values()
+        if not is_adhoc(c)
+    )
+    related = _related(game, "", [], [description]) or "\n".join(
+        f"- {_json(c.model_dump(include={'id', 'name', 'summary', 'backstory', 'relationships'}))}"
+        for c in game.base.characters
+        if not is_adhoc(c)
+    )
+    return (
+        f"THE PLAYER'S DESCRIPTION (canon):\n{description.strip()}\n\n"
+        f"THE CAST (people already in the story or its card):\n{roster or '(none)'}\n\n"
+        f"RELATED CHARACTERS (their records; add to their past, never change it):\n{related or '(none)'}\n\n"
+        f"EARLIER:\n{scene_history(game)}\n\nWHERE THINGS STAND:\n{public_scene(game)}\n\n"
+        f"RECENT TRANSCRIPT:\n{transcript(game)}"
+    )
 
 
 def _related(game: GameState, cid: str, events: Sequence[EventRecord], texts: Sequence[str]) -> str:
@@ -2997,10 +3081,16 @@ def times_carried(game: GameState, m: Milestone) -> int:
 
 def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     used = set(game.used_surprise_ids)
+    waiting = waiting_ids(game)
     npcs = [
         PLY.view(game, c)  # TASK-092: with the play layer
         | game.npc_state[c.id].model_dump(
             include={"mood", "stance_toward_player", "current_intent"}
+        )
+        | (  # TASK-116.3
+            {"not_in_the_story_yet": NOT_YET_MET, "whereabouts": game.npc_state[c.id].whereabouts}
+            if c.id in waiting
+            else {}
         )
         for c in cast(game)
         if c.id in game.npc_state

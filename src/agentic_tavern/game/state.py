@@ -252,6 +252,9 @@ class NPCRuntime(BaseModel):
     # --- 0.4.1: people introduced in play (``GameWorld.extras``) ---
     seen_turns: list[int] = []  # turns they acted or spoke in (promotion to an actor counts these)
     promotion_failed_turn: int = -1
+    # --- TASK-116.3: a person the player added (``/add-character``) ---
+    added_turn: int = -1  # the turn after which they were added; -1: not added by the player
+    whereabouts: str = ""  # where they were when added, out of the story's sight
 
 
 class AskItem(BaseModel):

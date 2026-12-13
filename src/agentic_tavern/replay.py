@@ -43,9 +43,16 @@ from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.enums import ActionKind, ChapterChoice, EntryKind, GameMode, StepKind
 from agentic_tavern.game.migrations import load_game
 from agentic_tavern.game.record_lane import run_pending
-from agentic_tavern.game.stages.promote import promote_character
+from agentic_tavern.game.stages.promote import add_character, promote_character
 from agentic_tavern.game.state import GameState, LastAction
-from agentic_tavern.game.story import continue_story, end_story, new_game, start_game
+from agentic_tavern.game.story import (
+    CLOSED_BY_PLAYER,
+    close_chapter,
+    continue_story,
+    end_story,
+    new_game,
+    start_game,
+)
 from agentic_tavern.game.transcript import add_system
 from agentic_tavern.game.turn import run_turn
 from agentic_tavern.llm.models import Models
@@ -62,7 +69,9 @@ if TYPE_CHECKING:
     from agentic_tavern.llm.trace import LLMCall
     from agentic_tavern.settings import LLMConfig, Settings
 
-type ActionName = Literal["opening", "turn", "continue", "end", "make_actor", "edit", "book"]
+type ActionName = Literal[
+    "opening", "turn", "continue", "end", "close", "make_actor", "add_character", "edit", "book"
+]
 
 
 @dataclass(frozen=True)
@@ -73,7 +82,7 @@ class Action:
     turn: int
     text: str = ""  # turn: the player's input
     character_id: str = ""  # make_actor
-    brief: str = ""  # make_actor
+    brief: str = ""  # make_actor; add_character (TASK-116.3): the player's description
     entry_id: int = (
         -1
     )  # edit (TASK-047.8): the message edited; ``text`` is its new text. book: the entry
@@ -104,6 +113,8 @@ def actions(game: GameState) -> list[Action]:
                 out.append(Action("continue", turn))
             elif any(e.kind == EntryKind.CHAPTER and e.text == "Epilogue" for e in entries):
                 out.append(Action("end", turn))
+            elif any(e.kind == EntryKind.SYSTEM and e.text == CLOSED_BY_PLAYER for e in entries):
+                out.append(Action("close", turn))  # TASK-116.2
         for e in entries:
             st = e.step
             if st and st.name == StepKind.EDIT:
@@ -120,7 +131,9 @@ def actions(game: GameState) -> list[Action]:
                 out.append(
                     Action("book", turn, entry_id=st.data.get("entry_id", -1), changes=changes)
                 )
-            if st and st.name == StepKind.PROMOTE and st.data.get("manual"):
+            if st and st.name == StepKind.PROMOTE and st.data.get("added"):  # TASK-116.3
+                out.append(Action("add_character", turn, brief=st.data.get("brief", "")))
+            elif st and st.name == StepKind.PROMOTE and st.data.get("manual"):
                 character = st.data.get("character") or {}
                 cid = character.get("id") or _promoted_id(st.title, game)
                 out.append(
@@ -212,6 +225,10 @@ async def _edit_book(game: GameState, action: Action) -> None:
     edit_book(game, action.entry_id, dict(action.changes))
 
 
+async def _add(game: GameState, ctx: TurnContext, action: Action) -> None:
+    await add_character(game, ctx, action.brief)
+
+
 def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object, object, None]:
     chat = game.mode == GameMode.CHAT
     if action.kind == "opening":
@@ -226,15 +243,21 @@ def _work(game: GameState, ctx: TurnContext, action: Action) -> Coroutine[object
         return continue_story(game, ctx)
     if action.kind == "end":
         return end_story(game, ctx)
+    if action.kind == "close":
+        return close_chapter(game, ctx)
+    if action.kind == "add_character":
+        return _add(game, ctx, action)
     return promote_character(game, ctx, action.character_id, action.brief, manual=True)
 
 
 async def _play(game: GameState, ctx: TurnContext, action: Action) -> None:
     """``action`` as ``game.sessions`` runs it (the last action recorded, a failure noted in the transcript)."""
-    if action.kind in ("turn", "continue", "end"):
+    if action.kind in ("turn", "continue", "end", "close"):
         game.last_action = (
             LastAction(kind=ActionKind.TURN, text=action.text)
             if action.kind == "turn"
+            else LastAction(kind=ActionKind.CLOSE)
+            if action.kind == "close"
             else LastAction(
                 kind=ActionKind.CHAPTER,
                 choice=ChapterChoice.END if action.kind == "end" else ChapterChoice.CONTINUE,
@@ -244,7 +267,12 @@ async def _play(game: GameState, ctx: TurnContext, action: Action) -> None:
     try:
         await _work(game, ctx, action)
     except Exception as exc:  # noqa: BLE001 - as a background turn: the failure goes into the transcript
-        if action.kind not in ("make_actor", "edit", "book"):  # its step shows the failure
+        if action.kind not in (
+            "make_actor",
+            "add_character",
+            "edit",
+            "book",
+        ):  # its step shows the failure
             add_system(game, f"Turn failed: {type(exc).__name__}: {exc}"[:1000])
     finally:
         game.busy, game.current_step = False, ""

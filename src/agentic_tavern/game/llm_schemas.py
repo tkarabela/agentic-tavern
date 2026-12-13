@@ -121,6 +121,16 @@ class Promotion(CharacterExtraction):
     )
 
 
+class AddedCharacter(Promotion):
+    """TASK-116.3: a person the player adds to the story with ``/add-character``, not yet met in it: built as a
+    promotion is, from the player's description, with where they are now."""
+
+    name: str = _f("Their full name (the description's, if it gives one)")
+    whereabouts: str = _f(
+        "Where they are now and what they are doing, out of the player's sight, in one sentence"
+    )
+
+
 class PendingAct(BaseModel):
     """TASK-004: an act the player put but has not done; nobody carries it out for them."""
 

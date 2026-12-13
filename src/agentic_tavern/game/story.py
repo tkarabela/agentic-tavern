@@ -47,7 +47,7 @@ from .planner_checks import strip_triggers
 from .stages import outcome
 from .state import VERSION, Chapter, EventRecord, GameState, KeptChoice, NPCRuntime, PlayLayer
 from .steps import SeedStep
-from .transcript import add, step
+from .transcript import add, add_system, step
 from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
 
 if TYPE_CHECKING:
@@ -206,10 +206,14 @@ async def start_game(game: GameState, ctx: TurnContext, card: NormalizedCard | N
     game.current_step = ""
 
 
-async def take_offer(game: GameState, ctx: TurnContext) -> None:
+CLOSABLE = (ArcState.ACTIVE, ArcState.FINALE)  # TASK-116.2: the states a chapter can be closed from
+
+
+async def take_offer(game: GameState, ctx: TurnContext, *, forced: bool = False) -> None:
     """The player takes the chapter's end while the finale scene plays on (``chapter_end_offered``): the chapter
-    ends here, with its outcome written from the record. Nothing to do for a chapter that has already ended."""
-    if not chapter_end_offered(game):
+    ends here, with its outcome written from the record. Nothing to do for a chapter that has already ended.
+    ``forced`` (TASK-116.2): the player closed it, offered or not."""
+    if not (chapter_end_offered(game) or (forced and game.arc_state in CLOSABLE)):
         return
     top = climax(game)
     game.finale_ending = game.finale_ending or (
@@ -223,6 +227,26 @@ async def take_offer(game: GameState, ctx: TurnContext) -> None:
         text=f"Chapter {game.chapter} complete"
         + (f" — {game.finale_ending}" if game.finale_ending else ""),
     )
+
+
+# TASK-116.2: the transcript's line for a chapter the player closed (the replay reads the action back from it)
+CLOSED_BY_PLAYER = "/close-chapter: the player closed the chapter here."
+CLOSED_ENDING = (
+    "closed at the player's request"  # the outcome's line until it is written, or if that fails
+)
+
+
+async def close_chapter(game: GameState, ctx: TurnContext) -> None:
+    """TASK-116.2: the player ends the chapter now (``/close-chapter``), whether or not its end is offered: its
+    outcome is written from the record and the chapter mark added, and the player chooses the epilogue or the next
+    chapter. No prose: the last written stands as the chapter's end. A turn of its own, so undo reopens the chapter.
+    Milestones still open are the next chapter's plan's to take up, as at a close the player asked for in words."""
+    game.turn += 1
+    add_system(game, CLOSED_BY_PLAYER)
+    if not chapter_end_offered(game):
+        game.finale_ending = CLOSED_ENDING
+    await take_offer(game, ctx, forced=True)
+    game.current_step = ""
 
 
 async def end_story(game: GameState, ctx: TurnContext) -> None:
