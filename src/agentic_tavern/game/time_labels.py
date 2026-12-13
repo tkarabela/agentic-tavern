@@ -447,3 +447,49 @@ def span_words(minutes: int) -> str:
         return f"about {_UNITS[hours] if hours < len(_UNITS) else hours} hours"
     days = round(minutes / DAY)
     return "a day" if days == 1 else f"{days} days"
+
+
+# --- a skip the player asks for out of character (TASK-110) -------------------------------------------------------
+
+# a word of skipping, and the words after it up to the end of its clause ('end the scene; skip to noon', 'end the
+# scene after this, then skip to the release day')
+_SKIP_ASK = re.compile(
+    r"\b(?:skip(?:ping)?|jump(?:ing)?\s+(?:ahead|forward|to)|fast[- ]?forward(?:ing)?|time[- ]?skip)\b"
+    r"(?P<to>[^;.!?()\[\]]*)",
+    re.IGNORECASE,
+)
+# a skip the remark asks not to take ('don't skip ahead', 'no time skip')
+_SKIP_DENIED = re.compile(
+    r"\b(?:don'?t|do\s+not|no|not|never|without)\s+(?:\w+\s+){0,2}$", re.IGNORECASE
+)
+# a later time a skip goes to that ``read_time`` and ``duration`` do not read: hours ('several hours', 'when the
+# hour runs out'), a day ('the release day', 'the next day', 'day 40', 'tomorrow'), a span of weeks, months or years,
+# a date ('the fifteenth', 'March')
+_LATER_DAY = re.compile(
+    r"\b(?:hours?|days?|weeks?|months?|years?|tomorrow|tonight|weekend)\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)\b"
+    r"|\b(?:eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth"
+    r"|twentieth|thirtieth)\b"
+    rf"|\b(?:{_MONTHS})\b",
+    re.IGNORECASE,
+)
+
+
+def asks_skip(note: str) -> bool:
+    """TASK-110: an out-of-character remark asks to skip ahead to a later time: a word of skipping ('skip', 'jump
+    ahead', 'fast-forward') with a time after it in its clause, one the clock's readers take or a day, a weekday, a
+    span or a date ('skip to the night before release', 'skip to noon', 'skip two days', 'skip to the next day'). A skip to a
+    place, a person or a moment of the scene ('skip to the count', 'skip back to the inn', 'skip the walk') names no
+    time and is none."""
+    for m in _SKIP_ASK.finditer(note or ""):
+        if _SKIP_DENIED.search(note[: m.start()]):
+            continue
+        to = m["to"]
+        if (
+            read_time(to) is not None
+            or duration(to) is not None
+            or weekday(to) >= 0
+            or _LATER_DAY.search(to)
+        ):
+            return True
+    return False
