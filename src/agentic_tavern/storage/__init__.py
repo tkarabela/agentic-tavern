@@ -37,10 +37,12 @@ class Storage:
 
     @classmethod
     def at(cls, paths: Paths) -> Storage:
+        cache = CardCache(paths.cache)
         return cls(
             games=GameStore(paths.games),
             runs=RunStore(paths.runs),
-            cache=CardCache(paths.cache),
+            cache=cache,
             players=PlayerStore(paths.players),
-            prepared=PreparedCache(paths.cache / "prepared"),
+            # TASK-117.2: an edited step 2 is used while the step 1 it was built on is the card's
+            prepared=PreparedCache(paths.cache / "prepared", step1=cache),
         )

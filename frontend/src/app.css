@@ -373,3 +373,41 @@ summary.button.small-btn {
 .card-editor {
   max-width: 1000px;
 }
+
+/* TASK-117: what ingestion made of a card, edited on the card screen */
+.edit-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.edit-row.cast-row {
+  grid-template-columns: 1fr auto 2fr auto;
+}
+.edit-row.relationship-row {
+  grid-template-columns: 1fr 1fr 1fr auto;
+}
+.edit-item {
+  margin-bottom: 10px;
+}
+.edit-item h4,
+.character-edit h4,
+.npc-view h4 {
+  margin: 10px 0 6px;
+}
+.json-edit {
+  width: 100%;
+  box-sizing: border-box;
+}
+.edit-bar {
+  border-left: 3px solid var(--accent);
+  padding: 6px 10px;
+  background: var(--chip);
+}
+.chip.edited {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.dot.edited {
+  outline: 2px solid var(--accent);
+}

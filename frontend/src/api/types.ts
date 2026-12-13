@@ -5,9 +5,9 @@ type Schemas = components["schemas"];
 
 export type CardSummary = Schemas["CardSummary"];
 export type CardDetail = Schemas["CardDetail"];
-export type CharacterRecord = Schemas["CharacterRecord"];
+export type CharacterRecord = Schemas["CharacterRecord-Output"];
 export type GameSummary = Schemas["GameSummary"];
-export type Knowledge = Schemas["Knowledge"];
+export type Knowledge = Schemas["Knowledge-Output"];
 export type LLMCall = Schemas["LLMCall"];
 export type ModelsStatus = Schemas["ModelsStatus"];
 export type PlayerEntry = Schemas["PlayerEntry"];
@@ -64,3 +64,20 @@ export type SettingField = Schemas["Field"];
 export type SettingsSection = Schemas["Section"];
 export type SettingsEndpoint = Schemas["Endpoint"];
 export type RoleRow = Schemas["RoleRow"];
+
+// TASK-117: what ingestion made of a card, edited on the card screen
+export type AnalysisEdit = Schemas["AnalysisEdit"];
+export type AnalysisSaved = Schemas["AnalysisSaved"];
+export type PreparedEdit = Schemas["PreparedEdit"];
+export type EditsDiscarded = Schemas["EditsDiscarded"];
+export type EditRefused = Schemas["EditRefused"];
+export type StepEdits = Schemas["StepEdits"];
+export type CastEntry = Schemas["CastEntry-Output"];
+export type NamedEntity = Schemas["NamedEntity-Output"];
+export type Relationship = Schemas["Relationship-Output"];
+export type Thread = Schemas["Thread-Output"];
+export type Milestone = Schemas["Milestone-Output"];
+export type Surprise = Schemas["Surprise-Output"];
+export type Ending = Schemas["Ending-Output"];
+export type SeedEvent = Schemas["SeedEvent-Output"];
+export type NPCView = Schemas["NPCView-Output"];

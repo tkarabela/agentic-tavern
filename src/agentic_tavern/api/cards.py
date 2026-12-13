@@ -2,7 +2,7 @@
 
 TASK-104.3: a card's raw JSON is read and written here (the card form of the GUI), a card is made, imported, given an
 image, deleted and downloaded. TASK-104.1: what ingestion made of a card, step 1 (the card alone) and step 2 (per
-player and opening).
+player and opening); TASK-117: both edited on the card screen.
 
 The card handlers are sync: FastAPI runs them in a thread, so parsing card files does not block the event loop.
 """
@@ -13,24 +13,29 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 
-from agentic_tavern import card_files
+from agentic_tavern import card_edits, card_files
+from agentic_tavern.card_edits import AnalysisEdit, PreparedEdit
 from agentic_tavern.cards import CardLibrary, CardParseError, NormalizedCard
 from agentic_tavern.errors import InvalidRequestError, NotFoundError
 from agentic_tavern.models import SessionState
 from agentic_tavern.storage.portraits import MAX_BYTES
 
-from .deps import CardsDep, ModelsDep, ServicesDep
+from .deps import CardsDep, ModelsDep, Services, ServicesDep
 from .schemas import (
+    AnalysisSaved,
     CardAnalysisView,
     CardDeleted,
     CardDetail,
     CardList,
     CardSaved,
     CardSummary,
+    EditRefused,
+    EditsDiscarded,
     ErrorDetail,
     ModelsStatus,
     PreparedEntry,
     RawCard,
+    StepEdits,
 )
 
 router = APIRouter(prefix="/api", responses={404: {"model": ErrorDetail}})
@@ -208,18 +213,56 @@ def download_card(
 # --- TASK-104.1: what ingestion made of the card ------------------------------------------------------------------
 
 
-@router.get("/cards/{card_id}/analysis")
-def get_card_analysis(card_id: str, services: ServicesDep) -> CardAnalysisView:
-    """Ingestion's step 1 of the card (its analysis and characters, read from the card alone) as cached; a 404
-    while the card has not been analysed."""
+_REFUSED: dict[int | str, dict[str, Any]] = {
+    400: {"model": EditRefused, "description": "Refused by ingestion's checks: nothing was written"}
+}
+
+
+def _analysis_view(card_id: str, services: Services) -> CardAnalysisView:
     try:
         cached = services.storage.cache.load(card_id)
+        edits = services.storage.cache.edits(card_id)
     except FileNotFoundError as err:
         raise NotFoundError("unknown card") from err
     if cached is None:
-        raise NotFoundError("the card has not been analysed yet")
+        why = f" (its edited analysis does not read: {edits['problem']})" if edits else ""
+        raise NotFoundError(f"the card has not been analysed yet{why}")
     analysis, characters, trace = cached
-    return CardAnalysisView(analysis=analysis, characters=characters, trace=trace)
+    return CardAnalysisView(
+        analysis=analysis,
+        characters=characters,
+        trace=trace,
+        edited=StepEdits.model_validate(edits) if edits else None,
+        warnings=card_edits.step_one_warnings(services.cards.get(card_id), services.storage),
+    )
+
+
+@router.get("/cards/{card_id}/analysis")
+def get_card_analysis(card_id: str, services: ServicesDep) -> CardAnalysisView:
+    """Ingestion's step 1 of the card (its analysis and characters, read from the card alone) as cached, or as edited
+    (TASK-117.1); a 404 while the card has not been analysed."""
+    return _analysis_view(card_id, services)
+
+
+@router.put("/cards/{card_id}/analysis", responses=_REFUSED)
+def put_card_analysis(card_id: str, edit: AnalysisEdit, services: ServicesDep) -> AnalysisSaved:
+    """TASK-117.1: save the card's step 1 as edited, checked by ingestion's own checks (refused for the problems the
+    edit brings). It is kept across prompt versions, until its edits are discarded. The card's step 2 entries, built
+    on the step 1 it replaces, are removed."""
+    card = _card(services.cards, card_id)
+    removed = card_edits.save_step_one(services.storage, card, edit)
+    return AnalysisSaved(analysis=_analysis_view(card_id, services), prepared_removed=removed)
+
+
+@router.delete("/cards/{card_id}/analysis/edits")
+def discard_card_analysis_edits(card_id: str, services: ServicesDep) -> EditsDiscarded:
+    """TASK-117.1: drop the card's edited step 1: ingestion's is used again (or made again, at the next
+    preparation). The card's step 2 entries built on the edited one are removed."""
+    try:
+        discarded, removed = card_edits.discard_step_one(services.storage, card_id)
+    except FileNotFoundError as err:
+        raise NotFoundError("unknown card") from err
+    return EditsDiscarded(discarded=discarded, prepared_removed=removed)
 
 
 @router.get("/cards/{card_id}/prepared")
@@ -243,6 +286,32 @@ def get_prepared(
     if state is None:
         raise NotFoundError("not prepared")
     return state
+
+
+@router.put("/cards/{card_id}/prepared/{player_key}/{greeting}", responses=_REFUSED)
+def put_prepared(
+    card_id: str, player_key: str, greeting: int, edit: PreparedEdit, services: ServicesDep
+) -> SessionState:
+    """TASK-117.2: save the card as prepared for a player and an opening with its player's integration, opening scene,
+    threads, arc and seed events edited, checked by ingestion's own checks (refused for the problems the edit
+    brings). It is used until the card's step 1 changes or its edits are discarded."""
+    try:
+        return card_edits.save_step_two(services.storage, card_id, player_key, greeting, edit)
+    except FileNotFoundError as err:
+        raise NotFoundError("not prepared") from err
+
+
+@router.delete("/cards/{card_id}/prepared/{player_key}/{greeting}/edits")
+def discard_prepared_edits(
+    card_id: str, player_key: str, greeting: int, services: ServicesDep
+) -> EditsDiscarded:
+    """TASK-117.2: drop the edits of the card as prepared for a player and an opening: the preparation they were made
+    on is used again."""
+    try:
+        discarded = services.storage.prepared.discard_edits(card_id, player_key, greeting)
+    except FileNotFoundError as err:
+        raise NotFoundError("not prepared") from err
+    return EditsDiscarded(discarded=discarded, prepared_removed=0)
 
 
 @router.get("/models/status", responses={500: {"model": ErrorDetail}})
