@@ -412,6 +412,71 @@ def test_a_skip_to_a_time_set_goes_to_its_day(game):
     )
 
 
+# --- a skip's label keeps the span the player asked for (TASK-109) --------------------------------------------------
+
+
+def skips(note: str) -> PlayerAction:
+    return PlayerAction(summary="skips ahead", ooc_note=note, ooc_request="skip_time")
+
+
+def short(game: GameState, res: Adjudication, action: PlayerAction) -> list[str]:
+    return [p for p in SC.problems(game, res, action) if p.startswith("the player asked to skip")]
+
+
+def test_a_skip_short_of_the_span_asked_is_sent_back(game):
+    """TASK-108's fork 34b: 'skip three weeks ahead', until '12:00', the noon of a deadline of Bae's (110 minutes)."""
+    at(game, "10:38 a.m.")
+    on(game, 3, 10 * H + 10)
+    game.turn += 1
+    SC.of(game).appointments.append(
+        Appointment(
+            id="a4", what="Bae's deadline: the tank reading in writing", at=3 * T.DAY + 12 * H
+        )
+    )
+    asked = skips("skip three weeks ahead: the video shot, the release a month away")
+    found = short(game, step("until", until="12:00"), asked)
+    assert len(found) == 1 and "('21 days later, 9 a.m.')" in found[0]
+    for label in ("three weeks later, 10 a.m.", "20 days later, 6 p.m.", "12:00, Bae's deadline"):
+        assert not short(game, step("until", until=label), asked)
+    assert not short(
+        game, step("until", until="12:00"), skips("skip to noon")
+    )  # a time today: as before
+    # a span said in character is not the request
+    in_character = skips("skip to the end of the meeting")
+    in_character.speech = "The release is three weeks out."
+    assert not short(game, step("until", until="12:00"), in_character)
+
+
+def test_a_skip_stopped_at_a_time_set_before_the_span_names_it(game):
+    """The Orison T60: 'skip two days', landed at the Magpie's fuel deadline, set in the same answer."""
+    at(game, "10:38 a.m.")
+    on(game, 2, 11 * H + 4)
+    game.turn += 1
+    asked = skips("skip two days: the rows woken one by one")
+    deadline = [TimeSet(what="the Magpie's fuel deadline", at="6:04 a.m. the fourth day")]
+    res = step("until", until="6 a.m. the fourth day")
+    res.times_set = deadline
+    assert short(game, res, asked)
+    res = step("until", until="6 a.m. the fourth day, the Magpie's fuel deadline")
+    res.times_set = deadline
+    assert not short(game, res, asked)
+    assert short(game, step("until", until="6 a.m. the fourth day"), skips("skip to day 6"))
+    assert not short(game, step("until", until="8 a.m., day 6"), skips("skip to day 6"))
+
+
+def test_a_skip_to_the_day_before_an_event_with_no_time_is_sent_back(game):
+    """TASK-108's forks 45a, 45b: 'skip to the night before release', no time set for the release."""
+    at(game, "10:38 a.m.")
+    on(game, 4, 20 * H + 19)
+    game.turn += 1
+    asked = skips("end the scene, skip to the night before release")
+    res = step("until", until="the night before release")
+    assert any("an event the clock has no time for" in p for p in SC.problems(game, res, asked))
+    res.times_set = [TimeSet(what=RELEASE, at="five weeks from now, Sunday")]
+    assert not SC.problems(game, res, asked)
+    assert not SC.problems(game, step("until", until="the next morning"), asked)
+
+
 # --- undo and forks ------------------------------------------------------------------------------------------------
 
 
