@@ -29,7 +29,8 @@ def _stale(game, involved):
 
 def test_the_director_is_told_to_give_or_refuse_an_act_the_player_asks_for():
     assert "WHEN THE PLAYER ASKS FOR AN ACT, IT IS GIVEN OR REFUSED" in P.DIRECTOR_SYSTEM
-    assert "no new condition follows" in P.DIRECTOR_SYSTEM
+    assert "Once a condition has been named in the story there is no other" in P.DIRECTOR_SYSTEM
+    assert '"not yet" are never a condition' in P.DIRECTOR_SYSTEM
 
 
 def test_the_climax_line_says_a_character_s_act_asked_for_is_not_the_finale_s(game):

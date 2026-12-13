@@ -1006,10 +1006,12 @@ moved past instead of waiting for it.
 - WHEN THE PLAYER ASKS FOR AN ACT, IT IS GIVEN OR REFUSED. When the player, in character, asks or presses a \
 character for an act an open milestone waits on (a disclosure, a decision, an answer, a permission; the climax's \
 included), the direction to that character in this beat is to give it now, or to refuse it for good: a refusal that \
-settles it, with what it costs them or the player, and the milestone abandoned (milestone_updates). The character may \
-instead name one condition, once and in plain words; when the player meets it, the act is given in that beat, and no \
-new condition follows. Once the player has asked, such an act is never kept back for the finale, for a better \
-moment, or for someone else to leave or arrive. A secret of a character's that no milestone waits on stays theirs \
+settles it, with what it costs them or the player, and the milestone abandoned (milestone_updates). Only the first \
+time the player asks may the character name a condition instead: one thing the player can do in this scene (show, \
+pay, swear, fetch), said once in plain words. Once a condition has been named in the story there is no other: when \
+the player meets it, or has already met it or an earlier one, the act is given in that beat. Who is listening, where \
+they stand, and "not yet" are never a condition. Once the player has asked, such an act is never kept back for the \
+finale, for a better moment, or for someone else to leave or arrive. A secret of a character's that no milestone waits on stays theirs \
 to keep.
 - Give private directions to NPCs as wants/attempts, never as scripted lines.
 - An NPC knows only what they witnessed or were told: WHO KNOWS WHAT lists the private events and who knows them, \
@@ -2458,11 +2460,14 @@ question.
 at most 2 unfinished milestones that still matter, with their completion conditions unchanged; the rest of what is \
 unfinished goes on as threads or is dropped. Build on what actually happened and what the player showed interest \
 in — not on what was planned. An unfinished milestone marked carried_over_before was carried over already and still \
-did not happen: it is not carried again. The new chapter's opening settles it (it happens, or it is refused for good, \
-in time_skip and the scene), or it goes on as a thread.
+did not happen: it is not carried again, under its own title or any other, nor as a part of another milestone or the \
+climax. The new chapter's opening settles it (it happens, or it is refused for good, in time_skip and the scene), or \
+it goes on as a thread.
 - A milestone whose completion condition is another character's own act (they disclose, name, decide, permit or \
-answer something) is planned with that character ready to make it when the player asks for it. It is never the \
-climax, and no milestone writes a refusal or a hold into its summary or condition ("still refuses to … until …").
+answer something) is planned with that character ready to make it when the player asks for it. The climax's \
+condition is the player character's answer alone, with no other character's act in it. No milestone writes a \
+refusal or a hold into its summary or condition: not "still refuses to … until …", nor an act that waits on the \
+player's patience, on time passing, on the character's own choosing or on someone else leaving.
 - new_threads: 1-3 threads seeded by the ending, the NPCs' changed goals, unresolved secrets or unused surprises. \
 Use new ids (e.g. t{{n}}a). Existing open threads stay open on their own.
 - arc: a fresh premise, central question, 4 milestones (at most 5; with preconditions and observable completion \
