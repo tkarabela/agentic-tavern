@@ -21,7 +21,7 @@ from agentic_tavern.game.planner_checks import (
     fix_witnesses,
 )
 from agentic_tavern.game.transcript import step
-from agentic_tavern.game.world import climax, climax_resolved, question_put
+from agentic_tavern.game.world import climax, climax_resolved, question_put, question_read
 
 from .actors import recall
 
@@ -41,8 +41,9 @@ async def read_answer(
     games). None when there is no open question, or the call fails (the adjudicator's own label stands).
 
     The input is read against the question the player had heard (``turn.asked``, kept by the director stage before
-    it ran): a beat that restages the question this turn does not hide the player's answer to it (TASK-013.2)."""
-    asked = turn.asked or question_put(game)
+    it ran): a beat that restages the question this turn does not hide the player's answer to it (TASK-013.2). On
+    the turn the finale is first staged it is read against the question as the director staged it (TASK-111)."""
+    asked = question_read(game, turn.asked or question_put(game))
     if (
         not ctx.game.finale_answer_read
         or asked is None

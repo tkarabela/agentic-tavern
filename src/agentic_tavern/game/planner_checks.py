@@ -294,7 +294,10 @@ def _finale_problems(
             u.milestone_id == top.id and u.status == MilestoneStatus.REACHED
             for u in res.milestone_updates
         )
-        if reached and game.climax_restaged_turn == game.turn:
+        # an answer read this turn (TASK-013.2's restaging turn, TASK-111's staging turn) settles it: the check
+        # otherwise sent the adjudicator back both ways, to leave it active and to mark it reached
+        answered = read is not None and read.answer in ANSWERED
+        if reached and game.climax_restaged_turn == game.turn and not answered:
             early = (
                 f"{which} is marked reached on the turn the director brought it to the player: the player has not "
                 "answered it yet. Leave it active; it is reached on a later turn, by what the player then does"

@@ -2295,27 +2295,45 @@ A decision about something the story has set for later counts when it is given i
 the act that give the answer, short."""
 
 ANSWER_READ_PROSE_CHARS = 1500  # the end of the last passage the player read
+ANSWER_READ_STAGING_PROSE_CHARS = (
+    4000  # on the staging turn, the whole of the last turn's prose (TASK-111)
+)
 ANSWER_READ_INPUT_CHARS = 1500
+ANSWER_READ_STAGING_NOTE = (
+    "THE QUESTION IS PUT IN THESE WORDS ONLY NOW, after the player's input: they have heard it only as far as THE "
+    "PASSAGE puts this choice to them. If the passage does not put it to them, their input is none, whatever it "
+    "does: they cannot answer or put off a question they have not been asked."
+)
 
 
 def answer_read_user(
     game: GameState, action: PlayerAction, text: str, asked: Question | None = None
 ) -> str:
     """The open question, its answers, the passage the player answered, and their input this turn. ``asked``: the
-    question as the player heard it (TASK-013.2), which a beat restaging it this turn has replaced; else as it is."""
+    question as the player heard it (TASK-013.2), which a beat restaging it this turn has replaced; else as it is.
+    On the turn the finale is first staged (``asked.staging``, TASK-111) the question is the one staged this turn:
+    the read is shown the whole of the last turn's prose, and told that the input answers it only as far as that
+    prose put it."""
     top = climax(game)
     question = asked.condition if asked is not None else top.completion_condition if top else ""
     put = asked.answers if asked is not None else game.climax_answers
     answers = "\n".join(f"- {a}" for a in put) or "(not listed: any answer that settles it)"
-    last = next(
-        (e.text for e in reversed(game.transcript) if e.kind in PROSE_KINDS and e.turn < game.turn),
-        "",
-    )
+    staging = asked is not None and asked.staging
+    before = [e for e in game.transcript if e.kind in PROSE_KINDS and e.turn < game.turn]
+    if staging and before:
+        last = "\n\n".join(e.text for e in before if e.turn == before[-1].turn)
+        passage = (
+            f"THE PASSAGE THE PLAYER HAS JUST READ:\n{last[-ANSWER_READ_STAGING_PROSE_CHARS:]}"
+        )
+    else:
+        last = before[-1].text if before else ""
+        passage = f"THE PASSAGE THE PLAYER HAS JUST READ (its end):\n{last[-ANSWER_READ_PROSE_CHARS:] or '(none)'}"
     earlier = finale_answers_so_far(game)
     return (
         f"THE QUESTION PUT TO THE PLAYER (settled when): {question}\nTHE ANSWERS IT WAS PUT WITH:\n{answers}\n\n"
+        + (f"{ANSWER_READ_STAGING_NOTE}\n\n" if staging else "")
         + (f"WHAT THE PLAYER ANSWERED ON EARLIER TURNS:\n{earlier}\n\n" if earlier else "")
-        + f"THE PASSAGE THE PLAYER HAS JUST READ (its end):\n{last[-ANSWER_READ_PROSE_CHARS:] or '(none)'}\n\n"
+        + f"{passage}\n\n"
         f"THE PLAYER'S INPUT ({game.player.name}):\n{text[:ANSWER_READ_INPUT_CHARS]}\n\n"
         f"AS INTERPRETED: {action.summary}"
     )
