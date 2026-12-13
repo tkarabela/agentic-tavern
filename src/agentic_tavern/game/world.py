@@ -221,6 +221,7 @@ class Question:
 
     condition: str
     answers: tuple[str, ...] = ()
+    staging: bool = False  # TASK-111: the finale is first staged this turn; the director's beat words the question
 
 
 def reads_answer(game: GameState) -> bool:
@@ -236,14 +237,46 @@ def reads_answer(game: GameState) -> bool:
     )
 
 
+def stages_question(game: GameState) -> bool:
+    """The finale was entered on an earlier turn and its question is not staged yet: the director stages it this
+    turn. The scene's prose may already have put the choice to the player, and their input may answer it (TASK-111;
+    EXP-123: the answer read ran on 0 of 91 staging turns, and 8 of them lost an answer the story had asked for)."""
+    return (
+        game.arc_state == ArcState.FINALE
+        and not game.finale_staged
+        and climax(game) is not None
+        and not climax_resolved(game)
+        and 0 < game.finale_turn < game.turn
+    )
+
+
 def question_put(game: GameState) -> Question | None:
     """The question the player's input this turn may answer (``reads_answer``), as it stands before the director
     changes it this turn; None when there is none. TASK-013.2: a beat that changes the decision restages it this
-    turn, but the player answered the question they had heard."""
+    turn, but the player answered the question they had heard.
+
+    TASK-111: on the turn the finale is first staged (``stages_question``) the question is marked ``staging``: the
+    input is read only if the director does stage it, and against the question as its beat words it
+    (``question_read``)."""
     top = climax(game)
-    if top is None or not reads_answer(game):
+    if top is None or not (reads_answer(game) or stages_question(game)):
         return None
-    return Question(top.completion_condition, tuple(game.climax_answers))
+    return Question(
+        top.completion_condition, tuple(game.climax_answers), staging=not game.finale_staged
+    )
+
+
+def question_read(game: GameState, asked: Question | None) -> Question | None:
+    """The question the player's input is read against this turn: ``asked``, or on the staging turn the question as
+    the director staged it (None when its beat did not stage it). TASK-111, by replay of EXP-123's 91 staging turns:
+    read against the climax as planned, 9 of the 74 inputs that answered nothing were read as a decision or a
+    refusal; against the question as staged (``prompts.ANSWER_READ_STAGING_NOTE``), none in 128 reads."""
+    if asked is None or not asked.staging:
+        return asked
+    top = climax(game)
+    if top is None or not game.finale_staged or game.climax_put_turn != game.turn:
+        return None
+    return Question(top.completion_condition, tuple(game.climax_answers), staging=True)
 
 
 QUESTION_CHANGED = 1 / 3  # a restated question with this share of its words new is a new decision
