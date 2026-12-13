@@ -27,6 +27,8 @@ from .time_labels import DAY, HOUR, Precision
 from .world import player_moves_on
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from .llm_schemas import Adjudication, PlayerAction, TimeSet
     from .state import GameState
 
@@ -70,7 +72,9 @@ DAWN = 5 * HOUR  # a game's day runs from dawn to the end of the night after it
 EVENING = 19 * HOUR  # the start of a game whose opening names no time at all
 NIGHT_ENDS = 4 * HOUR  # past this the director is told the night is at its end
 MORNING_ENDS = 12 * HOUR  # hours landing from dawn to noon may be the next morning (TASK-054)
-LONGEST = 14 * DAY  # the longest skip the player's choice may take
+# the longest skip the player's choice may take (TASK-108: 14 days had held SOLSTICE's release, 35 days out; Tomas
+# chose a year, 2026-12-13)
+LONGEST = 365 * DAY
 SHOWN_FOR = 3 * HOUR  # an appointment past due is shown this long, then it has passed
 PAST_DUE_TURNS = 10  # TASK-065.1: and for no more than this many turns
 TIMES_SHOWN = 8  # TASK-065.1: the times the planners see in full (past due, then the nearest ahead)
@@ -107,6 +111,99 @@ _UNPLACED_DAY = re.compile(
     re.IGNORECASE,
 )
 _PLAIN_PARTS = frozenset({"morning", "afternoon", "evening", "night"})
+# TASK-108: a span of days or weeks a skip's label goes on by, with the time of day it lands at ('9 a.m. three weeks
+# later', 'after two days, at dawn'); a span without such words is not taken ('the end of the three-day festival')
+_SPAN_ON = re.compile(
+    r"\b(?:in|after)\s+(?P<a>[\w-]+(?:\s+and\s+a\s+half)?\s+(?:days?|weeks?|nights?))\b"
+    r"|\b(?P<b>[\w-]+(?:\s+and\s+a\s+half)?\s+(?:days?|weeks?|nights?))\s+"
+    r"(?:later|on|ahead|hence|afterwards?|from\s+(?:now|today))\b",
+    re.IGNORECASE,
+)
+# TASK-108: a skip to the day before or after a time set ('the night before release', 'the morning after the gala')
+_BEFORE_AFTER = re.compile(
+    r"\b(?:day|night|evening|eve|morning|afternoon)\s+(?P<rel>before|after)\b", re.IGNORECASE
+)
+_WORD = re.compile(r"[a-z][a-z'-]{3,}")
+# the words of a skip's label that say when, not what: never matched against a time set's words
+_WHEN_WORDS = (
+    frozenset(
+        [
+            "morning",
+            "afternoon",
+            "evening",
+            "night",
+            "midnight",
+            "noon",
+            "dawn",
+            "dusk",
+            "daybreak",
+            "sunrise",
+            "sunset",
+            "light",
+            "first",
+            "last",
+            "day",
+            "days",
+            "week",
+            "weeks",
+            "month",
+            "months",
+            "year",
+            "years",
+            "hour",
+            "hours",
+            "minute",
+            "minutes",
+            "today",
+            "tonight",
+            "tomorrow",
+            "yesterday",
+            "next",
+            "following",
+            "same",
+            "later",
+            "early",
+            "late",
+            "about",
+            "around",
+            "before",
+            "after",
+            "until",
+            "till",
+            "from",
+            "with",
+            "when",
+            "then",
+            "this",
+            "that",
+            "these",
+            "those",
+            "there",
+            "where",
+            "while",
+            "into",
+            "over",
+            "past",
+            "half",
+            "quarter",
+            "o'clock",
+            "sharp",
+            "exactly",
+            "just",
+            "time",
+            "once",
+            "again",
+            "ahead",
+            "skip",
+            "back",
+            "start",
+            "end",
+        ]
+    )
+    | {w.lower() for w in T.WEEKDAYS}
+    | set(_NUMBER_WORDS.split("|"))
+    | set(_ORDINAL_WORDS.split("|"))
+)
 _ORDINALS = [
     "first",
     "second",
@@ -456,6 +553,90 @@ def set_time_of(game: GameState, text: str) -> int | None:
     return time_of(game, text, past=True)
 
 
+def until_of(game: GameState, text: str, setting: Sequence[TimeSet] = ()) -> tuple[int | None, str]:
+    """TASK-108: the clock minute a skip goes to (``elapsed`` until, its label in ``text``), and what was read of the
+    label beyond its time of day ('' when nothing). The label is read whole, in this order: a time from now; a game
+    day named by its number or by days from today, as ``set_time_of`` places it (today's time just gone by is now,
+    not tomorrow's); a span of days or weeks with a time of day ('9 a.m. three weeks later'), at that time on the day
+    the span reaches; a time set in the story that the label names by its words ('the night before release'), open
+    on the clock or set in the same answer (``setting``), on its day or the day before or after; else ``time_of``.
+    A label whose day the clock cannot place (a date, a weekday it does not know, a numbered day gone by) goes to
+    its time of day, and is said to be unread, so the step's log shows it (EXP-122.F3: SOLSTICE's release, 35 days
+    out, never came; each skip to it moved the clock to the next 8 a.m.)."""
+    c = of(game)
+    t = now(c)
+    if T.countdown(text) is not None:
+        return time_of(game, text), ""
+    r = T.read_time(text)
+    if cal.active(game) is None and (d := _named_day(c, text)) is not None:
+        at = set_time_of(game, text if r is not None else f"{text}, morning")
+        if at is not None:
+            return max(at, t), f"day {d + 1}"
+        return time_of(game, text), "its day unread: gone by"
+    if r is not None and (span := _span_on(text)) is not None:
+        return _next_at(c, t, r.minute, day(c, t + span) - day(c, t)), T.span_words(span)
+    if (found := _to_time_set(game, c, text, r, setting)) is not None:
+        return found
+    at = time_of(game, text)
+    if at is not None and (
+        _UNPLACED_DAY.search(text) or (T.weekday(text) >= 0 and not _places_a_day(game, c, text))
+    ):
+        return at, "its day unread"
+    return at, ""
+
+
+def _span_on(text: str) -> int | None:
+    """TASK-108: the minutes of a span of a day or more that a skip's label goes on by ('three weeks later')."""
+    for m in _SPAN_ON.finditer(text):
+        if (span := T.duration(m["a"] or m["b"])) is not None and span >= DAY:
+            return span
+    return None
+
+
+def _stem(word: str) -> str:
+    w = word.lower().removesuffix("'s").strip("'-")
+    return w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w  # noqa: PLR2004 - 'news', 'class'
+
+
+def _what_words(text: str) -> set[str]:
+    """The words of ``text`` that say what, not when (four letters or more)."""
+    return {s for w in _WORD.findall(text.lower()) if (s := _stem(w)) not in _WHEN_WORDS}
+
+
+def _to_time_set(
+    game: GameState, c: SceneClock, text: str, r: T.Reading | None, setting: Sequence[TimeSet]
+) -> tuple[int, str] | None:
+    """TASK-108: a skip to a time set in the story that the label names by its words ('the night before release',
+    'RELEASE, a Sunday five weeks out'): the label's time of day on that time's day, or on the day before or after
+    it; with no time of day, the time set itself (or that day's morning). Only a time ahead on the clock is taken;
+    of several, the one sharing the most words, then the soonest."""
+    words = _what_words(text)
+    if not words:
+        return None
+    t = now(c)
+    times = [(a.id, a.what, a.at) for a in open_appointments(c) if not a.words and a.at > t]
+    # set in the same answer: placed on the clock as it is before the step
+    times += [
+        ("", ts.what, at)
+        for ts in setting
+        if (at := set_time_of(game, ts.at)) is not None and at > t
+    ]
+    scored = [(len(words & _what_words(what)), at, aid, what) for aid, what, at in times]
+    best = max((s for s in scored if s[0]), key=lambda s: (s[0], -s[1]), default=None)
+    if best is None:
+        return None
+    _, at, aid, what = best
+    m = _BEFORE_AFTER.search(text)
+    rel = 0 if m is None else (-1 if m["rel"].lower() == "before" else 1)
+    name = f"[{aid}]" if aid else f"'{what}'"
+    how = f"{name}, the day {m['rel'].lower()}" if m else name
+    if r is None and rel == 0:
+        return at, how
+    minute = (r or T.read_time(f"{text}, morning") or T.Reading(9 * HOUR, Precision.PART)).minute
+    target = day(c, at) + rel
+    return _next_at(c, t, minute, max(0, target - day(c, t))), how
+
+
 def _places_a_day(game: GameState, c: SceneClock, text: str) -> bool:
     """``text`` names a day the clock can place: a day of the card's calendar, or a weekday when the clock knows
     today's."""
@@ -501,7 +682,7 @@ def turn_step(
         )
     if e == Elapsed.UNTIL:
         c = of(game)
-        at = time_of(game, su.until)
+        at, read = until_of(game, su.until, res.times_set)
         if at is None:
             return (
                 STEP_MINUTES[Elapsed.HOURS],
@@ -509,7 +690,8 @@ def turn_step(
                 "player",
                 skip,
             )
-        return at - now(c), f"until '{su.until}'", "player" if skip else "adjudicator", skip
+        label_step = f"until '{su.until}'" + (f" ({read})" if read else "")
+        return at - now(c), label_step, "player" if skip else "adjudicator", skip
     return STEP_MINUTES[e], str(e), "player" if (e in PLAYERS and skip) else "adjudicator", skip
 
 
@@ -523,7 +705,7 @@ def commit(
     s = advance(game, minutes, step=label_step, by=by, players=skip)
     notes = [
         f"clock +{s.minutes} min ({s.step})"
-        + (f", {s.held} min held: the day turns only by the player" if s.held else "")
+        + (f", {s.held} min held: {_held_by(game, skip)}" if s.held else "")
     ]
     notes += _done(game, c, res.times_done)
     notes += [n for ts in res.times_set if (n := _set(game, c, ts))]
@@ -531,6 +713,15 @@ def commit(
     if text := _show(game, c):
         notes.append(f"time → {text}")
     return s, day(c) - before, notes
+
+
+def _held_by(game: GameState, players: bool) -> str:  # noqa: FBT001 - the player's skip
+    """Which rule of ``advance`` held a step back (TASK-108: a skip past ``LONGEST`` had been logged as the day's)."""
+    if not players:
+        return "the day turns only by the player"
+    if cal.active(game) is not None:
+        return "the calendar turns one day at most"
+    return f"a skip goes {T.span_words(LONGEST)} at most"
 
 
 def new_scene(game: GameState) -> None:
@@ -741,7 +932,7 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
     if given and su.elapsed == Elapsed.HOURS and (skip or journey(action, moved)):
         out += _short_night(game, res)
     if given and su.elapsed == Elapsed.UNTIL and (skip or journey(action, moved)):
-        at = time_of(game, su.until) if su.until.strip() else None
+        at = until_of(game, su.until, res.times_set)[0] if su.until.strip() else None
         if at is None:
             out.append(
                 f"scene_update.elapsed is until, but until ('{su.until}') names no time: give the time the player "
