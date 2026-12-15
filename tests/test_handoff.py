@@ -164,7 +164,7 @@ def test_a_planned_entry_is_due_with_its_milestone(waiting, game):
 
 
 def test_with_no_entry_a_person_is_due_after_fifteen_turns_in_the_chapter(waiting, game):
-    game.turn = 3 + H.DUE_WAIT_TURNS - 1
+    game.turn = 3 + H.DUE_WAIT_TURNS  # 14 turns played since the add
     assert H.due_ids(game) == []  # not on the turn after the add, nor for a while
     game.turn += 1
     assert H.due_ids(game) == ["vera_lasko"]
@@ -172,7 +172,7 @@ def test_with_no_entry_a_person_is_due_after_fifteen_turns_in_the_chapter(waitin
     game.turn += 30
     assert H.due_ids(game) == []
     chapter_two(game)  # a plan with no entry for her: fifteen turns from the chapter's start
-    game.turn += H.DUE_WAIT_TURNS - 1
+    game.turn += H.DUE_WAIT_TURNS
     assert H.due_ids(game) == []
     game.turn += 1
     assert H.due_ids(game) == ["vera_lasko"]
@@ -197,7 +197,7 @@ def test_the_director_is_told_who_is_due_and_a_person_not_due_keeps_the_note(wai
     assert "Vera Lasko has been passed over on 3 calls" in P.director_user(game, ACTION, "r")
     # with no entry, the waiting is said
     game.planned_entries = []
-    game.turn += H.DUE_WAIT_TURNS
+    game.turn += H.DUE_WAIT_TURNS + 1
     assert "waiting 15 turns, and the chapter's plan gives no way in" in P.director_user(
         game, ACTION, "r"
     )

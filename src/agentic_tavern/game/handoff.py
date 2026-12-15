@@ -174,7 +174,13 @@ def is_due(game: GameState, cid: str) -> bool:
         return _milestone_come(game, e.milestone_id)
     if rt.entry_held_chapter == game.chapter:
         return False
-    return game.turn - max(rt.added_turn, game.chapter_start_turn) >= DUE_WAIT_TURNS
+    return waited(game, cid) >= DUE_WAIT_TURNS
+
+
+def waited(game: GameState, cid: str) -> int:
+    """The turns played in the chapter since ``cid`` was added (or since it opened), this one not counted: added
+    at T23 with no entry, they have waited 15 turns at T39."""
+    return game.turn - 1 - max(game.npc_state[cid].added_turn, game.chapter_start_turn)
 
 
 def due_ids(game: GameState) -> list[str]:

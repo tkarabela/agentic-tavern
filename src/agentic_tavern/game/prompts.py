@@ -1252,7 +1252,7 @@ def due_line(game: GameState, cid: str) -> str:
     e = H.planned(game, cid)
     who = f"- {H.name(game, cid)} ({cid})"
     if e is None:
-        waited = game.turn - max(game.npc_state[cid].added_turn, game.chapter_start_turn)
+        waited = H.waited(game, cid)
         return f"{who}: waiting {waited} turns, and the chapter's plan gives no way in: find one that fits where they are"
     m = next((x for x in game.arc.milestones if x.id == e.milestone_id), None)
     return (
