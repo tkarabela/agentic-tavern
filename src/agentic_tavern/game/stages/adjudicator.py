@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
+from agentic_tavern.game import handoff as H
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import scene_clock as SC
 from agentic_tavern.game.budget import planner_budget
@@ -125,6 +126,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                 mem=ctx.memory,
                 budget=planner_budget(ctx, "adjudicator", system, output),
                 read=read,
+                asked=H.asked_after(game, turn.text),  # TASK-120.3
             ),
             output=output,
             trace=st.calls,

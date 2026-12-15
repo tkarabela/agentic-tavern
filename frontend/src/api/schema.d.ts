@@ -1277,6 +1277,11 @@ export interface components {
        */
       dropped: string[];
       /**
+       * Entries
+       * @default []
+       */
+      entries: components["schemas"]["PlannedEntry"][];
+      /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
@@ -4429,6 +4434,11 @@ export interface components {
        * @default
        */
       pending_ooc: string;
+      /**
+       * Planned Entries
+       * @default []
+       */
+      planned_entries: components["schemas"]["PlannedEntry"][];
       play_layer: components["schemas"]["PlayLayer"];
       player: components["schemas"]["PlayerProfile-Output"];
       /**
@@ -5704,6 +5714,21 @@ export interface components {
        */
       current_intent: string;
       /**
+       * Entry Held Chapter
+       * @default 0
+       */
+      entry_held_chapter: number;
+      /**
+       * Entry Passed
+       * @default []
+       */
+      entry_passed: number[];
+      /**
+       * Entry Played Turn
+       * @default -1
+       */
+      entry_played_turn: number;
+      /**
        * Last Spoke Turn
        * @default -1
        */
@@ -6096,6 +6121,42 @@ export interface components {
       state: components["schemas"]["LinkState"];
       /** To */
       to: string;
+    };
+    /**
+     * PlannedEntry
+     * @description TASK-120.1: how a person the player added, not in the story yet, comes into the new chapter.
+     */
+    PlannedEntry: {
+      /**
+       * Character Id
+       * @description The waiting person's id, as WAITING TO COME IN lists it
+       * @default
+       */
+      character_id: string;
+      /**
+       * Held
+       * @description Only when they cannot come in this chapter: why, in a line (a person is held at one close at most). Else empty
+       * @default
+       */
+      held: string;
+      /**
+       * Milestone Id
+       * @description The id of the new arc's milestone the entry comes with or before. Empty when held
+       * @default
+       */
+      milestone_id: string;
+      /**
+       * Way In
+       * @description How they come in, in a line: an arrival, a message from them, a trace of what they have been doing, or someone tied to them bringing them up; light, and fitting where their record has them. Empty when held
+       * @default
+       */
+      way_in: string;
+      /**
+       * Why Now
+       * @description Why now, in a line. Empty when held
+       * @default
+       */
+      why_now: string;
     };
     /**
      * PlayLayer

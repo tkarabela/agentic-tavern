@@ -814,6 +814,32 @@ class ChapterScene(SceneSnapshot):
         return data.model_dump() if isinstance(data, SceneSnapshot) else data
 
 
+class PlannedEntry(BaseModel):
+    """TASK-120.1: how a person the player added, not in the story yet, comes into the new chapter."""
+
+    character_id: str = _f("The waiting person's id, as WAITING TO COME IN lists it")
+    way_in: str = _f(
+        "How they come in, in a line: an arrival, a message from them, a trace of what they have been doing, or "
+        "someone tied to them bringing them up; light, and fitting where their record has them. Empty when held",
+        "",
+    )
+    milestone_id: str = _f(
+        "The id of the new arc's milestone the entry comes with or before. Empty when held", ""
+    )
+    why_now: str = _f("Why now, in a line. Empty when held", "")
+    held: str = _f(
+        "Only when they cannot come in this chapter: why, in a line (a person is held at one close at most). Else "
+        "empty",
+        "",
+    )
+
+
+ENTRIES = (
+    "For each person WAITING TO COME IN lists (at most two, the longest waiting first), in its order: their way into "
+    "the new chapter"
+)
+
+
 class ChapterPlan(BaseModel):
     title: str = _f("Title of the new chapter")
     previous_summary: str = _f("3-5 sentence summary of the chapter that just ended")
@@ -830,6 +856,9 @@ class ChapterPlan(BaseModel):
         "1-3 new threads seeded by the ending (ids must not reuse existing ones)", []
     )
     arc: DirectorArc = Field(default_factory=DirectorArc)
+    # TASK-120.1: the way in of each person waiting to come in; asked for only while someone waits
+    # (``chapter_output``), after the arc, whose milestones it names
+    entries: SkipJsonSchema[list[PlannedEntry]] = []
 
 
 class OpenTerm(BaseModel):
@@ -1133,3 +1162,19 @@ def director_output(*, dated: bool, floor: bool) -> type[DirectorTurn]:
 
 class DatedChapterPlan(ChapterPlan):
     arc: DatedArc = Field(default_factory=DatedArc)  # pyrefly: ignore[bad-override-mutable-attribute] - a pydantic field narrowed for the planner's schema; the engine stores it as the parent type
+
+
+class EntryChapterPlan(ChapterPlan):
+    entries: list[PlannedEntry] = _f(ENTRIES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - shown to the planner only while someone waits
+
+
+class DatedEntryChapterPlan(DatedChapterPlan):
+    entries: list[PlannedEntry] = _f(ENTRIES, [])  # pyrefly: ignore[bad-override-mutable-attribute] - as above
+
+
+def chapter_output(*, dated: bool, waiting: bool) -> type[ChapterPlan]:
+    """The arc planner's schema: dated on a card with a calendar (TASK-034), with ``entries`` while a person the
+    player added waits to come in (TASK-120.1); else ``ChapterPlan``, as before."""
+    if waiting:
+        return DatedEntryChapterPlan if dated else EntryChapterPlan
+    return DatedChapterPlan if dated else ChapterPlan
