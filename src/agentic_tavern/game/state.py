@@ -466,6 +466,16 @@ class KeptChoice(BaseModel):
     choice: str
 
 
+class CameOut(BaseModel):
+    """TASK-121.3: a thing that came out or was done in a chapter (a truth told, a secret out, a person met, a thing
+    found, built, read out, paid or ruled), as the close's own call wrote it. Kept as written, like ``KeptChoice``: no
+    later call rewrites it (only ``prompts.capped_came_out`` leaves it out). The arc planner reads them so that no
+    milestone asks for one again (TASK-121: 20 of 42 later closes planned something already out or done)."""
+
+    chapter: int
+    text: str
+
+
 class SecretMark(BaseModel):
     """TASK-092: a card secret the story has let out: who knows it now (a character id, ``PLAYER_ID`` for the player,
     or the story's own words for a group the cast has no id for) and from which turn. The keeper is never listed."""
@@ -518,6 +528,9 @@ class GameWorld(BaseModel):
     # TASK-096: the choices made, by chapter, as each close's direction call wrote them; read by the next direction
     # call and its choice check. Planner state, like the direction
     kept_choices: list[KeptChoice] = []
+    # TASK-121.3: what came out or was done, by chapter, as each close wrote it; read by the arc planner. Planner
+    # state, like the choices
+    came_out: list[CameOut] = []
     # TASK-092: the card's secrets now out and goals now over, marked at each close (``PlayLayer``). Planner state
     play_layer: PlayLayer = Field(default_factory=PlayLayer)
     # TASK-120.1: the ways in the chapter's plan gave the people the player added who were waiting at its close

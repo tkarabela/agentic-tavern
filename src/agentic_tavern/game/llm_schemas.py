@@ -963,6 +963,15 @@ class PlayLayerMarks(BaseModel):
     )
 
 
+class ChapterCameOut(BaseModel):
+    """TASK-121.3: what came out or was done in the ended chapter, one sentence each (kept as ``state.CameOut``)."""
+
+    truths: list[str] = _f("what came out in the chapter, one sentence each", [])
+    happened: list[str] = _f(
+        "The ids of the unfinished milestones whose event has already happened; empty if none", []
+    )
+
+
 class ReopenedChoice(BaseModel):
     """TASK-088.3: one place a chapter plan puts a choice the player already made to them again."""
 

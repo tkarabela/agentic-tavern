@@ -82,6 +82,7 @@ if TYPE_CHECKING:
     )
     from .state import (
         AskItem,
+        CameOut,
         Entry,
         EventRecord,
         GameState,
@@ -128,6 +129,12 @@ DIRECTION_TOKENS = 350
 DIRECTION_CHOICES = 6
 KEPT_CHOICES_TOKENS = 500
 KEPT_CHOICES_A_CHAPTER = 2
+# TASK-121.3: what came out or was done, kept by the engine: at most this many written at a close (the most important
+# first), and the kept list within its tokens (the last-listed of the oldest chapters go first; a chapter keeps its
+# first three). Measured: 240 to 1 607 tokens at chapters 2 to 6 of TASK-112's games
+CAME_OUT_A_CLOSE = 10
+CAME_OUT_TOKENS = 1500
+CAME_OUT_A_CHAPTER = 3
 DIRECTION_EXTRACT_TOKENS = 150
 CARD_INTENT_TOKENS = 200
 # TASK-097.1: the ended chapter's turn summaries in the direction's input, the oldest kept (the missed choices were
@@ -2745,7 +2752,9 @@ waits for a trigger ("turns whenever someone says…"): what will happen belongs
 question.
 - First re-evaluate the ended chapter as a whole. It may have ended before its milestones were reached: carry over \
 at most 2 unfinished milestones that still matter, with their completion conditions unchanged; the rest of what is \
-unfinished goes on as threads or is dropped. Build on what actually happened and what the player showed interest \
+unfinished goes on as threads or is dropped. An unfinished milestone whose event has already happened, in the ended \
+chapter or before it (a truth already told, a person already met, a thing already done), is not carried: it is done, \
+though never marked. Build on what actually happened and what the player showed interest \
 in — not on what was planned. An unfinished milestone marked carried_over_before was carried over already and still \
 did not happen: it is not carried again, under its own title or any other, nor as a part of another milestone or the \
 climax. The new chapter's opening settles it (it happens, or it is refused for good, in time_skip and the scene), or \
@@ -3152,19 +3161,105 @@ def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
             f"Premise: {arc.premise}\nCentral question: {arc.central_question}\nPossible endings:\n"
             + ("\n".join(endings) or "(none)")
         )
+    return (
+        f"{CHOICES_SO_FAR_HEAD}\n{made}\n\n{last}\n\n{card_intent(game)}"
+        f"{ended_chapter_record(game, terms)}"
+    )
+
+
+def ended_chapter_record(game: GameState, terms: Sequence[str] | None = None) -> str:
+    """The ended chapter as the close reads it: how it ended (``chapter_ending``, with the open terms), its turn
+    summaries (TASK-097.1) and its scene summaries, and its number. The direction call's input after its own parts
+    (TASK-091), and the whole of the came-out call's (TASK-121.3)."""
     scenes = [
         f"Scene {i + 1}: {s}"
         for i, s in enumerate(game.scene_summaries)
         if i >= game.chapter_first_scene
     ]
     return (
-        f"{CHOICES_SO_FAR_HEAD}\n{made}\n\n{last}\n\n{card_intent(game)}"
         f"{chapter_ending(game, terms)}"
         f"{DIRECTION_TURNS_HEAD}\n" + ("\n".join(direction_turn_lines(game)) or "(none)") + "\n\n"
         "THE ENDED CHAPTER'S SCENES (summaries; its last scene is above):\n"
         + ("\n".join(scenes) or "(none)")
         + f"\n\nThe chapter that ended is number {game.chapter}."
     )
+
+
+# --- what came out or was done (TASK-121.3) ----------------------------------------------------
+
+CAME_OUT_SYSTEM = """You read how one chapter of an interactive story went, from the engine's record of it. List what \
+came out or was done in this chapter that the story must not plan to bring about again: each truth told or admitted \
+(who told it, to whom, and what it is), each secret revealed, each person met or brought in for the first time, each \
+identity or name made known, each thing found out, and each thing done that stays done: a thing found, built, \
+repaired, delivered, read out, counted, paid or handed over, a ruling or a verdict given, terms stated, news told to \
+a group (who now knows it). Only what the record shows happened in this chapter, said plainly: not what was hinted, \
+guessed, promised, asked for, begun or planned, and not a choice or decision the player made (those are kept \
+elsewhere). Name what was told or done, not that something happened ("The miller admitted to Rosa that the \
+missing ledger was his brother's", "Hale repaired the north pump and the cellar stayed dry", not "a secret came out"). At \
+most 10, one sentence each, the most important first; an empty list when nothing came out or was done.
+Then read UNFINISHED MILESTONES OF THE ENDED CHAPTER, the steps its plan had not marked done. In happened, give the id \
+of each one whose event the record or WHAT CAME OUT OR WAS DONE EARLIER shows has already happened, in this chapter \
+or before it: the truth it asks for already told, the person already met, the thing already done, even if not in the \
+milestone's own words or not by the person it names. Not one that is only begun, promised, partly done or still to \
+come; when in doubt, leave it out."""
+
+CAME_OUT_EARLIER_HEAD = (
+    "WHAT CAME OUT OR WAS DONE EARLIER (in the chapters before this one, as kept at their closes):"
+)
+
+CAME_OUT_HEAD = (
+    "WHAT HAS COME OUT OR BEEN DONE SO FAR (in play, by chapter: each is known or done. No milestone, central "
+    "question or climax asks for one to come out or be done again, and previous_summary never calls one unknown):"
+)
+
+
+def came_out_user(
+    earlier: Sequence[CameOut], record: str, unfinished: Sequence[dict[str, str]]
+) -> str:
+    """TASK-121.3: the came-out call's input: what the earlier closes kept, the ended chapter's record
+    (``ended_chapter_record``) and its unfinished milestones (id, title, summary, completion condition), whose ids it
+    answers in ``happened`` (TASK-121.2). Built from plain parts, so that a replay of recorded closes builds the same
+    text."""
+    head = (
+        f"{CAME_OUT_EARLIER_HEAD}\n" + "\n".join(came_out_lines(earlier)) + "\n\n"
+        if earlier
+        else ""
+    )
+    return f"{head}{record}\n\nUNFINISHED MILESTONES OF THE ENDED CHAPTER:\n" + (
+        _json(list(unfinished)) if unfinished else "(none)"
+    )
+
+
+def came_out_lines(kept: Sequence[CameOut]) -> list[str]:
+    """TASK-121.3: what came out or was done, as the arc planner is shown it, one a line with its chapter."""
+    return [f"- (chapter {c.chapter}) {c.text.strip()}" for c in kept]
+
+
+def capped_came_out(kept: Sequence[CameOut]) -> list[CameOut]:
+    """TASK-121.3: the kept list within ``CAME_OUT_TOKENS``, as ``capped_choices`` caps the choices: over it, the
+    last-listed of the oldest chapter that has more than ``CAME_OUT_A_CHAPTER`` goes first (a close lists the most
+    important first); when every chapter is down to that many, the oldest chapter's last-listed. Nothing is
+    reworded."""
+    out = list(kept)
+
+    def size() -> int:
+        return B.tokens("\n".join(came_out_lines(out)))
+
+    while out and size() > CAME_OUT_TOKENS:
+        by_chapter: dict[int, list[int]] = {}
+        for i, c in enumerate(out):
+            by_chapter.setdefault(c.chapter, []).append(i)
+        full = [ch for ch in sorted(by_chapter) if len(by_chapter[ch]) > CAME_OUT_A_CHAPTER]
+        out.pop(by_chapter[full[0] if full else min(by_chapter)][-1])
+    return out
+
+
+def came_out_section(game: GameState) -> str:
+    """TASK-121.3: the kept list for the arc planner, before the unfinished milestones; empty while nothing is kept
+    (before the first close, or a game saved before TASK-121)."""
+    if not game.came_out:
+        return ""
+    return f"{CAME_OUT_HEAD}\n" + "\n".join(came_out_lines(game.came_out)) + "\n\n"
 
 
 CHOICE_CHECK_SYSTEM = """You check the plan for the next chapter of an interactive story against how the last chapter \
@@ -3308,6 +3403,7 @@ def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     return (
         f"{chapter_ending(game, terms)}"
         f"{direction_section(game)}"  # TASK-091
+        f"{came_out_section(game)}"  # TASK-121.3
         f"UNFINISHED MILESTONES OF THE ENDED CHAPTER:\n{_json(unfinished) if unfinished else '(none — all were reached)'}\n\n"
         f"ITS POSSIBLE ENDINGS (as planned):\n{_json([e.model_dump(include={'title', 'description'}) for e in game.arc.possible_endings])}\n\n"
         f"STORY SO FAR:\n{scene_history(game)}\n\nTHREADS:\n{_json(thread_list(game))}\n\n"

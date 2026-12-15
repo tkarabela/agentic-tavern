@@ -1459,6 +1459,25 @@
         "title": "CalendarReadout",
         "type": "object"
       },
+      "CameOut": {
+        "description": "TASK-121.3: a thing that came out or was done in a chapter (a truth told, a secret out, a person met, a thing\nfound, built, read out, paid or ruled), as the close's own call wrote it. Kept as written, like ``KeptChoice``: no\nlater call rewrites it (only ``prompts.capped_came_out`` leaves it out). The arc planner reads them so that no\nmilestone asks for one again (TASK-121: 20 of 42 later closes planned something already out or done).",
+        "properties": {
+          "chapter": {
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter",
+          "text"
+        ],
+        "title": "CameOut",
+        "type": "object"
+      },
       "CandidateRecord": {
         "description": "A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded).",
         "properties": {
@@ -5358,6 +5377,14 @@
             "title": "Calendar Played",
             "type": "object"
           },
+          "came_out": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CameOut"
+            },
+            "title": "Came Out",
+            "type": "array"
+          },
           "card_first_mes": {
             "default": "",
             "title": "Card First Mes",
@@ -5925,6 +5952,7 @@
           "arc_revisions",
           "direction",
           "kept_choices",
+          "came_out",
           "play_layer",
           "planned_entries",
           "current_beat",

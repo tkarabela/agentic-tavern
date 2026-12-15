@@ -22,6 +22,7 @@ from . import record_lane as R
 from . import scene_clock as SC
 from .entities import place_of, seed, set_place
 from .enums import (
+    OPEN_MILESTONES,
     PROSE_KINDS,
     ArcState,
     BeatStatus,
@@ -36,6 +37,7 @@ from .enums import (
 )
 from .ids import resolve
 from .llm_schemas import (
+    ChapterCameOut,
     ChapterPlan,
     ChoiceCheck,
     OpenTerms,
@@ -46,7 +48,16 @@ from .llm_schemas import (
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
 from .stages import outcome
-from .state import VERSION, Chapter, EventRecord, GameState, KeptChoice, NPCRuntime, PlayLayer
+from .state import (
+    VERSION,
+    CameOut,
+    Chapter,
+    EventRecord,
+    GameState,
+    KeptChoice,
+    NPCRuntime,
+    PlayLayer,
+)
 from .steps import SeedStep
 from .transcript import add, add_system, step
 from .world import add_threads, chapter_end_offered, climax, reset_finale, settle_items
@@ -280,6 +291,8 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
         told = P.chapter_ending(game, terms)
         # TASK-091: the direction above the chapters, revised from how this one ended; the plan is made under it
         game.direction = await revised_direction(game, ctx, st.calls, terms)
+        # TASK-121.3: what came out or was done in the chapter, kept as written; the plan reads it all
+        await keep_came_out(game, ctx, st.calls, terms)
         calls = st.calls
 
         async def problems(plan: ChapterPlan) -> list[str]:
@@ -445,6 +458,47 @@ async def revised_direction(
         ]
     )
     return found
+
+
+async def keep_came_out(
+    game: GameState, ctx: TurnContext, trace: list[LLMCall], terms: Sequence[str] | None
+) -> None:
+    """TASK-121.3: what came out or was done in the ended chapter (a truth told, a secret out, a person met, a thing
+    found, built, read out, paid or ruled), read by one call from what the earlier closes kept, the chapter's record
+    (``P.ended_chapter_record``) and its unfinished milestones, and appended to ``game.came_out`` under the chapter's
+    number as written, at most ``P.CAME_OUT_A_CLOSE``; the list is capped in code (``P.capped_came_out``). Older items
+    are never rewritten. TASK-121.2: the unfinished milestones the call finds already happened are marked reached, so
+    the arc planner is not shown them as unfinished and does not carry them (by replay, a rule alone did not stop
+    Haiku carrying them). Ids it was not shown are dropped. A failed call adds and marks nothing.
+    TASK-121: at 20 of 42 later closes the plan asked for something the story had already brought out or done, 19 of
+    them in a new milestone; no rule in the arc planner's prompt moved it, a list of what came out did (rung 1)."""
+    unfinished = {
+        m.id: m.model_dump(include={"id", "title", "summary", "completion_condition"})
+        for m in game.arc.milestones
+        if game.milestone_status.get(m.id, MilestoneStatus.PENDING) in OPEN_MILESTONES
+    }
+    try:
+        found = await ctx.planner.structured(
+            stage="came_out",
+            label="what came out",
+            system=P.CAME_OUT_SYSTEM,
+            user=P.came_out_user(
+                game.came_out, P.ended_chapter_record(game, terms), list(unfinished.values())
+            ),
+            output=ChapterCameOut,
+            trace=trace,
+            temperature=0.2,
+            session=game.game_id,
+        )
+    except LLMError:
+        return
+    items = [t.strip() for t in found.truths if t.strip()][: P.CAME_OUT_A_CLOSE]
+    game.came_out = P.capped_came_out(
+        [*game.came_out, *(CameOut(chapter=game.chapter, text=t) for t in items)]
+    )
+    for mid in found.happened:
+        if mid in unfinished:
+            game.milestone_status[mid] = MilestoneStatus.REACHED
 
 
 async def direction_choice_problems(

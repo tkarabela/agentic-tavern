@@ -327,6 +327,8 @@ async def replay(
     cassette.neutral["direction"] = dict
     # TASK-092: a game recorded before the play layer marks nothing at its closes
     cassette.neutral["play_layer"] = dict
+    # TASK-121.3: a game recorded before the came-out call keeps nothing at its closes
+    cassette.neutral["came_out"] = dict
     ctx = TurnContext(replay_models(settings, cassette, recorded), settings)
     todo = [
         a

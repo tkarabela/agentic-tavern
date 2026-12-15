@@ -62,8 +62,8 @@ use = "cloud"
 
 # Per-stage overrides (optional).
 # Stage names: interpreter, director, actor, adjudicator, continuity, opening, chapter_opening, epilogue,
-# terms, play_layer, direction, arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler, and the
-# ingestion stages analyze, characters, player, director.
+# terms, play_layer, direction, came_out, arc_planner, choice_check, outcome, promote, asks, consolidate, chronicler,
+# and the ingestion stages analyze, characters, player, director.
 # Keys: temperature, max_tokens, thinking, extra (deep-merged over [planner.extra]), and use = "<name>" to run the
 # stage on another model. A stage on another model takes that model's settings, then its own table's; the [planner]
 # settings are for the planner's model and do not reach it. A profile that is local except for the director:
@@ -96,6 +96,8 @@ thinking = "low"
 # low effort: thinking off lists as many terms but four times as many settled ones (TASK-089). On a local planner
 # leave thinking on: Gemma 4 31B without it lists 41 % of the open terms against 56 % (it may think to its cap)
 [planner.roles.direction]        # at each chapter's close: the story's premise, question and possible endings (TASK-091)
+thinking = "low"
+[planner.roles.came_out]         # at each chapter's close: what came out or was done in it, for the next plan (TASK-121)
 thinking = "low"
 [planner.roles.play_layer]       # at each chapter's close: the card's secrets now out and goals now over (TASK-092)
 use = "cloud"
