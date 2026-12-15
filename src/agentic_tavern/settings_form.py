@@ -292,6 +292,7 @@ PLANNER_STAGES: dict[str, str] = {
     "terms": "At a close: the times and terms still open.",
     "direction": "At a close: the story's premise, question and possible endings.",
     "play_layer": "At a close: the card's secrets now out and goals now over.",
+    "came_out": "At a close: what came out or was done in the chapter.",
     "promote": "Builds an actor for a person introduced in play.",
     "time_away": "What happened while the player was away.",
     "asks": "The list of what each NPC asked for.",

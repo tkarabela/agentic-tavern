@@ -7,6 +7,7 @@ from agentic_tavern.game.context import TurnContext
 from agentic_tavern.game.llm_schemas import (
     AsksList,
     BeatSheet,
+    ChapterCameOut,
     ContinuityCheck,
     Moment,
     OpenTerms,
@@ -76,6 +77,8 @@ class FakeLLM:
             return StoryDirection()
         if stage == "play_layer" and not self.outputs.get("play_layer"):
             return PlayLayerMarks()
+        if stage == "came_out" and not self.outputs.get("came_out"):
+            return ChapterCameOut()
         if stage == "time_away" and not self.outputs.get("time_away"):
             return TimeAway()
         result = self.outputs[stage].pop(0)

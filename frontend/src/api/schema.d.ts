@@ -1811,6 +1811,19 @@ export interface components {
       today_label: string;
     };
     /**
+     * CameOut
+     * @description TASK-121.3: a thing that came out or was done in a chapter (a truth told, a secret out, a person met, a thing
+     *     found, built, read out, paid or ruled), as the close's own call wrote it. Kept as written, like ``KeptChoice``: no
+     *     later call rewrites it (only ``prompts.capped_came_out`` leaves it out). The arc planner reads them so that no
+     *     milestone asks for one again (TASK-121: 20 of 42 later closes planned something already out or done).
+     */
+    CameOut: {
+      /** Chapter */
+      chapter: number;
+      /** Text */
+      text: string;
+    };
+    /**
      * CandidateRecord
      * @description A candidate beat as the director recorded it (``BeatCandidate``, as it was when recorded).
      */
@@ -4176,6 +4189,11 @@ export interface components {
       calendar_played: {
         [key: string]: number;
       };
+      /**
+       * Came Out
+       * @default []
+       */
+      came_out: components["schemas"]["CameOut"][];
       /**
        * Card First Mes
        * @default
