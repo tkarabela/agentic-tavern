@@ -72,13 +72,40 @@ export interface paths {
     };
     /**
      * Get Card Analysis
-     * @description Ingestion's step 1 of the card (its analysis and characters, read from the card alone) as cached; a 404
-     *     while the card has not been analysed.
+     * @description Ingestion's step 1 of the card (its analysis and characters, read from the card alone) as cached, or as edited
+     *     (TASK-117.1); a 404 while the card has not been analysed.
      */
     get: operations["get_card_analysis"];
-    put?: never;
+    /**
+     * Put Card Analysis
+     * @description TASK-117.1: save the card's step 1 as edited, checked by ingestion's own checks (refused for the problems the
+     *     edit brings). It is kept across prompt versions, until its edits are discarded. The card's step 2 entries, built
+     *     on the step 1 it replaces, are removed.
+     */
+    put: operations["put_card_analysis"];
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/analysis/edits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Discard Card Analysis Edits
+     * @description TASK-117.1: drop the card's edited step 1: ingestion's is used again (or made again, at the next
+     *     preparation). The card's step 2 entries built on the edited one are removed.
+     */
+    delete: operations["discard_card_analysis_edits"];
     options?: never;
     head?: never;
     patch?: never;
@@ -173,9 +200,36 @@ export interface paths {
      * @description The card as prepared for a player (by the key ``list_prepared`` gives) and an opening.
      */
     get: operations["get_prepared"];
-    put?: never;
+    /**
+     * Put Prepared
+     * @description TASK-117.2: save the card as prepared for a player and an opening with its player's integration, opening scene,
+     *     threads, arc and seed events edited, checked by ingestion's own checks (refused for the problems the edit
+     *     brings). It is used until the card's step 1 changes or its edits are discarded.
+     */
+    put: operations["put_prepared"];
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cards/{card_id}/prepared/{player_key}/{greeting}/edits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Discard Prepared Edits
+     * @description TASK-117.2: drop the edits of the card as prepared for a player and an opening: the preparation they were made
+     *     on is used again.
+     */
+    delete: operations["discard_prepared_edits"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1105,6 +1159,24 @@ export interface components {
       turn_summary: string;
     };
     /**
+     * AnalysisEdit
+     * @description TASK-117.1: a card's step 1 as edited: its analysis and its characters' records.
+     */
+    AnalysisEdit: {
+      analysis: components["schemas"]["CardAnalysis-Input"];
+      /** Characters */
+      characters: components["schemas"]["CharacterRecord-Input"][];
+    };
+    /**
+     * AnalysisSaved
+     * @description TASK-117.1: a card's step 1 saved as edited.
+     */
+    AnalysisSaved: {
+      analysis: components["schemas"]["CardAnalysisView"];
+      /** Prepared Removed */
+      prepared_removed: number;
+    };
+    /**
      * Appointment
      * @description TASK-042.4: a time set in the story (a meeting, the start of an event, a countdown), held on the clock.
      */
@@ -1152,7 +1224,7 @@ export interface components {
     };
     /** ArcPlannerStep */
     ArcPlannerStep: {
-      arc: components["schemas"]["DirectorArc"];
+      arc: components["schemas"]["DirectorArc-Output"];
       /**
        * Carried Over
        * @description Unfinished milestones/threads of the ended chapter that the new arc picks up (title + how)
@@ -1172,7 +1244,7 @@ export interface components {
        * New Threads
        * @description 1-3 new threads seeded by the ending (ids must not reuse existing ones)
        */
-      new_threads: components["schemas"]["Thread"][];
+      new_threads: components["schemas"]["Thread-Output"][];
       /**
        * Previous Summary
        * @description 3-5 sentence summary of the chapter that just ended
@@ -1282,7 +1354,7 @@ export interface components {
      * @description The parts of the ingested session the game view shows.
      */
     BaseView: {
-      analysis: components["schemas"]["CardAnalysis"] | null;
+      analysis: components["schemas"]["CardAnalysis-Output"] | null;
       /** Card Id */
       card_id: string;
       /** Card Name */
@@ -1291,13 +1363,13 @@ export interface components {
        * Characters
        * @default []
        */
-      characters: components["schemas"]["CharacterRecord"][];
-      player_integration: components["schemas"]["PlayerIntegration"] | null;
+      characters: components["schemas"]["CharacterRecord-Output"][];
+      player_integration: components["schemas"]["PlayerIntegration-Output"] | null;
       /**
        * Threads
        * @default []
        */
-      threads: components["schemas"]["Thread"][];
+      threads: components["schemas"]["Thread-Output"][];
     };
     /** BeatCandidate */
     BeatCandidate: {
@@ -1599,12 +1671,26 @@ export interface components {
       text: string;
     };
     /** CalendarDay */
-    CalendarDay: {
+    "CalendarDay-Input": {
       /**
        * Events
        * @description The day's events, in the card's order, each word for word
        */
-      events: components["schemas"]["CalendarEvent"][];
+      events?: components["schemas"]["CalendarEvent-Input"][];
+      /**
+       * Name
+       * @description The day's name as the card gives it ('Monday', 'Day 1')
+       * @default
+       */
+      name: string;
+    };
+    /** CalendarDay */
+    "CalendarDay-Output": {
+      /**
+       * Events
+       * @description The day's events, in the card's order, each word for word
+       */
+      events: components["schemas"]["CalendarEvent-Output"][];
       /**
        * Name
        * @description The day's name as the card gives it ('Monday', 'Day 1')
@@ -1613,7 +1699,22 @@ export interface components {
       name: string;
     };
     /** CalendarEvent */
-    CalendarEvent: {
+    "CalendarEvent-Input": {
+      /**
+       * Part
+       * @description The part of the day the card puts it in, in the card's own word ('night'); else empty
+       * @default
+       */
+      part: string;
+      /**
+       * Text
+       * @description The event, copied word for word from the card (one sentence or a few that belong together)
+       * @default
+       */
+      text: string;
+    };
+    /** CalendarEvent */
+    "CalendarEvent-Output": {
       /**
        * Part
        * @description The part of the day the card puts it in, in the card's own word ('night'); else empty
@@ -1712,12 +1813,12 @@ export interface components {
       thread_id: string;
     };
     /** CardAnalysis */
-    CardAnalysis: {
+    "CardAnalysis-Input": {
       /**
        * Canon Facts
        * @description Concrete, story-relevant facts the card establishes (places, events, factions, items)
        */
-      canon_facts: string[];
+      canon_facts?: string[];
       /**
        * @description single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person
        * @default single_character
@@ -1727,17 +1828,17 @@ export interface components {
        * Cast
        * @description Every named character the card defines or mentions (do NOT include {{user}})
        */
-      cast: components["schemas"]["CastEntry"][];
+      cast?: components["schemas"]["CastEntry-Input"][];
       /**
        * Content Notes
        * @description Mature themes or sensitive content present in the card that the director should handle deliberately
        */
-      content_notes: string[];
+      content_notes?: string[];
       /**
        * Factions
        * @description Every group, house, guild, crew or organisation the card names, word for word
        */
-      factions: components["schemas"]["NamedEntity"][];
+      factions?: components["schemas"]["NamedEntity-Input"][];
       /**
        * Implied Player Role
        * @description What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.
@@ -1754,8 +1855,64 @@ export interface components {
        * Places
        * @description Every place the card names (a city, a building, a room, a ship), word for word; not invented ones
        */
-      places: components["schemas"]["NamedEntity"][];
-      setting: components["schemas"]["Setting"];
+      places?: components["schemas"]["NamedEntity-Input"][];
+      setting?: components["schemas"]["Setting-Input"];
+      /**
+       * Style Directives
+       * @description Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.
+       */
+      style_directives?: string[];
+      /**
+       * Things
+       * @description Every particular object the card names or singles out (a ring, a ledger, a ship's key), word for word
+       */
+      things?: components["schemas"]["NamedEntity-Input"][];
+    };
+    /** CardAnalysis */
+    "CardAnalysis-Output": {
+      /**
+       * Canon Facts
+       * @description Concrete, story-relevant facts the card establishes (places, events, factions, items)
+       */
+      canon_facts: string[];
+      /**
+       * @description single_character = one persona; multi_character = several playable personas in one card; scenario_narrator = the card is a world/narrator, not a person
+       * @default single_character
+       */
+      card_kind: components["schemas"]["CardKind"];
+      /**
+       * Cast
+       * @description Every named character the card defines or mentions (do NOT include {{user}})
+       */
+      cast: components["schemas"]["CastEntry-Output"][];
+      /**
+       * Content Notes
+       * @description Mature themes or sensitive content present in the card that the director should handle deliberately
+       */
+      content_notes: string[];
+      /**
+       * Factions
+       * @description Every group, house, guild, crew or organisation the card names, word for word
+       */
+      factions: components["schemas"]["NamedEntity-Output"][];
+      /**
+       * Implied Player Role
+       * @description What role, if any, the card assumes for {{user}} (e.g. 'stranger whose shard was stolen', 'foster sibling'). Empty if none.
+       * @default
+       */
+      implied_player_role: string;
+      /**
+       * Opening Situation
+       * @description The situation established by the card's first message / scenario, in neutral summary form
+       * @default
+       */
+      opening_situation: string;
+      /**
+       * Places
+       * @description Every place the card names (a city, a building, a room, a ship), word for word; not invented ones
+       */
+      places: components["schemas"]["NamedEntity-Output"][];
+      setting: components["schemas"]["Setting-Output"];
       /**
        * Style Directives
        * @description Out-of-character / author instructions found in the card (writing style, 'do not break character', formatting rules). Keep them out of the fiction.
@@ -1765,29 +1922,56 @@ export interface components {
        * Things
        * @description Every particular object the card names or singles out (a ring, a ledger, a ship's key), word for word
        */
-      things: components["schemas"]["NamedEntity"][];
+      things: components["schemas"]["NamedEntity-Output"][];
     };
     /**
      * CardAnalysisView
      * @description TASK-104.1: ingestion's step 1 of a card (it reads the card alone), as cached.
      */
     CardAnalysisView: {
-      analysis: components["schemas"]["CardAnalysis"];
+      analysis: components["schemas"]["CardAnalysis-Output"];
       /** Characters */
-      characters: components["schemas"]["CharacterRecord"][];
+      characters: components["schemas"]["CharacterRecord-Output"][];
+      edited: components["schemas"]["StepEdits"] | null;
       /** Trace */
       trace: components["schemas"]["LLMCall"][];
+      /**
+       * Warnings
+       * @default []
+       */
+      warnings: string[];
     };
     /**
      * CardCalendar
      * @description TASK-034: the days a card's story is played over, each with its own events, as the card states them.
      */
-    CardCalendar: {
+    "CardCalendar-Input": {
       /**
        * Days
        * @description The card's days in order, only when the card itself sets out its story day by day, with each day's own events to be played on that day; empty when it does not (a backstory dated by days, a single date, a deadline or a daily routine is no calendar)
        */
-      days: components["schemas"]["CalendarDay"][];
+      days?: components["schemas"]["CalendarDay-Input"][];
+      /**
+       * Parts
+       * @description The parts of a day the card names for its calendar ('morning', 'afternoon', 'night'); else empty
+       */
+      parts?: string[];
+      /**
+       * Rules
+       * @description The card's own rules about its calendar, word for word ('Never skip a day'); else empty
+       */
+      rules?: string[];
+    };
+    /**
+     * CardCalendar
+     * @description TASK-034: the days a card's story is played over, each with its own events, as the card states them.
+     */
+    "CardCalendar-Output": {
+      /**
+       * Days
+       * @description The card's days in order, only when the card itself sets out its story day by day, with each day's own events to be played on that day; empty when it does not (a backstory dated by days, a single date, a deadline or a daily routine is no calendar)
+       */
+      days: components["schemas"]["CalendarDay-Output"][];
       /**
        * Parts
        * @description The parts of a day the card names for its calendar ('morning', 'afternoon', 'night'); else empty
@@ -1897,7 +2081,71 @@ export interface components {
      * CardGauge
      * @description TASK-036: one number the card keeps in its status line, as the card states it.
      */
-    CardGauge: {
+    "CardGauge-Input": {
+      /**
+       * Driver
+       * @description The card's own sentence that says what moves it, copied word for word ('Oxygen falls when MARGUERITE is displeased.'); empty when the card states none
+       * @default
+       */
+      driver: string;
+      /**
+       * Driver Direction
+       * @description With a driver: 'down' if the driver makes it fall, 'up' if it makes it rise; else empty
+       * @default
+       */
+      driver_direction: string;
+      /**
+       * Label
+       * @description The value's label exactly as the card's status line writes it ('O₂', 'Hull')
+       * @default
+       */
+      label: string;
+      /**
+       * Maximum
+       * @description The highest value it can have (100 for a percentage)
+       * @default 100
+       */
+      maximum: number;
+      /**
+       * Measures
+       * @description One line on what the number measures in the story, in the card's terms ('the breathable air aboard the Orison, which MARGUERITE controls'): one thing, never the player's mood
+       * @default
+       */
+      measures: string;
+      /**
+       * Minimum
+       * @description The lowest value it can have (0 for a percentage)
+       * @default 0
+       */
+      minimum: number;
+      /**
+       * Perceived By
+       * @description Who in the story can read the number, by name as the card writes them, when the card limits it; empty: everyone present can (a readout, a gauge on the wall)
+       */
+      perceived_by?: string[];
+      /**
+       * Start
+       * @description Its value in the card's first message's own status line
+       * @default 0
+       */
+      start: number;
+      /**
+       * Thresholds
+       * @description Only with a driver: 2 or 3 values where it starts to matter in the story, the last at its floor (the minimum for a gauge that falls), each with what it changes while it holds. The floor's line is what the floor means in the story, and it must be playable: the party cannot stay, someone collapses; never the end of the game. Empty without a driver
+       */
+      thresholds?: components["schemas"]["GaugeThreshold-Input"][];
+      /**
+       * Unit
+       * @description Its unit as the card writes it ('%'); else empty
+       * @default
+       */
+      unit: string;
+    };
+    /**
+     * CardGauge
+     * @description TASK-036: one number the card keeps in its status line, as the card states it.
+     */
+    "CardGauge-Output": {
       /**
        * Driver
        * @description The card's own sentence that says what moves it, copied word for word ('Oxygen falls when MARGUERITE is displeased.'); empty when the card states none
@@ -1949,7 +2197,7 @@ export interface components {
        * Thresholds
        * @description Only with a driver: 2 or 3 values where it starts to matter in the story, the last at its floor (the minimum for a gauge that falls), each with what it changes while it holds. The floor's line is what the floor means in the story, and it must be playable: the party cannot stay, someone collapses; never the end of the game. Empty without a driver
        */
-      thresholds: components["schemas"]["GaugeThreshold"][];
+      thresholds: components["schemas"]["GaugeThreshold-Output"][];
       /**
        * Unit
        * @description Its unit as the card writes it ('%'); else empty
@@ -1961,7 +2209,29 @@ export interface components {
      * CardGauges
      * @description TASK-036: the numbers a card keeps in a status line it asks for, with the line's format.
      */
-    CardGauges: {
+    "CardGauges-Input": {
+      /**
+       * Card Sentences
+       * @description Every sentence of the card about the status line or its values (how to write it, when to update it, what moves the values), copied word for word; else empty
+       */
+      card_sentences?: string[];
+      /**
+       * Format
+       * @description The status line's format, copied word for word from the card ('[O₂: 00% | Hull: 00% | Location: deck, area]'); empty when the card asks for no status line with numbers
+       * @default
+       */
+      format: string;
+      /**
+       * Gauges
+       * @description Every number in that status line, in its order; empty when the card states none. Not a place, a time or a name: those are not gauges
+       */
+      gauges?: components["schemas"]["CardGauge-Input"][];
+    };
+    /**
+     * CardGauges
+     * @description TASK-036: the numbers a card keeps in a status line it asks for, with the line's format.
+     */
+    "CardGauges-Output": {
       /**
        * Card Sentences
        * @description Every sentence of the card about the status line or its values (how to write it, when to update it, what moves the values), copied word for word; else empty
@@ -1977,7 +2247,7 @@ export interface components {
        * Gauges
        * @description Every number in that status line, in its order; empty when the card states none. Not a place, a time or a name: those are not gauges
        */
-      gauges: components["schemas"]["CardGauge"][];
+      gauges: components["schemas"]["CardGauge-Output"][];
     };
     /**
      * CardKind
@@ -1989,7 +2259,7 @@ export interface components {
      * @description TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states
      *     them; and TASK-037.8's rulings, settled once where it leaves open how they sit.
      */
-    CardLayout: {
+    "CardLayout-Input": {
       /**
        * Opening In
        * @description The listed place the card's opening scene is in or part of, by its name; else empty
@@ -2000,12 +2270,35 @@ export interface components {
        * Places
        * @description Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a town's streets and addresses): every such place, in the card's order. Empty when it names places without laying them out
        */
-      places: components["schemas"]["LayoutPlace"][];
+      places?: components["schemas"]["LayoutPlace-Input"][];
       /**
        * Rulings
        * @description Only with listed places: where the card leaves open how they sit to each other and play will need it (which deck is the top), the most plausible reading of the card, settled once; at most 4. Empty when nothing needs settling
        */
-      rulings: components["schemas"]["LayoutRuling"][];
+      rulings?: components["schemas"]["LayoutRuling-Input"][];
+    };
+    /**
+     * CardLayout
+     * @description TASK-037.4: the places a card lays out, with what each is part of and the ways between them, as it states
+     *     them; and TASK-037.8's rulings, settled once where it leaves open how they sit.
+     */
+    "CardLayout-Output": {
+      /**
+       * Opening In
+       * @description The listed place the card's opening scene is in or part of, by its name; else empty
+       * @default
+       */
+      opening_in: string;
+      /**
+       * Places
+       * @description Only when the card lays out places (the decks of a ship and what is on each, the rooms of a house, a town's streets and addresses): every such place, in the card's order. Empty when it names places without laying them out
+       */
+      places: components["schemas"]["LayoutPlace-Output"][];
+      /**
+       * Rulings
+       * @description Only with listed places: where the card leaves open how they sit to each other and play will need it (which deck is the top), the most plausible reading of the card, settled once; at most 4. Empty when nothing needs settling
+       */
+      rulings: components["schemas"]["LayoutRuling-Output"][];
     };
     /** CardList */
     CardList: {
@@ -2081,7 +2374,27 @@ export interface components {
       state: string;
     };
     /** CastEntry */
-    CastEntry: {
+    "CastEntry-Input": {
+      /**
+       * Name
+       * @description Character name as used in the card
+       * @default
+       */
+      name: string;
+      /**
+       * @description primary = a character this card is meant to portray; secondary = NPC with real characterization in the card (own personality/description) or who is present in the opening scene; mentioned = name-only / listed as an associate
+       * @default mentioned
+       */
+      role: components["schemas"]["CastRole"];
+      /**
+       * Summary
+       * @description One-sentence summary
+       * @default
+       */
+      summary: string;
+    };
+    /** CastEntry */
+    "CastEntry-Output": {
       /**
        * Name
        * @description Character name as used in the card
@@ -2107,7 +2420,7 @@ export interface components {
     CastRole: "primary" | "secondary" | "mentioned";
     /** Chapter */
     Chapter: {
-      arc: components["schemas"]["DirectorArc"];
+      arc: components["schemas"]["DirectorArc-Output"];
       /**
        * Ending
        * @default
@@ -2198,7 +2511,7 @@ export interface components {
       time: string;
     };
     /** CharacterRecord */
-    CharacterRecord: {
+    "CharacterRecord-Input": {
       /**
        * Appearance
        * @default
@@ -2211,18 +2524,18 @@ export interface components {
        */
       backstory: string;
       /** Beliefs About Player */
-      beliefs_about_player: components["schemas"]["Knowledge"][];
+      beliefs_about_player?: components["schemas"]["Knowledge-Input"][];
       /**
        * Boundaries
        * @description Things this character would never do / behavioural constraints for faithful portrayal
        */
-      boundaries: string[];
+      boundaries?: string[];
       /**
        * Fears
        * @description Fears, wounds, vulnerabilities
        */
-      fears: string[];
-      goals: components["schemas"]["Goals"];
+      fears?: string[];
+      goals?: components["schemas"]["Goals-Input"];
       /**
        * History With Player
        * @default
@@ -2234,7 +2547,87 @@ export interface components {
        * Knowledge
        * @description What this character knows about the world/plot. provenance=card if stated, inferred otherwise
        */
-      knowledge: components["schemas"]["Knowledge"][];
+      knowledge?: components["schemas"]["Knowledge-Input"][];
+      /**
+       * Knowledge Limits
+       * @description Important things this character does NOT know or is wrong about
+       */
+      knowledge_limits?: string[];
+      /**
+       * Name
+       * @default
+       */
+      name: string;
+      /**
+       * Relationships
+       * @description Relationships to other named characters
+       */
+      relationships?: components["schemas"]["Relationship-Input"][];
+      /** @default secondary */
+      role: components["schemas"]["CastRole"];
+      /**
+       * Secrets
+       * @description Things they hide from others (including from {{user}})
+       */
+      secrets?: string[];
+      /** Source Card Id */
+      source_card_id: string;
+      /**
+       * Stance Toward Player
+       * @default
+       */
+      stance_toward_player: string;
+      /**
+       * Summary
+       * @description 2-sentence summary of who they are
+       * @default
+       */
+      summary: string;
+      /**
+       * Traits
+       * @description Core personality traits
+       */
+      traits?: string[];
+      voice?: components["schemas"]["Voice-Input"];
+    };
+    /** CharacterRecord */
+    "CharacterRecord-Output": {
+      /**
+       * Appearance
+       * @default
+       */
+      appearance: string;
+      /**
+       * Backstory
+       * @description Concise backstory (what shaped them)
+       * @default
+       */
+      backstory: string;
+      /** Beliefs About Player */
+      beliefs_about_player: components["schemas"]["Knowledge-Output"][];
+      /**
+       * Boundaries
+       * @description Things this character would never do / behavioural constraints for faithful portrayal
+       */
+      boundaries: string[];
+      /**
+       * Fears
+       * @description Fears, wounds, vulnerabilities
+       */
+      fears: string[];
+      goals: components["schemas"]["Goals-Output"];
+      /**
+       * History With Player
+       * @default
+       */
+      history_with_player: string;
+      /** Id */
+      id: string;
+      /**
+       * Knowledge
+       * @description What this character knows about the world/plot. provenance=card if stated, inferred otherwise
+       */
+      knowledge: components["schemas"]["Knowledge-Output"][];
       /**
        * Knowledge Limits
        * @description Important things this character does NOT know or is wrong about
@@ -2249,7 +2642,7 @@ export interface components {
        * Relationships
        * @description Relationships to other named characters
        */
-      relationships: components["schemas"]["Relationship"][];
+      relationships: components["schemas"]["Relationship-Output"][];
       /** @default secondary */
       role: components["schemas"]["CastRole"];
       /**
@@ -2275,7 +2668,7 @@ export interface components {
        * @description Core personality traits
        */
       traits: string[];
-      voice: components["schemas"]["Voice"];
+      voice: components["schemas"]["Voice-Output"];
     };
     /**
      * ChatState
@@ -2734,7 +3127,7 @@ export interface components {
       text: string;
     };
     /** DirectorArc */
-    DirectorArc: {
+    "DirectorArc-Input": {
       /**
        * Central Question
        * @description The central dramatic question of the story
@@ -2745,7 +3138,56 @@ export interface components {
        * Milestones
        * @description 4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages: something that can come to the player wherever they are in the chapter's present, never an appointment at a later date or in another place
        */
-      milestones: components["schemas"]["Milestone"][];
+      milestones?: components["schemas"]["Milestone-Input"][];
+      /**
+       * Open Questions
+       * @description Unresolved mysteries the story can pay off
+       */
+      open_questions?: string[];
+      /**
+       * Pacing Notes
+       * @default
+       */
+      pacing_notes: string;
+      /**
+       * Possible Endings
+       * @description 2-4 divergent endings - none is the 'correct' one
+       */
+      possible_endings?: components["schemas"]["Ending-Input"][];
+      /**
+       * Premise
+       * @default
+       */
+      premise: string;
+      /**
+       * Replan Triggers
+       * @description Player actions/world changes that should force the arc to be replanned
+       */
+      replan_triggers?: string[];
+      /**
+       * Surprises
+       * @description 2-4 causally grounded surprise candidates
+       */
+      surprises?: components["schemas"]["Surprise-Input"][];
+      /**
+       * Themes
+       * @default []
+       */
+      themes: string[];
+    };
+    /** DirectorArc */
+    "DirectorArc-Output": {
+      /**
+       * Central Question
+       * @description The central dramatic question of the story
+       * @default
+       */
+      central_question: string;
+      /**
+       * Milestones
+       * @description 4 possible milestones (at most 5), roughly ordered, none requiring a specific player decision; the last is the chapter's climax, which its finale stages: something that can come to the player wherever they are in the chapter's present, never an appointment at a later date or in another place
+       */
+      milestones: components["schemas"]["Milestone-Output"][];
       /**
        * Open Questions
        * @description Unresolved mysteries the story can pay off
@@ -2760,7 +3202,7 @@ export interface components {
        * Possible Endings
        * @description 2-4 divergent endings - none is the 'correct' one
        */
-      possible_endings: components["schemas"]["Ending"][];
+      possible_endings: components["schemas"]["Ending-Output"][];
       /**
        * Premise
        * @default
@@ -2775,7 +3217,7 @@ export interface components {
        * Surprises
        * @description 2-4 causally grounded surprise candidates
        */
-      surprises: components["schemas"]["Surprise"][];
+      surprises: components["schemas"]["Surprise-Output"][];
       /**
        * Themes
        * @default []
@@ -2856,12 +3298,12 @@ export interface components {
        * New Milestones
        * @default []
        */
-      new_milestones: components["schemas"]["Milestone"][];
+      new_milestones: components["schemas"]["Milestone-Output"][];
       /**
        * New Threads
        * @default []
        */
-      new_threads: components["schemas"]["Thread"][];
+      new_threads: components["schemas"]["Thread-Output"][];
       /**
        * Pacing
        * @default
@@ -2907,6 +3349,16 @@ export interface components {
       /** Turn */
       turn: number;
     };
+    /**
+     * EditRefused
+     * @description TASK-117: an edit that ingestion's checks refuse; nothing was written.
+     */
+    EditRefused: {
+      /** Detail */
+      detail: string;
+      /** Problems */
+      problems: string[];
+    };
     /** EditRequest */
     EditRequest: {
       /** Text */
@@ -2944,6 +3396,16 @@ export interface components {
       kind: "edit";
     };
     /**
+     * EditsDiscarded
+     * @description TASK-117: a step's edits dropped.
+     */
+    EditsDiscarded: {
+      /** Discarded */
+      discarded: boolean;
+      /** Prepared Removed */
+      prepared_removed: number;
+    };
+    /**
      * Elapsed
      * @description TASK-042.2: how much in-world time a beat takes, as the adjudicator labels it; the code gives the minutes
      *     (``scene_clock.STEP_MINUTES``).
@@ -2974,7 +3436,26 @@ export interface components {
       how: string;
     };
     /** Ending */
-    Ending: {
+    "Ending-Input": {
+      /**
+       * Conditions
+       * @description What player choices / world states would lead here
+       * @default
+       */
+      conditions: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /** Ending */
+    "Ending-Output": {
       /**
        * Conditions
        * @description What player choices / world states would lead here
@@ -3545,7 +4026,7 @@ export interface components {
       actor_directions: {
         [key: string]: string;
       };
-      arc: components["schemas"]["DirectorArc"];
+      arc: components["schemas"]["DirectorArc-Output"];
       /**
        * Arc Revisions
        * @default []
@@ -3597,7 +4078,7 @@ export interface components {
        * @default false
        */
       busy: boolean;
-      calendar: components["schemas"]["CardCalendar"] | null;
+      calendar: components["schemas"]["CardCalendar-Output"] | null;
       /**
        * Calendar Day
        * @default 0
@@ -3709,7 +4190,7 @@ export interface components {
        * Extras
        * @default []
        */
-      extras: components["schemas"]["CharacterRecord"][];
+      extras: components["schemas"]["CharacterRecord-Output"][];
       /**
        * Facts
        * @default []
@@ -3892,7 +4373,7 @@ export interface components {
       refused_facts: components["schemas"]["RefusedFact"][];
       /** Run Id */
       run_id: string;
-      scene: components["schemas"]["SceneSnapshot"];
+      scene: components["schemas"]["SceneSnapshot-Output"];
       /**
        * Scene Index
        * @default 0
@@ -3956,7 +4437,7 @@ export interface components {
        * Threads
        * @default []
        */
-      threads: components["schemas"]["Thread"][];
+      threads: components["schemas"]["Thread-Output"][];
       /**
        * Title
        * @default
@@ -4092,7 +4573,7 @@ export interface components {
        * Thresholds
        * @default []
        */
-      thresholds: components["schemas"]["GaugeThreshold"][];
+      thresholds: components["schemas"]["GaugeThreshold-Output"][];
       /**
        * Unit
        * @default
@@ -4141,7 +4622,7 @@ export interface components {
       floor_open: boolean;
       /** Id */
       id: string;
-      in_force: components["schemas"]["GaugeThreshold"] | null;
+      in_force: components["schemas"]["GaugeThreshold-Output"] | null;
       /**
        * Place Id
        * @default
@@ -4194,7 +4675,22 @@ export interface components {
      */
     GaugeStep: "small" | "moderate" | "major";
     /** GaugeThreshold */
-    GaugeThreshold: {
+    "GaugeThreshold-Input": {
+      /**
+       * At
+       * @description The value at which it takes hold, a number in the gauge's range (for a gauge that falls: it holds at this value and below)
+       * @default 0
+       */
+      at: number;
+      /**
+       * Direction
+       * @description One short line on what it changes in the story while it holds, in the card's terms ('the air is thin: breath comes short, speech is short')
+       * @default
+       */
+      direction: string;
+    };
+    /** GaugeThreshold */
+    "GaugeThreshold-Output": {
       /**
        * At
        * @description The value at which it takes hold, a number in the gauge's range (for a gauge that falls: it holds at this value and below)
@@ -4246,7 +4742,20 @@ export interface components {
       turn: number;
     };
     /** Goals */
-    Goals: {
+    "Goals-Input": {
+      /**
+       * Immediate
+       * @description What they want right now / in the opening scene
+       */
+      immediate?: string[];
+      /**
+       * Long Term
+       * @description Deeper ambitions or needs
+       */
+      long_term?: string[];
+    };
+    /** Goals */
+    "Goals-Output": {
       /**
        * Immediate
        * @description What they want right now / in the opening scene
@@ -4521,7 +5030,17 @@ export interface components {
       choice: string;
     };
     /** Knowledge */
-    Knowledge: {
+    "Knowledge-Input": {
+      /**
+       * Fact
+       * @default
+       */
+      fact: string;
+      /** @default card */
+      provenance: components["schemas"]["FactSource"];
+    };
+    /** Knowledge */
+    "Knowledge-Output": {
       /**
        * Fact
        * @default
@@ -4670,7 +5189,7 @@ export interface components {
       text: string;
     };
     /** LayoutPlace */
-    LayoutPlace: {
+    "LayoutPlace-Input": {
       /**
        * Contents
        * @description The card's own words on what is there, copied word for word ('Galley, mess hall and crew quarters.'); else empty
@@ -4699,10 +5218,56 @@ export interface components {
        * Ways
        * @description The ways the card gives from it to other listed places; else empty
        */
-      ways: components["schemas"]["LayoutWay"][];
+      ways?: components["schemas"]["LayoutWay-Input"][];
+    };
+    /** LayoutPlace */
+    "LayoutPlace-Output": {
+      /**
+       * Contents
+       * @description The card's own words on what is there, copied word for word ('Galley, mess hall and crew quarters.'); else empty
+       * @default
+       */
+      contents: string;
+      /**
+       * Inside
+       * @description The name of the listed place it is part of, when the card puts it in one (the Galley is on Deck 2); else empty
+       * @default
+       */
+      inside: string;
+      /**
+       * Name
+       * @description The place's name exactly as the card writes it ('Deck 2', 'the Galley')
+       * @default
+       */
+      name: string;
+      /**
+       * Note
+       * @description The card's own words about the place that the player does not know at the start (a secret, a hidden truth), copied word for word; else empty
+       * @default
+       */
+      note: string;
+      /**
+       * Ways
+       * @description The ways the card gives from it to other listed places; else empty
+       */
+      ways: components["schemas"]["LayoutWay-Output"][];
     };
     /** LayoutRuling */
-    LayoutRuling: {
+    "LayoutRuling-Input": {
+      /**
+       * Places
+       * @description The listed places it is about, by their names as listed in places
+       */
+      places?: string[];
+      /**
+       * Ruling
+       * @description One short sentence that settles it, naming the places ('The Mill is at the river end of Mill Lane, the Square at the other end')
+       * @default
+       */
+      ruling: string;
+    };
+    /** LayoutRuling */
+    "LayoutRuling-Output": {
       /**
        * Places
        * @description The listed places it is about, by their names as listed in places
@@ -4716,7 +5281,22 @@ export interface components {
       ruling: string;
     };
     /** LayoutWay */
-    LayoutWay: {
+    "LayoutWay-Input": {
+      /**
+       * How
+       * @description The card's words for the way, if it names one ('the spine ladder'); else empty
+       * @default
+       */
+      how: string;
+      /**
+       * To
+       * @description The other place's name, as listed in places
+       * @default
+       */
+      to: string;
+    };
+    /** LayoutWay */
+    "LayoutWay-Output": {
       /**
        * How
        * @description The card's words for the way, if it names one ('the spine ladder'); else empty
@@ -4847,7 +5427,52 @@ export interface components {
       recalled: string[];
     };
     /** Milestone */
-    Milestone: {
+    "Milestone-Input": {
+      /**
+       * Completion Condition
+       * @description Observable condition that marks it reached
+       * @default
+       */
+      completion_condition: string;
+      /**
+       * Id
+       * @description short id, e.g. 'm1'
+       * @default
+       */
+      id: string;
+      /**
+       * Involved Character Ids
+       * @default []
+       */
+      involved_character_ids: string[];
+      /**
+       * Preconditions
+       * @description State that must hold before this milestone can happen
+       */
+      preconditions?: string[];
+      /**
+       * Summary
+       * @default
+       */
+      summary: string;
+      /**
+       * Thread Ids
+       * @default []
+       */
+      thread_ids: string[];
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /**
+       * @description main = the card's own matter (its premise, its central relationship, the hook it states): the chapter needs it; minor = a side matter or something the card mentions in passing: it may wait, lapse, or come up at low pressure
+       * @default main
+       */
+      weight: components["schemas"]["MilestoneWeight"];
+    };
+    /** Milestone */
+    "Milestone-Output": {
       /**
        * Completion Condition
        * @description Observable condition that marks it reached
@@ -5043,12 +5668,38 @@ export interface components {
       stance_toward_player: string;
     };
     /** NPCView */
-    NPCView: {
+    "NPCView-Input": {
       /**
        * Beliefs
        * @description What this character knows or believes about the player. Only what they could plausibly know.
        */
-      beliefs: components["schemas"]["Knowledge"][];
+      beliefs?: components["schemas"]["Knowledge-Input"][];
+      /**
+       * Character Id
+       * @description id of the character (from the provided list)
+       * @default
+       */
+      character_id: string;
+      /**
+       * History With Player
+       * @description Shared history, if any ('strangers' is valid)
+       * @default
+       */
+      history_with_player: string;
+      /**
+       * Stance
+       * @description Initial attitude toward the player at story start
+       * @default
+       */
+      stance: string;
+    };
+    /** NPCView */
+    "NPCView-Output": {
+      /**
+       * Beliefs
+       * @description What this character knows or believes about the player. Only what they could plausibly know.
+       */
+      beliefs: components["schemas"]["Knowledge-Output"][];
       /**
        * Character Id
        * @description id of the character (from the provided list)
@@ -5069,7 +5720,22 @@ export interface components {
       stance: string;
     };
     /** NamedEntity */
-    NamedEntity: {
+    "NamedEntity-Input": {
+      /**
+       * Description
+       * @description One short line on what it is, as someone who does not know the name would see it (e.g. 'a tavern by the north gate')
+       * @default
+       */
+      description: string;
+      /**
+       * Name
+       * @description The name exactly as the card writes it
+       * @default
+       */
+      name: string;
+    };
+    /** NamedEntity */
+    "NamedEntity-Output": {
       /**
        * Description
        * @description One short line on what it is, as someone who does not know the name would see it (e.g. 'a tavern by the north gate')
@@ -5386,7 +6052,48 @@ export interface components {
       updated: number;
     };
     /** PlayerIntegration */
-    PlayerIntegration: {
+    "PlayerIntegration-Input": {
+      /**
+       * Adapted Background
+       * @description The player's background translated into this setting's terms
+       * @default
+       */
+      adapted_background: string;
+      /**
+       * Friction Points
+       * @description Where the player profile clashes with the setting or card, and how it was reconciled
+       */
+      friction_points?: string[];
+      /**
+       * Hooks
+       * @description Opportunities the world offers the player, phrased as situations - never as decisions the player makes
+       */
+      hooks?: string[];
+      /**
+       * In World Role
+       * @description Who the player is in this setting
+       * @default
+       */
+      in_world_role: string;
+      /**
+       * Npc Views
+       * @description One entry per character
+       */
+      npc_views?: components["schemas"]["NPCView-Input"][];
+      /**
+       * Reason Present
+       * @description Why the player is in the opening situation
+       * @default
+       */
+      reason_present: string;
+      /**
+       * Undecided Player Intent
+       * @description Things about the player's intentions that must stay undecided until the player acts
+       */
+      undecided_player_intent?: string[];
+    };
+    /** PlayerIntegration */
+    "PlayerIntegration-Output": {
       /**
        * Adapted Background
        * @description The player's background translated into this setting's terms
@@ -5413,7 +6120,7 @@ export interface components {
        * Npc Views
        * @description One entry per character
        */
-      npc_views: components["schemas"]["NPCView"][];
+      npc_views: components["schemas"]["NPCView-Output"][];
       /**
        * Reason Present
        * @description Why the player is in the opening situation
@@ -5544,12 +6251,27 @@ export interface components {
       player: string;
     };
     /**
+     * PreparedEdit
+     * @description TASK-117.2: the editable parts of a card prepared for a player and an opening.
+     */
+    PreparedEdit: {
+      arc: components["schemas"]["DirectorArc-Input"];
+      /** Events */
+      events?: components["schemas"]["SeedEvent-Input"][];
+      player_integration: components["schemas"]["PlayerIntegration-Input"];
+      scene: components["schemas"]["SceneSnapshot-Input"];
+      /** Threads */
+      threads?: components["schemas"]["Thread-Input"][];
+    };
+    /**
      * PreparedEntry
      * @description TASK-104.1: a card prepared for a player and an opening (ingestion's step 2, cached).
      */
     PreparedEntry: {
       /** Card Id */
       card_id: string;
+      /** Edited */
+      edited: boolean;
       /** Greeting */
       greeting: number;
       /** Ok */
@@ -5582,7 +6304,7 @@ export interface components {
        * @default
        */
       brief: string;
-      character: components["schemas"]["CharacterRecord"] | null;
+      character: components["schemas"]["CharacterRecord-Output"] | null;
       /**
        * Error
        * @default
@@ -5745,7 +6467,27 @@ export interface components {
       source: string;
     };
     /** Relationship */
-    Relationship: {
+    "Relationship-Input": {
+      /**
+       * Notes
+       * @default
+       */
+      notes: string;
+      /**
+       * Stance
+       * @description How this character feels about them
+       * @default
+       */
+      stance: string;
+      /**
+       * Target
+       * @description Name of the other character (not {{user}})
+       * @default
+       */
+      target: string;
+    };
+    /** Relationship */
+    "Relationship-Output": {
       /**
        * Notes
        * @default
@@ -5930,7 +6672,51 @@ export interface components {
       weekday: number;
     };
     /** SceneSnapshot */
-    SceneSnapshot: {
+    "SceneSnapshot-Input": {
+      /**
+       * Active Thread Ids
+       * @description thread ids live in this scene
+       */
+      active_thread_ids?: string[];
+      /**
+       * Atmosphere
+       * @default
+       */
+      atmosphere: string;
+      /**
+       * Location
+       * @default
+       */
+      location: string;
+      /**
+       * Notable Objects
+       * @description Objects that matter or could matter
+       */
+      notable_objects?: string[];
+      /**
+       * Place Id
+       * @default
+       */
+      place_id: string;
+      /**
+       * Present Character Ids
+       * @description character ids present at the opening (may include 'player')
+       */
+      present_character_ids?: string[];
+      /**
+       * Scene Goal
+       * @description What the opening scene is trying to establish dramatically (not what the player does)
+       * @default
+       */
+      scene_goal: string;
+      /**
+       * Time
+       * @default
+       */
+      time: string;
+    };
+    /** SceneSnapshot */
+    "SceneSnapshot-Output": {
       /**
        * Active Thread Ids
        * @description thread ids live in this scene
@@ -6111,7 +6897,43 @@ export interface components {
       name: string;
     };
     /** SeedEvent */
-    SeedEvent: {
+    "SeedEvent-Input": {
+      /**
+       * Actor Ids
+       * @default []
+       */
+      actor_ids: string[];
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Id
+       * @default
+       */
+      id: string;
+      /** @default card */
+      provenance: components["schemas"]["EventOrigin"];
+      /**
+       * When
+       * @description 'backstory', 'opening', or a relative time
+       * @default
+       */
+      when: string;
+      /**
+       * Where
+       * @default
+       */
+      where: string;
+      /**
+       * Witness Ids
+       * @description characters who know about this event first-hand
+       */
+      witness_ids?: string[];
+    };
+    /** SeedEvent */
+    "SeedEvent-Output": {
       /**
        * Actor Ids
        * @default []
@@ -6173,12 +6995,12 @@ export interface components {
       npc_state: {
         [key: string]: components["schemas"]["NPCRuntime"];
       };
-      scene: components["schemas"]["SceneSnapshot"];
+      scene: components["schemas"]["SceneSnapshot-Output"];
     };
     /** SessionState */
     SessionState: {
-      analysis: components["schemas"]["CardAnalysis"] | null;
-      arc: components["schemas"]["DirectorArc"] | null;
+      analysis: components["schemas"]["CardAnalysis-Output"] | null;
+      arc: components["schemas"]["DirectorArc-Output"] | null;
       /** Card Id */
       card_id: string;
       /** Card Name */
@@ -6187,27 +7009,27 @@ export interface components {
        * Characters
        * @default []
        */
-      characters: components["schemas"]["CharacterRecord"][];
+      characters: components["schemas"]["CharacterRecord-Output"][];
       /** Error */
       error: string | null;
       /**
        * Events
        * @default []
        */
-      events: components["schemas"]["SeedEvent"][];
+      events: components["schemas"]["SeedEvent-Output"][];
       /**
        * Greeting
        * @default 0
        */
       greeting: number;
       player: components["schemas"]["PlayerProfile-Output"];
-      player_integration: components["schemas"]["PlayerIntegration"] | null;
+      player_integration: components["schemas"]["PlayerIntegration-Output"] | null;
       /**
        * Run Id
        * @default
        */
       run_id: string;
-      scene: components["schemas"]["SceneSnapshot"] | null;
+      scene: components["schemas"]["SceneSnapshot-Output"] | null;
       /** Source File */
       source_file: string;
       /** Stages */
@@ -6218,7 +7040,7 @@ export interface components {
        * Threads
        * @default []
        */
-      threads: components["schemas"]["Thread"][];
+      threads: components["schemas"]["Thread-Output"][];
       /**
        * Trace
        * @default []
@@ -6231,7 +7053,45 @@ export interface components {
       validation_warnings: string[];
     };
     /** Setting */
-    Setting: {
+    "Setting-Input": {
+      /**
+       * Era
+       * @description Era / technology level / time period
+       * @default
+       */
+      era: string;
+      /**
+       * Genre
+       * @description Genre(s)
+       * @default
+       */
+      genre: string;
+      /**
+       * Name
+       * @description Name of the world/setting, e.g. 'Night City' or 'Forgotten Realms - Amn'
+       * @default
+       */
+      name: string;
+      /**
+       * Summary
+       * @description 3-5 sentence summary of the world as it matters to this story
+       * @default
+       */
+      summary: string;
+      /**
+       * Tone
+       * @description Dominant tone of the fiction
+       * @default
+       */
+      tone: string;
+      /**
+       * World Rules
+       * @description Hard constraints of the world (magic, tech, politics, physics) that the story must respect
+       */
+      world_rules?: string[];
+    };
+    /** Setting */
+    "Setting-Output": {
       /**
        * Era
        * @description Era / technology level / time period
@@ -6326,6 +7186,18 @@ export interface components {
       seconds: number | null;
       /** @default pending */
       status: components["schemas"]["IngestStatus"];
+    };
+    /**
+     * StepEdits
+     * @description TASK-117.1: a card's step 1 as edited on the card screen.
+     */
+    StepEdits: {
+      /** Edited At */
+      edited_at: number;
+      /** Problem */
+      problem: string;
+      /** Prompt Version */
+      prompt_version: string;
     };
     /**
      * StepRecord
@@ -6485,7 +7357,62 @@ export interface components {
       shown: string;
     };
     /** Surprise */
-    Surprise: {
+    "Surprise-Input": {
+      /**
+       * Affected Thread Id
+       * @description thread id this alters
+       * @default
+       */
+      affected_thread_id: string;
+      /**
+       * Cause Foreshadowing
+       * @description Existing fact/motive that makes it plausible, and how to foreshadow it
+       * @default
+       */
+      cause_foreshadowing: string;
+      /**
+       * Cost
+       * @description What it costs someone
+       * @default
+       */
+      cost: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Id
+       * @description short id, e.g. 's1'
+       * @default
+       */
+      id: string;
+      /**
+       * Npc Motive
+       * @description Which NPC drives it and why
+       * @default
+       */
+      npc_motive: string;
+      /**
+       * Observable Consequence
+       * @description What visibly changes in the world
+       * @default
+       */
+      observable_consequence: string;
+      /**
+       * Player Choice Offered
+       * @description The meaningful choice it opens for the player
+       * @default
+       */
+      player_choice_offered: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /** Surprise */
+    "Surprise-Output": {
       /**
        * Affected Thread Id
        * @description thread id this alters
@@ -6552,7 +7479,37 @@ export interface components {
       index: number;
     };
     /** Thread */
-    Thread: {
+    "Thread-Input": {
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Id
+       * @description short id, e.g. 't1'
+       * @default
+       */
+      id: string;
+      /**
+       * Involved Character Ids
+       * @description character ids, or 'player'
+       */
+      involved_character_ids?: string[];
+      /**
+       * Stakes
+       * @description What is at risk / what changes depending on how it resolves
+       * @default
+       */
+      stakes: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+    };
+    /** Thread */
+    "Thread-Output": {
       /**
        * Description
        * @default
@@ -6822,7 +7779,26 @@ export interface components {
      */
     Verdict: "ok" | "minor" | "rewrite";
     /** Voice */
-    Voice: {
+    "Voice-Input": {
+      /**
+       * Sample Lines
+       * @description 2-3 short lines of dialogue in this character's voice, preferably quoted from the card's examples
+       */
+      sample_lines?: string[];
+      /**
+       * Speech Patterns
+       * @description Distinctive speech habits, verbal tics, register
+       */
+      speech_patterns?: string[];
+      /**
+       * Vocabulary
+       * @description Word choice / dialect / jargon notes
+       * @default
+       */
+      vocabulary: string;
+    };
+    /** Voice */
+    "Voice-Output": {
       /**
        * Sample Lines
        * @description 2-3 short lines of dialogue in this character's voice, preferably quoted from the card's examples
@@ -7170,6 +8146,99 @@ export interface operations {
       };
     };
   };
+  put_card_analysis: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AnalysisEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AnalysisSaved"];
+        };
+      };
+      /** @description Refused by ingestion's checks: nothing was written */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EditRefused"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  discard_card_analysis_edits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EditsDiscarded"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   get_card_avatar: {
     parameters: {
       query?: never;
@@ -7375,6 +8444,103 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionState"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_prepared: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+        player_key: string;
+        greeting: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PreparedEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionState"];
+        };
+      };
+      /** @description Refused by ingestion's checks: nothing was written */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EditRefused"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  discard_prepared_edits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        card_id: string;
+        player_key: string;
+        greeting: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EditsDiscarded"];
         };
       };
       /** @description Not Found */

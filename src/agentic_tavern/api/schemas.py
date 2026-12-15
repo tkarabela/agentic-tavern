@@ -154,6 +154,15 @@ class PreparedEntry(BaseModel):
     greeting: int
     ok: bool  # complete: a game can start from it
     updated: float  # file mtime, seconds since the epoch
+    edited: bool  # TASK-117.2: edited on the card screen
+
+
+class StepEdits(BaseModel):
+    """TASK-117.1: a card's step 1 as edited on the card screen."""
+
+    prompt_version: str  # the prompts' version it was edited on
+    edited_at: float  # seconds since the epoch
+    problem: str  # why it is not used (it no longer reads as the models: the analysis is ingestion's); "": it is
 
 
 class CardAnalysisView(BaseModel):
@@ -162,6 +171,33 @@ class CardAnalysisView(BaseModel):
     analysis: CardAnalysis
     characters: list[CharacterRecord]
     trace: list[LLMCall]
+    edited: StepEdits | None = (
+        None  # TASK-117.1: edited on the card screen (None: as ingestion made it)
+    )
+    warnings: list[str] = []  # TASK-117.1: what ingestion's checks find in it
+
+
+class AnalysisSaved(BaseModel):
+    """TASK-117.1: a card's step 1 saved as edited."""
+
+    analysis: CardAnalysisView
+    prepared_removed: (
+        int  # the card's step 2 entries removed: they were built on the step 1 it replaces
+    )
+
+
+class EditsDiscarded(BaseModel):
+    """TASK-117: a step's edits dropped."""
+
+    discarded: bool  # False: there were none
+    prepared_removed: int  # step 1: the card's step 2 entries removed with them
+
+
+class EditRefused(BaseModel):
+    """TASK-117: an edit that ingestion's checks refuse; nothing was written."""
+
+    detail: str
+    problems: list[str]
 
 
 class RunSummary(BaseModel):

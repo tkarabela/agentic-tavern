@@ -9,6 +9,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The response body (TASK-117: a refused edit lists its problems there). */
+    readonly body: unknown = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -29,7 +31,7 @@ export async function call<T>(
 ): Promise<T> {
   const { data, error, response } = await request;
   if (!response.ok || data === undefined) {
-    throw new ApiError(response.status, `${String(response.status)} ${detail(error)}`);
+    throw new ApiError(response.status, `${String(response.status)} ${detail(error)}`, error);
   }
   return data;
 }

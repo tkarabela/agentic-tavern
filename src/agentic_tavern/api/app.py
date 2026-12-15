@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from agentic_tavern.card_edits import EditRefusedError
 from agentic_tavern.errors import TavernError
 from agentic_tavern.settings import SettingsError
 
@@ -24,7 +25,10 @@ def _operation_id(route: APIRoute) -> str:
 
 async def _tavern_error(_request: Request, exc: Exception) -> JSONResponse:
     status = exc.status_code if isinstance(exc, TavernError) else 500
-    return JSONResponse({"detail": str(exc)}, status_code=status)
+    body: dict[str, object] = {"detail": str(exc)}
+    if isinstance(exc, EditRefusedError):  # TASK-117: what to fix
+        body["problems"] = exc.problems
+    return JSONResponse(body, status_code=status)
 
 
 def create_app(services: Services | None = None) -> FastAPI:

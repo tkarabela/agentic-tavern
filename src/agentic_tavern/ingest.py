@@ -4,6 +4,10 @@ Stages: parse -> analyze -> characters -> player -> director -> validate.
 ``analyze`` and ``characters`` are player-independent and cached per card content hash (step 1). TASK-104.1:
 ``prepare_card`` also takes ``player``, ``director`` and ``validate`` (step 2) from a cache of their own, per card,
 player and opening; ``ingest_card`` (a run, for the harness and the CLI) runs step 2 every time.
+
+TASK-117: either step may have been edited on the card screen; an edited step is used as it is, ``force_refresh``
+included (it runs again what the models made). ``step_one_problems`` and ``step_two_problems`` are ingestion's checks
+an edit is held to.
 """
 
 import argparse
@@ -120,6 +124,75 @@ def _find_character(characters: list[CharacterRecord], key: str) -> CharacterRec
 
 
 # --- validation ---------------------------------------------------------------
+
+
+def _duplicates(ids: list[str], kind: str) -> list[str]:
+    seen: set[str] = set()
+    found = []
+    for i in ids:
+        if i in seen and i not in found:
+            found.append(i)
+        seen.add(i)
+    return [f"Two {kind}s have the id '{i}'." for i in found]
+
+
+def step_one_problems(
+    card: NormalizedCard, analysis: CardAnalysis, characters: list[CharacterRecord]
+) -> list[str]:
+    """TASK-117.1: what ingestion's own checks find in a step 1: the calendar's, the layout's and the gauges' (what
+    is not word for word from the card), the characters' ids (each given, its own, not the player's), and what
+    ``validate_state`` reads of the records."""
+    text = prompts.card_text(card)
+    problems = []
+    if analysis.calendar is not None:
+        problems += [f"Calendar: {p}" for p in extraction_problems(analysis.calendar, text)]
+    if analysis.layout is not None:
+        problems += [f"Layout: {p}" for p in layout_problems(analysis.layout, text)]
+    if analysis.gauges is not None:
+        problems += [f"Gauges: {p}" for p in gauge_problems(analysis.gauges, text)]
+    for i, c in enumerate(characters):
+        if not c.id.strip() or c.id != c.id.strip():
+            problems.append(f"Character {i + 1} ('{c.name}') has no id, or spaces around it.")
+        elif c.id == PLAYER_ID:
+            problems.append(f"Character '{c.name}' has the player's id '{PLAYER_ID}'.")
+        if not c.name.strip():
+            problems.append(f"Character {i + 1} ('{c.id}') has no name.")
+    problems += _duplicates([c.id for c in characters], "character")
+    state = SessionState(
+        card_id=card.card_id,
+        card_name=card.name,
+        source_file=card.source_file,
+        player=PlayerProfile(),
+        analysis=analysis,
+        characters=characters,
+    )
+    return problems + validate_state(state)
+
+
+def step_two_problems(state: SessionState) -> list[str]:
+    """TASK-117.2: what ingestion's own checks find in a step 2: ``validate_state``, the ids of the threads,
+    milestones, surprises and seed events (each its own), and the milestones' days on a card with a calendar."""
+    problems = validate_state(state)
+    problems += _duplicates([t.id for t in state.threads], "thread")
+    if state.arc:
+        problems += _duplicates([m.id for m in state.arc.milestones], "milestone")
+        problems += _duplicates([s.id for s in state.arc.surprises], "surprise")
+        calendar = state.analysis.calendar if state.analysis else None
+        problems += plan_problems(calendar, 0, state.arc.milestones)
+    problems += _duplicates([e.id for e in state.events if e.id], "seed event")
+    return problems
+
+
+def apply_npc_views(integration: PlayerIntegration, characters: list[CharacterRecord]) -> None:
+    """Each NPC view's stance, history and beliefs onto its character's record, the view taking the record's id
+    (the player stage; TASK-117.2: an edited step 2)."""
+    for view in integration.npc_views:
+        record = _find_character(characters, view.character_id)
+        if record:
+            view.character_id = record.id
+            record.stance_toward_player = view.stance
+            record.history_with_player = view.history_with_player
+            record.beliefs_about_player = view.beliefs
 
 
 def validate_state(state: SessionState) -> list[str]:
@@ -265,13 +338,19 @@ async def _player_independent_stages(
     cache: CardCache | None,
     force_refresh: bool,
 ) -> tuple[CardAnalysis, list[CharacterRecord]]:
-    cached = None if force_refresh or cache is None else cache.load(card.card_id)
+    # TASK-117.1: an edited step 1 is used, even with force_refresh (which runs what the models made again)
+    edited = None if cache is None else cache.load_edited(card.card_id)
+    cached = edited or (
+        None if force_refresh or cache is None else cache.load_original(card.card_id)
+    )
     if cached:
         analysis, characters, trace = cached
         state.trace.extend(trace)
         for name in CACHED_STAGES:
             state.stages[name].status = IngestStatus.CACHED
-            state.stages[name].detail = "loaded from cache"
+            state.stages[name].detail = (
+                "edited on the card screen" if edited else "loaded from cache"
+            )
         stale = False
         if (
             analysis.calendar is None
@@ -286,7 +365,9 @@ async def _player_independent_stages(
         ):  # cached before TASK-036: the gauges alone are extracted, and kept
             analysis.gauges, stale = await _gauges(state, card, llm), True
         if stale and cache is not None:
-            cache.save(card.card_id, analysis, characters, state.trace)
+            (cache.save_edited if edited else cache.save)(
+                card.card_id, analysis, characters, state.trace
+            )
         return analysis, characters
 
     async with _stage(state, IngestStage.ANALYZE) as stage:
@@ -378,13 +459,7 @@ async def _opening_stages(
             require=("in_world_role", "npc_views", "hooks"),
             session=session_of(state),
         )
-        for view in integration.npc_views:
-            record = _find_character(characters, view.character_id)
-            if record:
-                view.character_id = record.id
-                record.stance_toward_player = view.stance
-                record.history_with_player = view.history_with_player
-                record.beliefs_about_player = view.beliefs
+        apply_npc_views(integration, characters)
         state.player_integration = substitute_player(integration, player.name)
         state.characters = [substitute_player(c, player.name) for c in characters]
 
@@ -520,10 +595,11 @@ async def prepare_card(
     if not 0 <= state.greeting < len(card.greetings):
         _failed(state, ValueError(f"the card has no opening {state.greeting}"))
         return state
-    done = (
-        None
+    key = player_key(state.player)
+    done = (  # TASK-117.2: an edited step 2 is used, even with force_refresh
+        prepared.load_edited(card.card_id, key, state.greeting)
         if force_refresh
-        else prepared.load(card.card_id, player_key(state.player), state.greeting)
+        else prepared.load(card.card_id, key, state.greeting)
     )
     if done is not None:
         _take_prepared(state, done)
