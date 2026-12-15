@@ -966,6 +966,8 @@ def problems(game: GameState, res: Adjudication, action: PlayerAction | None) ->
             skip and cal.active(game) is None and (short := _short_of_asked(game, res, action, at))
         ):
             out.append(short)
+        elif skip and cal.active(game) is None and (past := _past_unasked(game, res, action, at)):
+            out.append(past)
         elif (
             read == "its day unread"
             and (rel := _BEFORE_AFTER.search(su.until))
@@ -1055,6 +1057,44 @@ def _short_of_asked(
         f"{T.span_words(at - t)} on: give the day the skip lands on in until ('{example}'). A time set before then "
         "that the player need not meet has happened by then: show its result in the beat. Only if the player must "
         "meet it, land the skip at it and name it in until ('12:00, the landlord's deadline')"
+    )
+
+
+def _past_unasked(
+    game: GameState, res: Adjudication, action: PlayerAction | None, at: int
+) -> str | None:
+    """TASK-113: a skip to a place or a moment (the player's words name no time) whose until lands a day or more on,
+    at a time set that the player's words do not name: by its time (within ``SHOWN_FOR``) or by the words until shares
+    with it. EXP-123's SOLSTICE T70: 'skip to arriving at the Haeundae care home', until '9:16 a.m., day thirteen',
+    Dr. Lim's recheck three days off marked done, and the care home the chapter was about passed over."""
+    request = action.ooc_note.strip() if action is not None else ""
+    if not request or T.names_time(request) or at - now(of(game)) < DAY:
+        return None
+    t = now(of(game))
+    asked = _what_words(request)
+    label = _what_words(res.scene_update.until)
+    due = [(a.what, a.at) for a in open_appointments(of(game)) if not a.words and t < a.at]
+    due += [
+        (ts.what, x)
+        for ts in res.times_set
+        if (x := set_time_of(game, ts.at)) is not None and t < x
+    ]
+    hit = next(
+        (
+            what
+            for what, x in due
+            if (abs(at - x) <= SHOWN_FOR or label & _what_words(what))
+            and not asked & _what_words(what)
+        ),
+        None,
+    )
+    if hit is None:
+        return None
+    return (
+        f"the player asked to skip to a place or a moment ('{request}') and named no time, but scene_update.until "
+        f"'{res.scene_update.until}' lands {T.span_words(at - t)} on, at a time set they did not name ('{hit}'): land "
+        "the skip where they asked, after the time the way or the wait takes. A time set is where the skip lands only "
+        "if the player's words name it; one not yet due stays ahead"
     )
 
 
