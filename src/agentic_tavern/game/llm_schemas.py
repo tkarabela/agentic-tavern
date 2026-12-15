@@ -294,6 +294,16 @@ class ActorDirection(BaseModel):
     )
 
 
+class OnLine(BaseModel):
+    """TASK-122: a person heard in the scene through a call, a hail, a comm, a message or a screen, not here in body."""
+
+    character_id: str = ""
+    how: str = _f(
+        "how they are heard, in a few words, with where they are if the story has said it ('on the claim channel "
+        "from the Halcyon Dry', 'on Ha-eun's phone, on speaker', 'on the comm from the bridge')"
+    )
+
+
 class MilestoneUpdate(BaseModel):
     milestone_id: str = ""
     status: MilestoneStatus = MilestoneStatus.ACTIVE
@@ -306,6 +316,12 @@ class DirectorTurn(BaseModel):
     scene_goal: str = _f("What this scene is now trying to establish dramatically")
     actor_directions: list[ActorDirection] = []
     enter_character_ids: list[str] = _f("cast members (not present) who should enter now", [])
+    on_line: list[OnLine] = _f(
+        "people heard in this beat through a call, a hail, a comm, a message or a screen without being here in body: "
+        "one not present brought in that way (not in enter_character_ids), or a present one who goes elsewhere and "
+        "stays on the line",
+        [],
+    )
     exit_character_ids: list[str] = _f("present characters who leave at the end of this beat", [])
     urgent_character_ids: list[str] = _f("present NPCs who should act this beat", [])
     milestone_updates: list[MilestoneUpdate] = _f(
@@ -458,6 +474,11 @@ class SceneUpdate(BaseModel):
     )
     add_present_ids: list[str] = []
     remove_present_ids: list[str] = []
+    on_line: list[OnLine] = _f(
+        "Only for someone who goes elsewhere in this beat and stays on the line (a call, the comm), or who is heard "
+        "through one without being here: who, and how they are heard. Empty = unchanged.",
+        [],
+    )
     objects: list[str] = _f(
         "Only if the notable objects in this place changed: the complete new list of what is here now, each with its "
         "state. Keep the id in front of a thing already listed, in its new state ('[i4] the planner, closed'); a new "

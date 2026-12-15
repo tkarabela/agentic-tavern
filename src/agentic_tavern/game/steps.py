@@ -24,6 +24,7 @@ from .llm_schemas import (
     ContinuityIssue,
     MilestoneUpdate,
     NarrationPlan,
+    OnLine,
     PlannedEntry,
     PlayerAction,
     UnshownEvent,
@@ -132,6 +133,7 @@ class DirectorStep(BaseModel):
     scene_goal: str = ""
     actor_directions: list[ActorDirection] = []
     enter_character_ids: list[str] = []
+    on_line: list[OnLine] = []  # TASK-122.1: who was brought in or kept on the line
     exit_character_ids: list[str] = []
     urgent_character_ids: list[str] = []
     milestone_updates: list[MilestoneUpdate] = []

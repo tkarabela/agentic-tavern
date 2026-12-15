@@ -122,6 +122,7 @@ def apply_base(game: GameState, base: SessionState) -> None:
     E.settle_opening(game)
     G.start(game, base.analysis.gauges if base.analysis else None)  # TASK-036
     game.last_seen = {}
+    game.on_line = {}  # TASK-122
     # TASK-037: the opening scene's objects are the things of its place
     PL.add_things(game, game.scene.place_id, game.scene.notable_objects)
     PL.arrive(game, game.scene.place_id)
@@ -532,6 +533,7 @@ def apply_chapter(game: GameState, plan: ChapterPlan, terms: Sequence[str] = ())
     scene.notable_objects, _ = strip_triggers(scene.notable_objects)
     came_from = game.scene.place_id
     game.scene = scene
+    game.on_line = {}  # TASK-122.3: the chapter's scene ends every call
     opened = cal.open_day(
         game
     )  # TASK-034: today, or the next day once today's events are played (TASK-101: unless the plan keeps today)

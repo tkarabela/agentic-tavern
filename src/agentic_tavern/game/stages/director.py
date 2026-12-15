@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
 from agentic_tavern.game import handoff as H
+from agentic_tavern.game import on_line as OL
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import threads as TH
 from agentic_tavern.game.budget import planner_budget
@@ -258,12 +259,13 @@ def apply_director(
         cid = resolve_one(game, ad.character_id, allow_player=False)
         if cid and ad.note:
             game.actor_directions[cid] = ad.note
-    entering = [
-        c
-        for c in resolve(game, d.enter_character_ids, allow_player=False)
-        if c not in game.scene.present_character_ids
-    ]
+    # TASK-122.1: one brought in on the line is present and marked; one on the line it enters arrives in body. A person
+    # in both lists is on the line (marked last): the answer's line is the more specific
+    called = resolve(game, d.enter_character_ids, allow_player=False)
+    OL.arrive(game, called)
+    entering = [c for c in called if c not in game.scene.present_character_ids]
     game.scene.present_character_ids.extend(entering)
+    entering += OL.mark(game, d.on_line)
     asker = _voice_question(game, d)
     apply_milestone_updates(game, d.milestone_updates)
 

@@ -27,6 +27,7 @@ from . import entities as E
 from . import gauges as G
 from . import handoff as H
 from . import knowledge as K
+from . import on_line as OL
 from . import places as PL
 from . import play_layer as PLY
 from . import scene_clock as SC
@@ -317,7 +318,9 @@ def public_scene(game: GameState, viewer: str | None = None, asked: Collection[s
     Only planner roles (no viewer) see the assumed items; nobody may treat them as established. ``asked``: the waiting
     people the player's input names (``introduced_people``)."""
     sc = game.scene
-    present = ", ".join(f"{name_of(game, i)} ({i})" for i in sc.present_character_ids) or "(nobody)"
+    # TASK-122.2: a person on the line is listed apart, as a voice; their own actor is told they are not here
+    present = ", ".join(f"{name_of(game, i)} ({i})" for i in OL.in_body(game)) or "(nobody)"
+    present += OL.scene_lines(game, viewer, lambda i: f"{name_of(game, i)} ({i})")
     # TASK-037.6: the things of the scene's place; a planner sees each one's id, by which it keeps it
     if held := PL.things(game, sc.place_id):
         objects = "; ".join(PL.thing_line(t, with_id=viewer is None) for t in held)
@@ -1079,6 +1082,11 @@ the story.
 and say in the note on which turn and what happened ("turn 31: she signs the docket"); never on what is planned, \
 expected or only in view.
 - exit_character_ids: only characters who actually leave during this beat (the Game Master decides whether they do).
+- on_line: a person heard in this beat through a call, a hail, a comm, a message read out or a screen, and not here \
+in body: one brought in that way (never in enter_character_ids too), or one present who goes elsewhere and stays on \
+the line. SCENE lists those on the line apart: they speak and act only through it. One on the line who comes here \
+in body is in enter_character_ids, when where they are and the time allow the journey; one who rings off leaves \
+(exit_character_ids).
 - The story is told from the player's point of view. NPCs may act out of the player's sight, but the player learns \
 of it only through what they can perceive later (consequences, traces, news).
 - When the player has started something of their own worth following, add it as a new thread (new_threads, new ids).
@@ -1248,7 +1256,8 @@ DUE_HEAD = (
 DUE_NOTE = """For them the note under PEOPLE THE PLAYER ADDED (not at once, not only because they are listed) no longer holds: one of your candidates plays their way in, and you choose it in this beat or the next one the scene allows. Hold it only while a decision put to {player} is still open in the scene. The way in is light: they arrive, word from them comes, or what they have been doing turns up, as fits where they are; it puts no decision to {player} and settles nothing."""
 DUE_LATE = """{who} has been passed over on {n} calls since their time came. Bring them in now, in the lightest form \
 their way in allows (word from them, or a trace of what they have been doing, when they cannot be here): the beat you \
-choose brings them in (enter_character_ids) or has word from them reach the scene, and its description names them."""
+choose brings them in (enter_character_ids, or on_line when they are heard from where they are) or has word from them \
+reach the scene, and its description names them."""
 
 
 def due_line(game: GameState, cid: str) -> str:
@@ -1820,6 +1829,13 @@ without its id. Empty state = put away. States are cleared when the location or 
 the player as concealed.
 - A character the director plans to exit (PLANNED EXITS) leaves only if the beat has them leave: then list them in \
 scene_update.remove_present_ids.
+- Those SCENE lists as on the line are not here in body: they are heard through it (seen, on a screen), and what \
+they do takes place where they are, never here. Their moments say so (a voice on the comm, on the speaker); an \
+actor's act that would put them here becomes what they say or do at their end. One who comes here in body is an \
+arrival: list them in scene_update.add_present_ids with a moment where they arrive, only when where they are and \
+the time allow it; one who rings off goes in scene_update.remove_present_ids. A present person who goes elsewhere in \
+this beat and keeps talking through a call or the comm, or someone heard through one who is not listed, goes in \
+scene_update.on_line.
 - thread/milestone/npc updates only when something actually changed. Mark a milestone reached only when its \
 completion condition is clearly and observably met, not when it merely comes into view.
 - beat_status: has the director's current beat played out (landed), been made impossible/irrelevant (blocked), or is \

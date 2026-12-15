@@ -240,8 +240,11 @@ def overdue(game: GameState, due: list[str]) -> list[str]:
 
 
 def plays_entry(game: GameState, d: DirectorTurn, cid: str) -> bool:
-    """The chosen beat enters ``cid`` or names them (word from them, what they have been doing)."""
+    """The chosen beat enters ``cid``, puts them on the line (TASK-122) or names them (word from them, what they have
+    been doing)."""
     if cid in resolve(game, d.enter_character_ids, allow_player=False):
+        return True
+    if any(resolve_one(game, o.character_id, allow_player=False) == cid for o in d.on_line):
         return True
     if not d.candidates:
         return False
@@ -253,7 +256,8 @@ def director_problems(game: GameState, d: DirectorTurn, late: list[str]) -> list
     """Each overdue person the chosen beat neither brings in nor has send word."""
     return [
         f"{name(game, cid)} ({cid}) is due to come in and has been passed over on {passes(game, cid)} calls: the "
-        "beat you choose brings them in (enter_character_ids) or has word from them reach the scene (its description "
+        "beat you choose brings them in (enter_character_ids, or on_line when they are heard from where they are) or "
+        "has word from them reach the scene (its description "
         "names them), in the lightest form their way in allows."
         for cid in late
         if not plays_entry(game, d, cid)
