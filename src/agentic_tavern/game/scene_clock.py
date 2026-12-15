@@ -1066,30 +1066,42 @@ def _past_unasked(
     """TASK-113: a skip to a place or a moment (the player's words name no time) whose until lands a day or more on,
     at a time set that the player's words do not name: by its time (within ``SHOWN_FOR``) or by the words until shares
     with it. EXP-123's SOLSTICE T70: 'skip to arriving at the Haeundae care home', until '9:16 a.m., day thirteen',
-    Dr. Lim's recheck three days off marked done, and the care home the chapter was about passed over."""
+    Dr. Lim's recheck three days off marked done, and the care home the chapter was about passed over. Also one at
+    no time set, when until names nothing the player asked for (rung 1: 'skip to Haeundae', across the city, landed
+    at '9 a.m. the next morning')."""
     request = action.ooc_note.strip() if action is not None else ""
     if not request or T.names_time(request) or at - now(of(game)) < DAY:
         return None
     t = now(of(game))
     asked = _what_words(request)
     label = _what_words(res.scene_update.until)
-    due = [(a.what, a.at) for a in open_appointments(of(game)) if not a.words and t < a.at]
-    due += [
+    before = [(a.what, a.at) for a in open_appointments(of(game)) if not a.words and t < a.at]
+    # a time the answer sets and lands on names no arrangement of the story's: rung 1's SOLSTICE T97 set 'Haeundae
+    # care home visit' at '9 a.m. the next morning' and landed there, a day past a short drive
+    now_set = [
         (ts.what, x)
         for ts in res.times_set
         if (x := set_time_of(game, ts.at)) is not None and t < x
     ]
+
+    def lands_at(what: str, x: int) -> bool:
+        return abs(at - x) <= SHOWN_FOR or bool(label & _what_words(what))
+
+    if any(lands_at(w, x) and asked & _what_words(w) for w, x in before):
+        return None  # at a time set before that the player's words name ('skip to the recheck')
     hit = next(
-        (
-            what
-            for what, x in due
-            if (abs(at - x) <= SHOWN_FOR or label & _what_words(what))
-            and not asked & _what_words(what)
-        ),
-        None,
+        (w for w, x in [*before, *now_set] if lands_at(w, x) and not asked & _what_words(w)), None
     )
     if hit is None:
-        return None
+        if label & asked:
+            return None  # until names where it lands: the way takes that long ('the Magpie docks, the second morning')
+        # TASK-113's rung 1: SOLSTICE T97, 'skip to Haeundae' from a clinic across the city, '9 a.m. the next morning'
+        return (
+            f"the player asked to skip to a place or a moment ('{request}') and named no time, but scene_update.until "
+            f"'{res.scene_update.until}' lands {T.span_words(at - t)} on and names nothing they asked for: land the "
+            "skip where they asked, after the time the way or the wait takes. Only if the way itself takes a day or "
+            "more, keep it and name in until where it lands ('the harbour at Kell, the second morning')"
+        )
     return (
         f"the player asked to skip to a place or a moment ('{request}') and named no time, but scene_update.until "
         f"'{res.scene_update.until}' lands {T.span_words(at - t)} on, at a time set they did not name ('{hit}'): land "

@@ -133,8 +133,15 @@ def test_a_skip_to_a_place_answered_by_a_time_set_days_off_is_sent_back(game):
     assert not _past(game, "11:05 a.m.", asked)  # the way's time, the same day
     assert not _past(game, "9:16 a.m., day 4", "skip to Yerim's recheck with Dr. Lim")  # named
     assert not _past(game, "9:16 a.m., day 4", "skip three days to the recheck")  # a span asked
-    # a far place a day or more off that lands at no time set: as before
-    assert not _past(game, "6 p.m., day 3", asked)
+    # a day or more on at no time set: sent back unless until names where it lands (rung 1's SOLSTICE T97: 'skip to
+    # Haeundae', across the city, landed at '9 a.m. the next morning')
+    assert any(
+        "names nothing they asked for" in p for p in _past(game, "10 a.m. the next morning", asked)
+    )
+    assert not _past(game, "6 p.m., day 3, at the Haeundae care home", asked)
+    # a time the answer sets and lands on excuses nothing (rung 1's SOLSTICE T97 set the visit for the next morning)
+    visit = [TimeSet(what="Haeundae care home visit", at="10 a.m. the next morning")]
+    assert _past(game, "10 a.m. the next morning", asked, visit)
     # set in the same answer and landed on, not named
     concert = [TimeSet(what="the Busan concert", at="7 p.m., day 5")]
     assert _past(game, "7 p.m., day 5", asked, concert)
