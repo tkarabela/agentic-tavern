@@ -23,6 +23,8 @@ from .unseen_cast import names
 from .world import climax_resolved, held
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from .llm_schemas import ChapterPlan, DirectorTurn, PlannedEntry
     from .state import GameState
 
@@ -199,6 +201,22 @@ def waited(game: GameState, cid: str) -> int:
 
 def due_ids(game: GameState) -> list[str]:
     return [cid for cid in waiting_order(game) if is_due(game, cid)]
+
+
+def quiet_ids(game: GameState, asked: Collection[str] = ()) -> set[str]:
+    """TASK-120.4: the waiting people kept out of the planners' sight for the rest of the scene they were added in,
+    so the story does not bring them in at once: added since the scene began, not asked after this turn, not due.
+    Never at a close (the next chapter's plan gives them their way in). TASK-120's rung 1: on the turn after the add,
+    at SOLSTICE T24, the director chose a message from Haruto in 1 of 3 samples."""
+    if game.arc_state == ArcState.AWAITING_CHOICE:
+        return set()
+    return {
+        cid
+        for cid in waiting_order(game)
+        if game.npc_state[cid].added_turn >= game.scene_start_turn
+        and cid not in asked
+        and not is_due(game, cid)
+    }
 
 
 def passes(game: GameState, cid: str) -> int:

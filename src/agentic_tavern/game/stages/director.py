@@ -363,6 +363,7 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                     reason,
                     budget,
                     planner_budget(ctx, "director", system, output),
+                    asked=H.asked_after(game, turn.text),  # TASK-120.4
                 ),
                 output=output,
                 trace=st.calls,

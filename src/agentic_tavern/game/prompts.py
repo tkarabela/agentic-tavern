@@ -190,8 +190,11 @@ def introduced_people(game: GameState, asked: Collection[str] = ()) -> str:
     """People the story introduced (not on the card), for the planner roles. Not in the shared context: it grows, so
     beyond ``INTRODUCED_TOKENS`` only those present and the most recently active are listed (in the order they came
     into the story). ``asked``: the waiting people the player's input names (TASK-120.3), each shown with where they
-    are, so what is said of them rests on their record."""
+    are, so what is said of them rests on their record. TASK-120.4: a person added in this scene is left out until it
+    ends (``handoff.quiet_ids``), unless asked after."""
     waiting = waiting_ids(game)
+    quiet = H.quiet_ids(game, asked)
+    people = [c for c in game.extras if c.id not in quiet]
     lines = [
         f"- id={c.id} | {c.name}"
         + (f" — {c.summary}" if c.summary else "")
@@ -202,20 +205,20 @@ def introduced_people(game: GameState, asked: Collection[str] = ()) -> str:
             if c.id in waiting and c.id in asked and game.npc_state[c.id].whereabouts
             else ""
         )
-        for c in game.extras
+        for c in people
     ]
     if B.drop_oldest(lines, INTRODUCED_TOKENS) == 0:
         return "\n".join(lines)
     present = set(game.scene.present_character_ids)
 
     def recency(i: int) -> tuple[bool, int, int]:
-        rt = game.npc_state.get(game.extras[i].id)
-        return game.extras[i].id in present, rt.last_spoke_turn if rt else -1, i
+        rt = game.npc_state.get(people[i].id)
+        return people[i].id in present, rt.last_spoke_turn if rt else -1, i
 
     keep, total = set(), 0
     for i in sorted(range(len(lines)), key=recency, reverse=True):
         size = B.tokens(lines[i]) + 1
-        if game.extras[i].id in present or total + size <= INTRODUCED_TOKENS:
+        if people[i].id in present or total + size <= INTRODUCED_TOKENS:
             keep.add(i)
             total += size
     left = len(lines) - len(keep)
@@ -999,7 +1002,8 @@ def interpreter_user(game: GameState, text: str) -> str:
         else ""
     )
     return (
-        f"SCENE:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n{held_now}{acts}"
+        f"SCENE:\n{public_scene(game, asked=H.asked_after(game, text))}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n"
+        f"{held_now}{acts}"
         f"PLAYER INPUT (turn {game.turn}):\n{text}"
     )
 
@@ -1275,10 +1279,10 @@ def due_section(game: GameState) -> str:
     return f"{DUE_HEAD}\n{lines}\n{DUE_NOTE.format(player=game.player.name)}{late}\n\n"
 
 
-def not_yet_met_section(game: GameState) -> str:
+def not_yet_met_section(game: GameState, asked: Collection[str] = ()) -> str:
     """TASK-116.3: the people the player added who have not entered: their profiles and where they are, for the
-    director ("" when there are none)."""
-    waiting = waiting_ids(game)
+    director ("" when there are none). TASK-120.4: not those added in this scene, unless asked after."""
+    waiting = waiting_ids(game) - H.quiet_ids(game, asked)
     people = [
         {"summary": c.summary}
         | PLY.view(game, c)
@@ -1292,10 +1296,16 @@ def not_yet_met_section(game: GameState) -> str:
 
 
 def director_user(
-    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0, budget: int = 0
+    game: GameState,
+    action: PlayerAction,
+    reason: str,
+    chapter_turns: int = 0,
+    budget: int = 0,
+    asked: Collection[str] = (),
 ) -> str:
     """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block.
-    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``asked``: the waiting people the player's input
+    names (TASK-120.3), shown even in the scene they were added in (TASK-120.4)."""
     arc = game.arc
     milestones = [
         {
@@ -1328,7 +1338,7 @@ def director_user(
     others = "".join(f"- {c.id} | {c.name}: {c.summary}\n" for c in brief)
     if others:
         others = f"OTHER PEOPLE IN PLAY (not here lately; profile not shown):\n{others}\n"
-    others += not_yet_met_section(game)  # TASK-116.3
+    others += not_yet_met_section(game, asked)  # TASK-116.3, TASK-120.4
     threads, quiet, closed = director_threads(game)  # TASK-065.4, TASK-080
     quiet = "OPEN THREADS NOT MOVED LATELY:\n" + "\n".join(quiet) + "\n\n" if quiet else ""
     if closed:
@@ -1378,7 +1388,7 @@ def director_user(
             B.Section(
                 f"NPC STATE NOW (private):\n{_json(npc_now)}\n\n{asks_note(game)}"
                 f"CURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
-                f"SCENE:\n{public_scene(game)}\n\n"
+                f"SCENE:\n{public_scene(game, asked=asked)}\n\n"
                 + (f"{calendar}\n\n" if (calendar := cal.turn_section(game)) else "")  # TASK-034
                 + (  # TASK-036
                     f"{gauges}\n\n" if (gauges := G.planner_section(game, director=True)) else ""

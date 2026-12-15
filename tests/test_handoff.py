@@ -359,3 +359,54 @@ def test_an_entry_names_a_milestone_by_the_id_the_close_will_give_it(waiting, ga
     story.apply_chapter(game, bare)
     assert [m.id for m in game.arc.milestones] == ["c2m1", "c2m2"]
     assert game.planned_entries[0].milestone_id == "c2m2"
+
+
+# --- the scene of the add (TASK-120.4) ------------------------------------------------------------------------------
+
+
+def test_a_person_added_in_this_scene_is_out_of_the_planners_sight_until_it_ends(waiting, game):
+    """The add (T3) falls in the scene that began at T0: the director and every scene view leave her out."""
+    assert H.quiet_ids(game) == {"vera_lasko"}
+    game.turn = 4
+    director = P.director_user(game, ACTION, "r")
+    assert "PEOPLE THE PLAYER ADDED" not in director and "Vera Lasko" not in director
+    assert "Vera Lasko" not in P.introduced_people(game)
+    assert "Vera Lasko" not in P.interpreter_user(game, "I order a drink.")
+    # the player asks after her: she is shown, with where she is
+    assert "Vera Lasko" in P.interpreter_user(game, "Where's Vera tonight?")
+    asked = P.director_user(game, ACTION, "r", asked=["vera_lasko"])
+    assert "PEOPLE THE PLAYER ADDED" in asked and "at her stall" in asked
+    # at a close the next chapter's plan sees her
+    game.arc_state = ArcState.AWAITING_CHOICE
+    assert H.quiet_ids(game) == set()
+    assert "id=vera_lasko | Vera Lasko — " in P.chapter_user(game)
+    # the next scene
+    game.arc_state, game.scene_start_turn, game.turn = ArcState.ACTIVE, 5, 6
+    assert H.quiet_ids(game) == set()
+    assert "PEOPLE THE PLAYER ADDED" in P.director_user(game, ACTION, "r")
+
+
+def test_a_person_due_is_never_quiet(waiting, game):
+    game.turn = 3 + H.DUE_WAIT_TURNS + 1  # one long scene: 15 turns played since the add
+    assert H.due_ids(game) == ["vera_lasko"]
+    assert H.quiet_ids(game) == set()
+    assert P.DUE_HEAD in P.director_user(game, ACTION, "r")
+
+
+def test_the_director_stage_shows_the_person_the_player_asks_after(waiting, game):
+    from agentic_tavern.game.stages import Turn
+    from agentic_tavern.game.stages import director as D
+
+    game.turn, game.force_director = 4, True
+    planner = FakeLLM({"director": [_turn("Lucy pours a drink")]})
+    turn = Turn(
+        text="Is Vera still at the market?",
+        first=0,
+        player_entry=game.transcript[-1],
+        action=ACTION,
+    )
+    asyncio.run(D.run(game, models(planner), turn))
+    (call,) = [c for e in game.transcript if e.step for c in e.step.calls if c.stage == "director"]
+    assert (
+        "at her stall in the night market" in call.messages[0]["content"]
+    )  # her record, not only the reason
