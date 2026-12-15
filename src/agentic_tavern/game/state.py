@@ -58,7 +58,7 @@ from .llm_schemas import (
 )
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
-VERSION = "0.6.23"
+VERSION = "0.6.24"
 
 
 class PlaceLink(BaseModel):
