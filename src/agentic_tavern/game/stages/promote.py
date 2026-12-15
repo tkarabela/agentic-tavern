@@ -1,6 +1,8 @@
 """Promote: a person introduced in play (``GameWorld.extras``) becomes an actor of their own. It happens on its own
 to someone who keeps acting or speaking (after the turn's prose, so it never delays it), or when the player asks
-for it ("Make actor", ``sessions.make_actor``), optionally with a brief that is canon.
+for it ("Make actor", ``sessions.make_actor``), optionally with a brief that is canon. TASK-116.3: the player can
+also add a person the story has not met (``/add-character``, ``add_character``): invented by the same kind of call
+from their description, an actor from the start, and not present until the story brings them in.
 
 One planner call builds what ingestion builds for a card's characters: the character record, their view of the
 player, and backstory events, which join the ledger as seed events known to everyone the call says knows them (a
@@ -12,16 +14,19 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game.enums import EventSource, StepKind
-from agentic_tavern.game.ids import is_adhoc, resolve
+from agentic_tavern.game.ids import cast, is_adhoc, resolve
 from agentic_tavern.game.knowledge import known, mentioning
-from agentic_tavern.game.llm_schemas import Promotion
+from agentic_tavern.game.llm_schemas import AddedCharacter, CastingCheck, Promotion
 from agentic_tavern.game.record_lane import queue_seed
-from agentic_tavern.game.state import EventRecord
+from agentic_tavern.game.state import EventRecord, NPCRuntime
 from agentic_tavern.game.steps import PromoteStep
 from agentic_tavern.game.transcript import step
 from agentic_tavern.models import CastRole, CharacterRecord
+from agentic_tavern.util import unique_id
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from agentic_tavern.game.context import TurnContext
     from agentic_tavern.game.state import GameState
 
@@ -148,6 +153,104 @@ async def promote_character(
             f" · {len(backstory)} backstory event(s)" if backstory else ""
         )
     game.touch()
+
+
+ADDED_NAME = "a new person"  # the step's title until the call names them
+
+
+def added_id(game: GameState, name: str) -> str:
+    """The id for an added person called ``name``: a person the story only mentioned by that full name (voiced by
+    the adjudicator) is that person, who now gets this record; anyone else gets a new id."""
+    key = " ".join(name.split()).lower()
+    same = next((c for c in game.extras if is_adhoc(c) and c.name.lower() == key), None)
+    if same is not None:
+        return same.id
+    return unique_id(name, {c.id for c in cast(game)}, fallback="npc")
+
+
+def casting_check(
+    game: GameState, ctx: TurnContext, casting_user: str, trace: list, found: list[str]
+) -> Callable[[AddedCharacter], Awaitable[list[str]]]:
+    """TASK-116.3: the check of an added person's record, a model's reading (as TASK-088's): the problems it finds
+    are shown to the casting call once to fix (``LLMClient.structured``'s ``check``). ``found`` collects them for the
+    step. A failed check finds nothing: the record stands as it is."""
+
+    async def check(p: AddedCharacter) -> list[str]:
+        try:
+            res = await ctx.planner.structured(
+                stage="promote",
+                label="add character: check",
+                system=P.system(game, P.ADD_CHARACTER_CHECK_SYSTEM),
+                user=P.add_character_check_user(casting_user, p),
+                output=CastingCheck,
+                trace=trace,
+                temperature=0.2,
+                session=game.game_id,
+            )
+        except Exception:  # noqa: BLE001 - the check is a help, never a failure
+            return []
+        problems = [f"{x.kind}: {x.problem.strip()}" for x in res.problems if x.problem.strip()]
+        found.extend(problems)
+        return problems
+
+    return check
+
+
+async def add_character(game: GameState, ctx: TurnContext, description: str) -> str:
+    """TASK-116.3: invent the person the player describes (canon), not yet in the story, and give them an actor.
+    They are placed nowhere: the director sees them apart (``prompts.not_yet_met_section``) and brings them in
+    when the story gives them a way. Returns their id; raises if the call fails (after recording it in the step)."""
+    async with step(game, StepKind.PROMOTE, title=f"Add character · {ADDED_NAME}") as st:
+        data = PromoteStep(manual=True, added=True, brief=description.strip())
+        st.data = data.model_dump()
+        user = P.add_character_user(game, description)
+        try:
+            p = await ctx.planner.structured(
+                stage="promote",
+                label="add character",
+                system=P.system(game, P.ADD_CHARACTER_SYSTEM),
+                user=user,
+                output=AddedCharacter,
+                trace=st.calls,
+                temperature=0.7,
+                require=("name", "summary", "traits"),
+                check=casting_check(game, ctx, user, st.calls, data.checked),
+                session=game.game_id,
+            )
+        except Exception as exc:
+            data.error = f"{type(exc).__name__}: {exc}"[:500]
+            st.data = data.model_dump()
+            raise
+        name = " ".join(p.name.split())
+        cid = added_id(game, name)
+        record = CharacterRecord(
+            **p.model_dump(exclude={"backstory_events", "name", "whereabouts"}),
+            name=name,
+            id=cid,
+            source_card_id=game.card_id,
+            role=CastRole.SECONDARY,
+        )
+        game.extras = [c for c in game.extras if c.id != cid] + [record]
+        rt = game.npc_state.setdefault(cid, NPCRuntime())
+        rt.stance_toward_player = p.stance_toward_player
+        rt.current_intent = record.goals.immediate[0] if record.goals.immediate else ""
+        rt.added_turn, rt.whereabouts = game.turn, p.whereabouts.strip()
+        game.knowledge.setdefault(cid, [])
+        backstory = add_backstory(game, cid, p)
+        if backstory:  # their facts, read by the record lane as a promotion's are (TASK-062)
+            queue_seed(game, ctx, f"b:{cid}")
+        data.character = record
+        data.backstory = [
+            f"{e.id} {e.description} — known by {', '.join(P.name_of(game, k) for k in sorted({*e.actor_ids, *e.witness_ids}))}"
+            for e in backstory
+        ]
+        st.title = f"Add character · {name}"
+        st.data = data.model_dump()
+        st.summary = f"{name} is added, not in the story yet: {record.summary}" + (
+            f" · {len(backstory)} backstory event(s)" if backstory else ""
+        )
+    game.touch()
+    return cid
 
 
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:  # noqa: ARG001 - the uniform stage signature

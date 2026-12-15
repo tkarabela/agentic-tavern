@@ -6,6 +6,7 @@ type Schemas = components["schemas"];
 export type CardSummary = Schemas["CardSummary"];
 export type CardDetail = Schemas["CardDetail"];
 export type CharacterRecord = Schemas["CharacterRecord-Output"];
+export type CommandInfo = Schemas["CommandInfo"]; // TASK-116.1
 export type GameSummary = Schemas["GameSummary"];
 export type Knowledge = Schemas["Knowledge-Output"];
 export type LLMCall = Schemas["LLMCall"];

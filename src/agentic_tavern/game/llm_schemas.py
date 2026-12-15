@@ -121,6 +121,39 @@ class Promotion(CharacterExtraction):
     )
 
 
+class AddedCharacter(Promotion):
+    """TASK-116.3: a person the player adds to the story with ``/add-character``, not yet met in it: built as a
+    promotion is, from the player's description, with where they are now."""
+
+    name: str = _f("Their full name (the description's, if it gives one)")
+    whereabouts: str = _f(
+        "Where they are now and what they are doing, out of the player's sight, in one sentence"
+    )
+
+
+class CastingProblem(BaseModel):
+    """TASK-116.3: one thing wrong in an added person's record, as the casting check reads it."""
+
+    kind: Literal[
+        "description", "contradiction", "open_question", "player", "present", "ids", "inconsistent"
+    ] = _f(
+        "description = the description's facts dropped or turned round; contradiction = clashes with the world, a "
+        "record, the story or its state (dates, ages, who could be where, what has not happened yet); "
+        "open_question = settles what the story keeps open; player = says something of the player the description "
+        "and story do not; present = puts them where the player is, or makes them someone already in the scene; "
+        "ids = an event's actor_ids or witness_ids wrong; inconsistent = the record contradicts itself or its events"
+    )
+    problem: str = _f(
+        "What is wrong, quoting the answer's words, and what would fix it, in one or two sentences"
+    )
+
+
+class CastingCheck(BaseModel):
+    """TASK-116.3: what is wrong in an added person's record (empty: nothing)."""
+
+    problems: list[CastingProblem] = _f("Every problem found; empty when the answer is sound", [])
+
+
 class PendingAct(BaseModel):
     """TASK-004: an act the player put but has not done; nobody carries it out for them."""
 

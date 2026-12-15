@@ -16,15 +16,24 @@ from agentic_tavern.llm.speculation import Speculation
 from agentic_tavern.models import PlayerProfile, SessionState
 from agentic_tavern.storage.prepared import player_key
 
+from . import commands as C
 from . import gauges as G
 from . import record_lane as R
 from .chat import edit_book, edit_message, editable, new_chat_game, run_chat_turn, start_chat
 from .context import TurnContext
 from .enums import ActionKind, ArcState, ChapterChoice, EntryKind, GameMode, StepStatus
 from .ids import is_adhoc
-from .stages.promote import promote_character
+from .stages.promote import add_character, promote_character
 from .state import GameState, LastAction
-from .story import continue_story, end_story, new_game, opening_missing, start_game
+from .story import (
+    CLOSABLE,
+    close_chapter,
+    continue_story,
+    end_story,
+    new_game,
+    opening_missing,
+    start_game,
+)
 from .transcript import add_system
 from .turn import run_turn, speculate
 from .world import chapter_end_offered
@@ -365,6 +374,8 @@ class GameSessions:
             raise ConflictError("nothing to redo")
         if a.kind == ActionKind.CHAPTER:
             return (end_story if a.choice == ChapterChoice.END else continue_story)(game, ctx)
+        if a.kind == ActionKind.CLOSE:  # TASK-116.2
+            return close_chapter(game, ctx)
         if game.mode == GameMode.CHAT:
             return run_chat_turn(game, a.text, ctx)
         return run_turn(game, a.text, ctx)
@@ -568,7 +579,11 @@ class GameSessions:
             )
         if opening_missing(game):
             raise ConflictError("the opening has not been written yet — retry it first")
-        text = text.strip()
+        if C.is_command(text):  # TASK-116.1: never played as a turn
+            raise InvalidRequestError(
+                "a slash command is not a turn: send it as a command (or start the line with // for a /)"
+            )
+        text = C.literal(text).strip()
         if not text:
             raise InvalidRequestError("empty input")
         ctx = self._context(game)
@@ -605,6 +620,67 @@ class GameSessions:
             begin=lambda: self._begin(game, ctx, action),
             restore=lambda g, begun: self._back_to_snapshot(g, begun, turn),
         )
+
+    def command(self, game_id: str, text: str) -> C.Command:
+        """TASK-116.1: carry out the player's slash command ``text`` (``commands``): in a staged game, as it is
+        named. Returns the command."""
+        game = self._idle(game_id, "a turn is already running")
+        cmd = C.parse(text)
+        if game.mode == GameMode.CHAT:
+            raise ConflictError("slash commands are for staged games")
+        if opening_missing(game):
+            raise ConflictError("the opening has not been written yet — retry it first")
+        if cmd.name == C.CLOSE_CHAPTER:
+            self.close_chapter(game_id)
+        else:
+            self.add_character(game_id, cmd.arg)
+        return cmd
+
+    def close_chapter(self, game_id: str) -> None:
+        """TASK-116.2: end the chapter now, offered or not (``story.close_chapter``); a turn of its own, undone as
+        one."""
+        game = self._idle(game_id, "a turn is already running")
+        if game.mode == GameMode.CHAT:
+            raise ConflictError("a chat game has no chapters")
+        if game.arc_state not in CLOSABLE:
+            raise ConflictError(
+                "the chapter has already ended — choose how to continue"
+                if game.arc_state == ArcState.AWAITING_CHOICE
+                else "the story has ended"
+            )
+        ctx = self._context(game)
+        action = LastAction(kind=ActionKind.CLOSE)
+        turn = game.turn + 1
+        self._spawn(
+            game,
+            close_chapter(game, ctx),
+            begin=lambda: self._begin(game, ctx, action),
+            restore=lambda g, begun: self._back_to_snapshot(g, begun, turn),
+        )
+
+    def add_character(self, game_id: str, description: str) -> None:
+        """TASK-116.3: invent the person the player describes (canon), not yet in the story, with an actor of their
+        own, in the background (``promote.add_character``). Not a turn, as Make actor is not: no snapshot, so
+        undoing the latest turn also undoes this."""
+        game = self._idle(game_id)
+        if game.mode == GameMode.CHAT:
+            raise ConflictError("a chat game has no actors")
+        if game.arc_state == ArcState.ENDED:
+            raise ConflictError("the story has ended")
+        description = description.strip()
+        if not description:
+            raise InvalidRequestError("describe the person to add")
+        if len(description) > MAX_BRIEF:
+            raise InvalidRequestError(f"the description is longer than {MAX_BRIEF} characters")
+        ctx = self._context(game)
+        before = game.model_copy(deep=True)  # TASK-104.2: what a cancel goes back to
+        before.follow(None)
+
+        async def work() -> None:
+            with suppress(Exception):  # the step shows the failure; nobody is added
+                await add_character(game, ctx, description)
+
+        self._spawn(game, work(), restore=lambda _g, _begun: before)
 
     def make_actor(self, game_id: str, character_id: str, brief: str = "") -> None:
         """Give a person introduced in play an actor of their own now, in the background; ``brief`` (the player's

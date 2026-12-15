@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 
 from agentic_tavern.chat.book import Book, BookEntry
 from agentic_tavern.errors import NotFoundError
-from agentic_tavern.game import export, facts, readout
+from agentic_tavern.game import commands, export, facts, readout
 from agentic_tavern.game.state import GameState, GameWorld
 from agentic_tavern.game.steps import step_data
 from agentic_tavern.game.story import opening_missing
@@ -33,6 +33,9 @@ from .schemas import (
     BaseView,
     BookEdit,
     ChapterRequest,
+    CommandAccepted,
+    CommandInfo,
+    CommandRequest,
     EditRequest,
     EditResult,
     EntryView,
@@ -111,6 +114,12 @@ def _view(
         player_portrait=store.portrait(game.game_id) is not None if full else None,
         fork_turns=store.fork_turns(game) if world else None,
     )
+
+
+@router.get("/commands")
+async def list_commands() -> list[CommandInfo]:
+    """TASK-116.1: the slash commands a staged game takes."""
+    return [CommandInfo(name=c.name, arg=c.arg, help=c.help) for c in commands.COMMANDS]
 
 
 @router.get("/{game_id}")
@@ -265,6 +274,13 @@ async def download_game(
 @router.post("/{game_id}/turn", status_code=202)
 async def take_turn(game_id: str, req: TurnRequest, games: GamesDep) -> TurnAccepted:
     return TurnAccepted(turn=games.take_turn(game_id, req.text))
+
+
+@router.post("/{game_id}/command", status_code=202)
+async def run_command(game_id: str, req: CommandRequest, games: GamesDep) -> CommandAccepted:
+    """TASK-116.1: a slash command in a staged game (``GET /api/games/commands`` lists them), carried out as named,
+    never played as a turn: 400 for an unknown one or one used wrongly, 409 for a chat game or the wrong moment."""
+    return CommandAccepted(name=games.command(game_id, req.text).name)
 
 
 @router.post("/{game_id}/chapter", status_code=202)

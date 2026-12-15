@@ -252,6 +252,9 @@ class PromoteStep(BaseModel):
 
     kind: Literal[StepKind.PROMOTE] = StepKind.PROMOTE
     manual: bool = False
+    # TASK-116.3: a person the player added (``/add-character``), not one met in play; what the casting check found
+    added: bool = False
+    checked: list[str] = []
     brief: str = ""
     character: CharacterRecord | None = None  # the new record (None if the call failed)
     backstory: list[str] = []  # the seed events added, as readable lines

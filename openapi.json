@@ -66,7 +66,8 @@
         "description": "What produced a turn (``LastAction``, replayed by a swipe).",
         "enum": [
           "turn",
-          "chapter"
+          "chapter",
+          "close"
         ],
         "title": "ActionKind",
         "type": "string"
@@ -3187,6 +3188,65 @@
           "night"
         ],
         "title": "ClockStep",
+        "type": "object"
+      },
+      "CommandAccepted": {
+        "description": "TASK-116.1: the command was started in the background.",
+        "properties": {
+          "accepted": {
+            "const": true,
+            "default": true,
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted",
+          "name"
+        ],
+        "title": "CommandAccepted",
+        "type": "object"
+      },
+      "CommandInfo": {
+        "description": "TASK-116.1: a slash command the player can give in a staged game.",
+        "properties": {
+          "arg": {
+            "title": "Arg",
+            "type": "string"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "arg",
+          "help"
+        ],
+        "title": "CommandInfo",
+        "type": "object"
+      },
+      "CommandRequest": {
+        "description": "TASK-116.1: a slash command as the player typed it ('/close-chapter', '/add-character <description>').",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "CommandRequest",
         "type": "object"
       },
       "CommitStep": {
@@ -7840,6 +7900,11 @@
       },
       "NPCRuntime": {
         "properties": {
+          "added_turn": {
+            "default": -1,
+            "title": "Added Turn",
+            "type": "integer"
+          },
           "current_intent": {
             "default": "",
             "title": "Current Intent",
@@ -7872,6 +7937,11 @@
             "default": "",
             "title": "Stance Toward Player",
             "type": "string"
+          },
+          "whereabouts": {
+            "default": "",
+            "title": "Whereabouts",
+            "type": "string"
           }
         },
         "required": [
@@ -7880,7 +7950,9 @@
           "stance_toward_player",
           "last_spoke_turn",
           "seen_turns",
-          "promotion_failed_turn"
+          "promotion_failed_turn",
+          "added_turn",
+          "whereabouts"
         ],
         "title": "NPCRuntime",
         "type": "object"
@@ -8894,6 +8966,11 @@
       "PromoteStep": {
         "description": "0.4.1: a person introduced in play made an actor (or not, ``error``): on their own after enough turns, or at\nthe player's request (``manual``, with an optional canon ``brief``).",
         "properties": {
+          "added": {
+            "default": false,
+            "title": "Added",
+            "type": "boolean"
+          },
           "backstory": {
             "default": [],
             "items": {
@@ -8916,6 +8993,14 @@
                 "type": "null"
               }
             ]
+          },
+          "checked": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Checked",
+            "type": "array"
           },
           "error": {
             "default": "",
@@ -8961,6 +9046,8 @@
         "required": [
           "kind",
           "manual",
+          "added",
+          "checked",
           "brief",
           "character",
           "backstory",
@@ -12736,6 +12823,69 @@
         "summary": "Create Game"
       }
     },
+    "/api/games/commands": {
+      "get": {
+        "description": "TASK-116.1: the slash commands a staged game takes.",
+        "operationId": "list_commands",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CommandInfo"
+                  },
+                  "title": "Response List Commands",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "List Commands"
+      }
+    },
     "/api/games/{game_id}": {
       "get": {
         "description": "The game's state, with the transcript entries changed since ``since`` (everything after an epoch change).",
@@ -13281,6 +13431,96 @@
           }
         },
         "summary": "Make Actor"
+      }
+    },
+    "/api/games/{game_id}/command": {
+      "post": {
+        "description": "TASK-116.1: a slash command in a staged game (``GET /api/games/commands`` lists them), carried out as named,\nnever played as a turn: 400 for an unknown one or one used wrongly, 409 for a chat game or the wrong moment.",
+        "operationId": "run_command",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "A turn is running, or the game is in the wrong state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "No usable model config"
+          }
+        },
+        "summary": "Run Command"
       }
     },
     "/api/games/{game_id}/download": {
