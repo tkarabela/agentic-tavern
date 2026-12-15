@@ -347,3 +347,15 @@ def test_a_game_with_an_entry_planned_and_played_replays_identically(game, tmp_p
     assert result.divergences == []
     assert R.differences(R.normalized(recorded, calls), R.normalized(result.game)) == []
     assert result.game.planned_entries == game.planned_entries
+
+
+def test_an_entry_names_a_milestone_by_the_id_the_close_will_give_it(waiting, game):
+    """Rung 2: Gemma leaves the plan's milestone ids empty and writes the entry's as 'c2m2', the id the close gives."""
+    bare = plan(entry(milestone_id="c2m2"), ids=("", ""))
+    assert H.plan_problems(game, bare) == []
+    (bad,) = H.plan_problems(game, plan(entry(milestone_id="c2s1"), ids=("", "")))
+    assert "not one of the new arc's (c2m1, c2m2)" in bad
+    game.turn += 1
+    story.apply_chapter(game, bare)
+    assert [m.id for m in game.arc.milestones] == ["c2m1", "c2m2"]
+    assert game.planned_entries[0].milestone_id == "c2m2"

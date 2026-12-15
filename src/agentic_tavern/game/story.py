@@ -517,11 +517,8 @@ def apply_chapter(game: GameState, plan: ChapterPlan, terms: Sequence[str] = ())
     places = H.entry_milestones(
         game, plan
     )  # TASK-120.1: each entry's milestone, before the ids are given
-    taken = set(game.milestone_status)
-    for i, m in enumerate(plan.arc.milestones, 1):
-        if not m.id or m.id in taken:
-            m.id = f"c{game.chapter}m{i}"
-        taken.add(m.id)
+    for m, mid in zip(plan.arc.milestones, H.milestone_ids(game, plan, game.chapter), strict=True):
+        m.id = mid
     game.arc = plan.arc
     game.milestone_status = {m.id: MilestoneStatus.PENDING for m in plan.arc.milestones}
     new_threads = add_threads(game, plan.new_threads, prefix=f"t{game.chapter}")

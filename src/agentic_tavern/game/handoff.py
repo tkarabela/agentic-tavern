@@ -65,13 +65,27 @@ def _entry_of(game: GameState, entries: list[PlannedEntry], cid: str) -> Planned
     )
 
 
-def _milestone_index(plan: ChapterPlan, mid: str) -> int | None:
-    """The place in the plan's arc of the milestone an entry names, by its id or its title."""
+def milestone_ids(game: GameState, plan: ChapterPlan, chapter: int) -> list[str]:
+    """The ids the plan's milestones are given at the close (``story.apply_chapter``): their own, unless it is empty
+    or taken, else 'c<chapter>m<n>'. A planner that leaves them empty (Gemma, rung 2) still writes the entry's
+    milestone as 'c3m2'."""
+    taken, out = set(game.milestone_status), []
+    for i, m in enumerate(plan.arc.milestones, 1):
+        mid = m.id if m.id and m.id not in taken else f"c{chapter}m{i}"
+        taken.add(mid)
+        out.append(mid)
+    return out
+
+
+def _milestone_index(game: GameState, plan: ChapterPlan, mid: str, chapter: int) -> int | None:
+    """The place in the plan's arc of the milestone an entry names: by its id as written, the id it is given at the
+    close, or its title."""
     key = mid.strip().lower()
     if not key:
         return None
+    given = milestone_ids(game, plan, chapter)
     for i, m in enumerate(plan.arc.milestones):
-        if key in (m.id.strip().lower(), m.title.strip().lower()):
+        if key in (m.id.strip().lower(), given[i].lower(), m.title.strip().lower()):
             return i
     return None
 
@@ -95,8 +109,8 @@ def plan_problems(game: GameState, plan: ChapterPlan) -> list[str]:
                 )
         elif not e.way_in.strip():
             out.append(f"{who}'s entry has no way_in: say how they come in.")
-        elif _milestone_index(plan, e.milestone_id) is None:
-            ids = ", ".join(m.id or m.title for m in plan.arc.milestones)
+        elif _milestone_index(game, plan, e.milestone_id, game.chapter + 1) is None:
+            ids = ", ".join(milestone_ids(game, plan, game.chapter + 1))
             out.append(
                 f"{who}'s entry names the milestone '{e.milestone_id}', which is not one of the new arc's ({ids}): "
                 "give the id of the milestone it comes with or before."
@@ -113,7 +127,7 @@ def entry_milestones(game: GameState, plan: ChapterPlan) -> dict[str, int]:
         if (
             e is not None
             and not e.held.strip()
-            and (i := _milestone_index(plan, e.milestone_id)) is not None
+            and (i := _milestone_index(game, plan, e.milestone_id, game.chapter)) is not None
         ):
             out[cid] = i
     return out
