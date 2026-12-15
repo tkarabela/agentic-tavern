@@ -117,6 +117,28 @@ def test_a_later_close_reads_its_last_version_with_the_intent(game):
     assert "THE CARD'S ARC" not in user
 
 
+def test_the_last_versions_job_is_shown_as_the_ended_chapters(game):
+    """TASK-112.1: shown as "The next chapter's job", the last version's job read as the coming chapter's and was
+    copied (EXP-123.F6). The direction call is shown it as the job of the chapter that has ended; the arc planner's
+    and the director's views are unchanged. TASK-112.2: the rule says when a new job is written."""
+    game.direction = _direction(job="Bring the syndicate's price into the open.")
+    game.chapter = 3
+    _, planner = _revise(game, _direction(job="Next."))
+    last = planner.asked[0]["user"].split("YOUR LAST VERSION:\n")[1].split("\n\n")[0]
+    assert last.endswith(
+        "The job it gave chapter 3, which has now ended: Bring the syndicate's price into the open."
+    )
+    assert "The next chapter's job" not in last
+    assert "The next chapter's job: Bring the syndicate's price" in P.chapter_user(game)
+    assert "This chapter's job: Bring the syndicate's price" in P.direction_extract(game)
+    rule = P.DIRECTION_SYSTEM
+    assert "when that\nchapter did the job" not in rule  # one line of text, not a broken literal
+    assert (
+        "when that chapter did the job YOUR LAST VERSION gave it, the next job is a new one" in rule
+    )
+    assert "It never asks to bring out what the story has already brought out" in rule
+
+
 def test_the_ended_chapters_turns_are_read_up_to_the_last_scene(game):
     """TASK-097.1: a choice made mid-scene is in its turn's summary, not always in the scene's."""
     game.chapter_start_turn, game.scene_start_turn, game.turn = 5, 9, 11
@@ -237,6 +259,11 @@ def test_the_arc_planner_plans_under_the_whole_direction(game):
     assert text.index(P.DIRECTION_HEAD) < text.index("UNFINISHED MILESTONES")
     rule = P.ARC_PLANNER_SYSTEM
     assert "THE STORY'S DIRECTION" in rule and "none requiring a specific player decision" in rule
+    # TASK-112.4: the chapter's question is its own, and nothing already done is asked for again
+    assert (
+        "never the story's question as it stands nor the ended chapter's reworded; its climax is not a choice the "
+        "player has already made, and no milestone, carried over or new, asks for what the story has already done"
+    ) in rule
 
 
 def test_the_director_reads_an_extract_in_its_chapter_static_part(game):
