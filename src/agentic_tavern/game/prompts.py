@@ -2697,7 +2697,10 @@ by someone who can be there. The possible endings are its answers. Use new miles
 - {MILESTONE_WEIGHT_RULE} The card here is the story's world and premise as given above, not this chapter's plan.
 - When THE STORY'S DIRECTION is given, plan the chapter under it, as a step in that one story: the chapter's \
 central question serves the story's, its possible endings lean toward the story's or follow from play, and it does \
-the next chapter's job. The direction is a guide, revised at each close, never a schedule: the rule that no \
+the next chapter's job. The chapter's central question is its own, one the story has not answered yet: never the \
+story's question as it stands nor the ended chapter's reworded; its climax is not a choice the player has already \
+made, and no milestone, carried over or new, asks for what the story has already done (a truth already told, a \
+person already met). The direction is a guide, revised at each close, never a schedule: the rule that no \
 milestone requires a specific player decision stands, and HOW IT ENDED and the player's choices outrank it. \
 The chapter starts where the ended chapter's last turns leave the player: when the player has begun something there \
 (entered a place, made an offer, asked or sent something and is waiting on it), time_skip passes over none of it and \
@@ -2892,6 +2895,16 @@ def direction_lines(d: StoryDirection) -> list[str]:
     ]
 
 
+def last_version_lines(d: StoryDirection, chapter: int) -> list[str]:
+    """TASK-112.1: the direction's last version as the direction call is shown it. Its job was the one it gave the
+    chapter that has now ended (number ``chapter``), so it is shown as that, not as the next chapter's: under that
+    label it read as the coming chapter's, and was copied (EXP-123.F6). The other prompts' views are unchanged."""
+    return [
+        *direction_lines(d)[:-1],
+        f"The job it gave chapter {chapter}, which has now ended: {d.next_chapter.strip()}",
+    ]
+
+
 def _fit_parts(parts: Sequence[str], room: int) -> list[str]:
     """``parts`` within ``room`` tokens in all: the longest are cut, each only as far as needed (one ceiling for all,
     the largest that fits), at a sentence's end where one is near."""
@@ -3006,8 +3019,11 @@ bargain, a truth told or kept, a loss, a price paid) and how it could go. They a
 each follows from what the player has done. No ending offers again, reverses or takes back a choice made (so far or \
 in the ended chapter); an ending of the card's arc that a choice has closed is dropped, or rewritten to follow from it.
 - next_chapter: the next chapter's job in the story, in one or two sentences: what it should put in play or bring \
-closer (a pressure, a person, a truth coming out). Never a decision the player must make or be pressed into, never \
-an event that must happen, never a schedule.
+closer (a pressure, a person, a truth coming out). Write it from where the ended chapter left the story: when that \
+chapter did the job YOUR LAST VERSION gave it, the next job is a new one; when it did not, the job may stand, said as \
+the story now has it. It never asks to bring out what the story has already brought out (a truth told, a secret \
+out, a person met) or to test what a choice made has settled. Never a decision the player must make or be pressed \
+into, never an event that must happen, never a schedule.
 - Only what the story has: nothing in it says has happened what has not happened, and no ending rests on a person, \
 place, event or link between them that is neither in the story nor in the card's arc.
 - When THE CARD'S INTENT is given, keep within it: it guides the order of events and their mood, never a schedule.
@@ -3045,10 +3061,11 @@ def direction_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     """TASK-091: the direction call's input: its last version, or at the first close the card's arc (premise, central
     question, possible endings), with the card's intent; how the chapter ended (``chapter_ending``, with the open
     terms); the ended chapter's scene summaries. TASK-096: the choices made so far, kept by the engine, before it.
-    TASK-097.1: the ended chapter's turn summaries before its scene summaries."""
+    TASK-097.1: the ended chapter's turn summaries before its scene summaries. TASK-112.1: the last version's job is
+    shown as the one it gave the ended chapter (``last_version_lines``)."""
     made = "\n".join(kept_choice_lines(game.kept_choices)) or "(none yet)"
     if game.direction is not None:
-        last = "YOUR LAST VERSION:\n" + "\n".join(direction_lines(game.direction))
+        last = "YOUR LAST VERSION:\n" + "\n".join(last_version_lines(game.direction, game.chapter))
     else:
         arc = game.base.arc or DirectorArc()
         endings = [f"- {e.title}: {e.description}".rstrip(": ") for e in arc.possible_endings]
