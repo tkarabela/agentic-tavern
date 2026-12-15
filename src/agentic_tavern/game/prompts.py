@@ -3226,12 +3226,15 @@ WAITING_HEAD = (
     "WAITING TO COME IN (people the player added who are not in the story yet, the longest waiting first; CHARACTERS "
     "NOW has their record and where they are):"
 )
-WAITING_RULE = """Give each of them a way into the new chapter in entries, as a step of its plan: how they come in \
-(they arrive, a message from them comes, a trace of what they have been doing turns up, or someone tied to them \
-brings them up), with which milestone or before it, and why now. The way in is light and fits where their record \
-has them: a person a day's ride off sends word before they stand in the door. It puts no decision to the player and \
-settles nothing, and a date the card's calendar sets stands. You may hold one of them for this chapter, with the \
-reason, only when the chapter cannot have them; one held at the last close is not held again."""
+WAITING_RULE = """Give each of them a way into the new chapter in entries, as a step of its plan: how they come in (they arrive, a \
+message from them comes, a trace of what they have been doing turns up, or someone tied to them brings them up), \
+with which milestone or before it, and why now. The way in starts from where their record has them and what they \
+are doing there: a person far from the scene sends word, or comes after a journey the chapter gives time for, \
+never at the door straight from far away. They know only what their record has and what could have reached them \
+there, and they act on their own goals and keep their own secrets. The way in is light: it puts no decision or \
+demand to the player, settles nothing, and is neither the chapter's climax nor a condition of it; a date the \
+card's calendar sets stands. You may hold one of them for this chapter, with the reason, only when the chapter \
+cannot have them; one held at the last close is not held again."""
 
 
 def waiting_section(game: GameState) -> str:
