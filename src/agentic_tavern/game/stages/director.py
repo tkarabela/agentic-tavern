@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
+from agentic_tavern.game import handoff as H
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import threads as TH
 from agentic_tavern.game.budget import planner_budget
@@ -71,8 +72,32 @@ def asked_for_act(game: GameState, action: PlayerAction) -> str:
     return ""
 
 
-def director_reason(game: GameState, action: PlayerAction, chapter_turns: int = 0) -> str:
-    """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none)."""
+def asked_after(game: GameState, text: str) -> str:
+    """TASK-120.3: the player's input names a person they added who is not in the story yet: the director answers,
+    so what is said of them rests on their record (EXP-125, The Orison T45: the director did not run, and Teodor was
+    denied against his record)."""
+    asked = H.asked_after(game, text)
+    if not asked:
+        return ""
+    who = ", ".join(H.name(game, cid) for cid in asked)
+    return (
+        f"the player asks after {who}, not in the story yet: what anyone says of them rests on their record and "
+        "where they are (PEOPLE THE PLAYER ADDED), and the ask may be their way in"
+    )
+
+
+def director_reason(
+    game: GameState, action: PlayerAction, chapter_turns: int = 0, text: str = ""
+) -> str:
+    """Why the director runs this turn ("" = it doesn't). ``chapter_turns``: the chapter's turn budget (0: none).
+    ``text``: what the player typed (TASK-120.3)."""
+    reason = _reason(game, action, chapter_turns)
+    if asked := asked_after(game, text):
+        return f"{reason}; {asked}" if reason else asked
+    return reason
+
+
+def _reason(game: GameState, action: PlayerAction, chapter_turns: int) -> str:
     hold = held(
         game
     )  # a held moment: the finale and the arc's alarms wait for the player (TASK-020)
@@ -306,7 +331,7 @@ def _hold_climax_mark(game: GameState, d: DirectorTurn, turn: Turn) -> list[str]
 async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
     action = turn.action
     budget = ctx.game.chapter_turns
-    reason = director_reason(game, action, budget)
+    reason = director_reason(game, action, budget, turn.text)
     turn.asked = question_put(
         game
     )  # what the player's input answers, before this beat changes it (TASK-013.2)
@@ -321,6 +346,9 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
             st.summary = f"skipped — beat still in progress: {beat}"
             st.data = DirectorStep(pacing=P.pacing(game, budget)).model_dump(exclude={"floor_beat"})
         else:
+            # TASK-120.2: who is due before this call, and whose time the director has passed over too often
+            due, deciding = H.due_ids(game), H.deciding(game)
+            late = H.overdue(game, due)
             system = P.system(game, P.DIRECTOR_SYSTEM)
             output = director_output(  # TASK-034, TASK-045
                 dated=cal.active(game) is not None, floor=bool(G.required_floors(game))
@@ -335,20 +363,26 @@ async def run(game: GameState, ctx: TurnContext, turn: Turn) -> None:
                     reason,
                     budget,
                     planner_budget(ctx, "director", system, output),
+                    asked=H.asked_after(game, turn.text),  # TASK-120.4
                 ),
                 output=output,
                 trace=st.calls,
                 temperature=0.8,
                 require=("candidates",),
                 check=lambda d: (
-                    director_problems(game, d, budget, action) + G.floor_beat_problems(game, d)
-                ),  # TASK-045
+                    director_problems(game, d, budget, action)
+                    + G.floor_beat_problems(game, d)  # TASK-045
+                    + H.director_problems(game, d, late)  # TASK-120.2
+                ),
                 session=game.game_id,
             )
             fixed = fix_director(game, direction)
             if turn.asked is not None and ctx.game.finale_answer_read:
                 fixed += _hold_climax_mark(game, direction, turn)
             restaged = restages_climax(game, direction, action)
+            H.after_director(
+                game, direction, due, deciding_then=deciding
+            )  # before the entering are present
             turn.urgent, turn.exits, revision, threads = apply_director(game, direction, action)
             beat = game.current_beat
             if beat is None:  # apply_director always sets it

@@ -14,6 +14,7 @@ from . import card_calendar as cal
 from . import entities as E
 from . import facts as F
 from . import gauges as G
+from . import handoff as H
 from . import places as PL
 from . import play_layer as PLY
 from . import prompts as P
@@ -37,10 +38,10 @@ from .ids import resolve
 from .llm_schemas import (
     ChapterPlan,
     ChoiceCheck,
-    DatedChapterPlan,
     OpenTerms,
     PlayLayerMarks,
     StoryDirection,
+    chapter_output,
 )
 from .narration import plan_narration, write_prose
 from .planner_checks import strip_triggers
@@ -286,14 +287,19 @@ async def continue_story(game: GameState, ctx: TurnContext) -> None:
                 if calendar is None
                 else cal.plan_problems(calendar, opens_on, plan.arc.milestones)
             )
-            return [*dated, *await choice_problems(game, ctx, calls, told, plan)]
+            # TASK-120.1: a person waiting to come in has a way in, checked in code before the model's check
+            return [
+                *dated,
+                *H.plan_problems(game, plan),
+                *await choice_problems(game, ctx, calls, told, plan),
+            ]
 
         plan = await ctx.planner.structured(
             stage="arc_planner",
             label="plan next chapter",
             system=P.system(game, P.ARC_PLANNER_SYSTEM),
             user=P.chapter_user(game, terms),
-            output=ChapterPlan if calendar is None else DatedChapterPlan,
+            output=chapter_output(dated=calendar is not None, waiting=bool(H.to_plan(game))),
             trace=st.calls,
             temperature=0.8,
             require=CHAPTER_PLAN_REQUIRED,
@@ -508,14 +514,15 @@ def apply_chapter(game: GameState, plan: ChapterPlan, terms: Sequence[str] = ())
     game.chapter_title = plan.title
     game.chapter_first_scene = len(game.scene_summaries)
 
-    taken = set(game.milestone_status)
-    for i, m in enumerate(plan.arc.milestones, 1):
-        if not m.id or m.id in taken:
-            m.id = f"c{game.chapter}m{i}"
-        taken.add(m.id)
+    places = H.entry_milestones(
+        game, plan
+    )  # TASK-120.1: each entry's milestone, before the ids are given
+    for m, mid in zip(plan.arc.milestones, H.milestone_ids(game, plan, game.chapter), strict=True):
+        m.id = mid
     game.arc = plan.arc
     game.milestone_status = {m.id: MilestoneStatus.PENDING for m in plan.arc.milestones}
     new_threads = add_threads(game, plan.new_threads, prefix=f"t{game.chapter}")
+    entries = H.keep_entries(game, plan, places)
 
     # the chapter's scene (TASK-043.1: a ChapterScene, with its place_id) as game state
     scene = SceneSnapshot.model_validate(plan.scene.model_dump())
@@ -564,4 +571,5 @@ def apply_chapter(game: GameState, plan: ChapterPlan, terms: Sequence[str] = ())
         f"opens at {scene.location}",
         *([opened] if opened else []),
         *clock,
+        *entries,
     ]

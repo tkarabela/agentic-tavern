@@ -212,6 +212,9 @@ def test_add_character_builds_an_actor_placed_nowhere_with_a_shared_past(game):
 def test_the_director_sees_an_added_person_apart_and_the_writer_not_until_they_enter(game):
     cid = asyncio.run(promote.add_character(game, models(FakeLLM({"promote": [vera()]})), "Vera"))
     assert waiting_ids(game) == {cid}
+    game.turn = game.scene_start_turn = (
+        2  # TASK-120.4: the planners see them from the scene after the add's
+    )
     assert cid not in {
         c.id for c in profiled(game)
     }  # the writer's and the director's in-play profiles

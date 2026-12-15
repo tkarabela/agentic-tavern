@@ -25,6 +25,7 @@ from . import budget as B
 from . import card_calendar as cal
 from . import entities as E
 from . import gauges as G
+from . import handoff as H
 from . import knowledge as K
 from . import places as PL
 from . import play_layer as PLY
@@ -64,7 +65,7 @@ from .world import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from pydantic import BaseModel
 
@@ -181,32 +182,43 @@ def characters(game: GameState) -> dict[str, CharacterRecord]:
 
 # TASK-116.3: how a person the player added and the story has not met yet is marked for the planners
 NOT_YET_MET = "(added by the player: not in the story yet; nobody here has met them in it)"
+# TASK-120.3: beside a waiting person the player asks after, for the adjudicator
+ASKED_WHERE = "The player asks after them; where they are now (private: what anyone says of them rests on it): {where}"
 
 
-def introduced_people(game: GameState) -> str:
+def introduced_people(game: GameState, asked: Collection[str] = ()) -> str:
     """People the story introduced (not on the card), for the planner roles. Not in the shared context: it grows, so
     beyond ``INTRODUCED_TOKENS`` only those present and the most recently active are listed (in the order they came
-    into the story)."""
+    into the story). ``asked``: the waiting people the player's input names (TASK-120.3), each shown with where they
+    are, so what is said of them rests on their record. TASK-120.4: a person added in this scene is left out until it
+    ends (``handoff.quiet_ids``), unless asked after."""
     waiting = waiting_ids(game)
+    quiet = H.quiet_ids(game, asked)
+    people = [c for c in game.extras if c.id not in quiet]
     lines = [
         f"- id={c.id} | {c.name}"
         + (f" — {c.summary}" if c.summary else "")
         + (" (voiced by the adjudicator)" if is_adhoc(c) else " (an actor)")
         + (f" {NOT_YET_MET}" if c.id in waiting else "")
-        for c in game.extras
+        + (
+            f" {ASKED_WHERE.format(where=game.npc_state[c.id].whereabouts)}"
+            if c.id in waiting and c.id in asked and game.npc_state[c.id].whereabouts
+            else ""
+        )
+        for c in people
     ]
     if B.drop_oldest(lines, INTRODUCED_TOKENS) == 0:
         return "\n".join(lines)
     present = set(game.scene.present_character_ids)
 
     def recency(i: int) -> tuple[bool, int, int]:
-        rt = game.npc_state.get(game.extras[i].id)
-        return game.extras[i].id in present, rt.last_spoke_turn if rt else -1, i
+        rt = game.npc_state.get(people[i].id)
+        return people[i].id in present, rt.last_spoke_turn if rt else -1, i
 
     keep, total = set(), 0
     for i in sorted(range(len(lines)), key=recency, reverse=True):
         size = B.tokens(lines[i]) + 1
-        if game.extras[i].id in present or total + size <= INTRODUCED_TOKENS:
+        if people[i].id in present or total + size <= INTRODUCED_TOKENS:
             keep.add(i)
             total += size
     left = len(lines) - len(keep)
@@ -300,9 +312,10 @@ def assumed(game: GameState) -> str:
     return "; ".join(_item(i, with_id=True) for i in K.assumed_items(game))
 
 
-def public_scene(game: GameState, viewer: str | None = None) -> str:
+def public_scene(game: GameState, viewer: str | None = None, asked: Collection[str] = ()) -> str:
     """The scene. ``viewer``: an NPC id (sees only the visible part of the inventory) or 'player' (the writer).
-    Only planner roles (no viewer) see the assumed items; nobody may treat them as established."""
+    Only planner roles (no viewer) see the assumed items; nobody may treat them as established. ``asked``: the waiting
+    people the player's input names (``introduced_people``)."""
     sc = game.scene
     present = ", ".join(f"{name_of(game, i)} ({i})" for i in sc.present_character_ids) or "(nobody)"
     # TASK-037.6: the things of the scene's place; a planner sees each one's id, by which it keeps it
@@ -322,7 +335,7 @@ def public_scene(game: GameState, viewer: str | None = None) -> str:
         if maybe
         else ""
     )
-    introduced = introduced_people(game) if viewer is None else ""
+    introduced = introduced_people(game, asked) if viewer is None else ""
     # planner roles see the place's id (TASK-035), its parent, ways and note (TASK-037.6); a viewer its name with its
     # parent's (the header) and the things here, never their ids
     where = (PL.planner_place(game) or sc.location) if viewer is None else sc.location
@@ -989,7 +1002,8 @@ def interpreter_user(game: GameState, text: str) -> str:
         else ""
     )
     return (
-        f"SCENE:\n{public_scene(game)}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n{held_now}{acts}"
+        f"SCENE:\n{public_scene(game, asked=H.asked_after(game, text))}\n\nRECENT TRANSCRIPT:\n{transcript(game)}\n\n"
+        f"{held_now}{acts}"
         f"PLAYER INPUT (turn {game.turn}):\n{text}"
     )
 
@@ -1226,10 +1240,49 @@ gives them a way in (an arrival, a message, a meeting your plans set up, someone
 plan for it if it serves the story; not at once, and not only because they are listed."""
 
 
-def not_yet_met_section(game: GameState) -> str:
+# TASK-120.2: the director's note on the people whose time has come, and on one it has passed over too often
+DUE_HEAD = (
+    "DUE TO COME IN NOW (people the player added whose time has come; PEOPLE THE PLAYER ADDED has their record and "
+    "where they are):"
+)
+DUE_NOTE = """For them the note under PEOPLE THE PLAYER ADDED (not at once, not only because they are listed) no longer holds: one of your candidates plays their way in, and you choose it in this beat or the next one the scene allows. Hold it only while a decision put to {player} is still open in the scene. The way in is light: they arrive, word from them comes, or what they have been doing turns up, as fits where they are; it puts no decision to {player} and settles nothing."""
+DUE_LATE = """{who} has been passed over on {n} calls since their time came. Bring them in now, in the lightest form \
+their way in allows (word from them, or a trace of what they have been doing, when they cannot be here): the beat you \
+choose brings them in (enter_character_ids) or has word from them reach the scene, and its description names them."""
+
+
+def due_line(game: GameState, cid: str) -> str:
+    """A due person's line: the chapter plan's way in, or how long they have waited without one."""
+    e = H.planned(game, cid)
+    who = f"- {H.name(game, cid)} ({cid})"
+    if e is None:
+        waited = H.waited(game, cid)
+        return f"{who}: waiting {waited} turns, and the chapter's plan gives no way in: find one that fits where they are"
+    m = next((x for x in game.arc.milestones if x.id == e.milestone_id), None)
+    return (
+        f"{who}: the chapter's plan: {e.way_in.strip()}"
+        + (f" (with or before {m.id} '{m.title}')" if m else "")
+        + (f"; why now: {e.why_now.strip()}" if e.why_now.strip() else "")
+    )
+
+
+def due_section(game: GameState) -> str:
+    """TASK-120.2: the waiting people who are due, with the plan's way in, and the note; "" when nobody is due."""
+    due = H.due_ids(game)
+    if not due:
+        return ""
+    late = "".join(
+        "\n" + DUE_LATE.format(who=H.name(game, cid), n=H.passes(game, cid))
+        for cid in H.overdue(game, due)
+    )
+    lines = "\n".join(due_line(game, cid) for cid in due)
+    return f"{DUE_HEAD}\n{lines}\n{DUE_NOTE.format(player=game.player.name)}{late}\n\n"
+
+
+def not_yet_met_section(game: GameState, asked: Collection[str] = ()) -> str:
     """TASK-116.3: the people the player added who have not entered: their profiles and where they are, for the
-    director ("" when there are none)."""
-    waiting = waiting_ids(game)
+    director ("" when there are none). TASK-120.4: not those added in this scene, unless asked after."""
+    waiting = waiting_ids(game) - H.quiet_ids(game, asked)
     people = [
         {"summary": c.summary}
         | PLY.view(game, c)
@@ -1243,10 +1296,16 @@ def not_yet_met_section(game: GameState) -> str:
 
 
 def director_user(
-    game: GameState, action: PlayerAction, reason: str, chapter_turns: int = 0, budget: int = 0
+    game: GameState,
+    action: PlayerAction,
+    reason: str,
+    chapter_turns: int = 0,
+    budget: int = 0,
+    asked: Collection[str] = (),
 ) -> str:
     """``chapter_turns``: the chapter's turn budget (``[game] chapter_turns``; 0: none), for the PACING block.
-    ``budget``: the prompt's token budget (``budget.fit``; 0: none)."""
+    ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``asked``: the waiting people the player's input
+    names (TASK-120.3), shown even in the scene they were added in (TASK-120.4)."""
     arc = game.arc
     milestones = [
         {
@@ -1279,7 +1338,7 @@ def director_user(
     others = "".join(f"- {c.id} | {c.name}: {c.summary}\n" for c in brief)
     if others:
         others = f"OTHER PEOPLE IN PLAY (not here lately; profile not shown):\n{others}\n"
-    others += not_yet_met_section(game)  # TASK-116.3
+    others += not_yet_met_section(game, asked)  # TASK-116.3, TASK-120.4
     threads, quiet, closed = director_threads(game)  # TASK-065.4, TASK-080
     quiet = "OPEN THREADS NOT MOVED LATELY:\n" + "\n".join(quiet) + "\n\n" if quiet else ""
     if closed:
@@ -1329,7 +1388,7 @@ def director_user(
             B.Section(
                 f"NPC STATE NOW (private):\n{_json(npc_now)}\n\n{asks_note(game)}"
                 f"CURRENT SCENE GOAL: {game.scene.scene_goal}\nCURRENT BEAT: {beat}\n\n"
-                f"SCENE:\n{public_scene(game)}\n\n"
+                f"SCENE:\n{public_scene(game, asked=asked)}\n\n"
                 + (f"{calendar}\n\n" if (calendar := cal.turn_section(game)) else "")  # TASK-034
                 + (  # TASK-036
                     f"{gauges}\n\n" if (gauges := G.planner_section(game, director=True)) else ""
@@ -1338,6 +1397,7 @@ def director_user(
             ),
             transcript_section(game, "THIS SCENE SO FAR:\n"),
             B.Section(
+                f"{due_section(game)}"  # TASK-120.2
                 f"PLAYER'S ACTION THIS TURN:\n{action.model_dump_json(indent=1)}\n\nWHY YOU ARE CALLED: {reason}{finale}"
             ),
         ],
@@ -1891,10 +1951,12 @@ def adjudicator_user(
     mem: MemorySettings = DEFAULT_MEMORY,
     budget: int = 0,
     read: FinaleRead | None = None,
+    asked: Collection[str] = (),
 ) -> str:
     """``recalled``: [memory] recall for the present people introduced in play whom the adjudicator voices.
     ``budget``: the prompt's token budget (``budget.fit``; 0: none). ``read``: the player's answer to the finale's
-    open question this turn, read on its own (``answer_read_user``)."""
+    open question this turn, read on its own (``answer_read_user``). ``asked``: the waiting people the player's input
+    names (TASK-120.3)."""
     props = {
         cid: p.model_dump(
             include={
@@ -2009,7 +2071,7 @@ def adjudicator_user(
             who_knows_section(game),
             B.Section(
                 f"SCENE GOAL (private): {game.scene.scene_goal}\nDIRECTOR'S BEAT (private): {_json(beat)}\n{finale}\n"
-                f"SCENE:\n{public_scene(game)}\n\n"
+                f"SCENE:\n{public_scene(game, asked=asked)}\n\n"
                 + (
                     f"{calendar}\n\n"
                     if (calendar := cal.turn_section(game, adjudicator=True))
@@ -3170,6 +3232,40 @@ def times_carried(game: GameState, m: Milestone) -> int:
     return n
 
 
+WAITING_HEAD = (
+    "WAITING TO COME IN (people the player added who are not in the story yet, the longest waiting first; CHARACTERS "
+    "NOW has their record and where they are):"
+)
+WAITING_RULE = """Give each of them a way into the new chapter in entries, as a step of its plan: how they come in (they arrive, a \
+message from them comes, a trace of what they have been doing turns up, or someone tied to them brings them up), \
+with which milestone or before it, and why now. The way in starts from where their record has them and what they \
+are doing there: a person far from the scene sends word, or comes after a journey the chapter gives time for, \
+never at the door straight from far away. They know only what their record has and what could have reached them \
+there, and they act on their own goals and keep their own secrets. The way in is light: it puts no decision or \
+demand to the player, settles nothing, and is neither the chapter's climax nor a condition of it; a date the \
+card's calendar sets stands. You may hold one of them for this chapter, with the reason, only when the chapter \
+cannot have them; one held at the last close is not held again."""
+
+
+def waiting_section(game: GameState) -> str:
+    """TASK-120.1: the waiting people this close's plan gives a way in, and the rule ("" when nobody waits)."""
+    who = H.to_plan(game)
+    if not who:
+        return ""
+    lines = []
+    for cid in who:
+        added = game.npc_state[cid].added_turn
+        lines.append(
+            f"- id={cid} | {H.name(game, cid)}: added at turn {added}, waiting {game.turn - added} turns"
+            + (
+                "; held at the last close, so not held again"
+                if H.held_at_last_close(game, cid)
+                else ""
+            )
+        )
+    return f"{WAITING_HEAD}\n" + "\n".join(lines) + f"\n{WAITING_RULE}\n\n"
+
+
 def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
     used = set(game.used_surprise_ids)
     waiting = waiting_ids(game)
@@ -3208,6 +3304,7 @@ def chapter_user(game: GameState, terms: Sequence[str] | None = None) -> str:
             else ""
         )  # TASK-043.1
         + (f"{calendar}\n\n" if (calendar := _chapter_calendar(game)) else "")  # TASK-034
+        + waiting_section(game)  # TASK-120.1
         + f"The new chapter is number {game.chapter + 1}; use '{game.chapter + 1}' for {{n}} in new ids."
     )
 

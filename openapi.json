@@ -527,6 +527,14 @@
             "title": "Dropped",
             "type": "array"
           },
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlannedEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
           "kind": {
             "const": "arc_planner",
             "default": "arc_planner",
@@ -572,6 +580,7 @@
           "scene",
           "new_threads",
           "arc",
+          "entries",
           "kind"
         ],
         "title": "ArcPlannerStep",
@@ -5723,6 +5732,14 @@
             "title": "Pending Ooc",
             "type": "string"
           },
+          "planned_entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlannedEntry"
+            },
+            "title": "Planned Entries",
+            "type": "array"
+          },
           "play_layer": {
             "$ref": "#/components/schemas/PlayLayer"
           },
@@ -5892,6 +5909,7 @@
           "direction",
           "kept_choices",
           "play_layer",
+          "planned_entries",
           "current_beat",
           "actor_directions",
           "ledger",
@@ -7910,6 +7928,24 @@
             "title": "Current Intent",
             "type": "string"
           },
+          "entry_held_chapter": {
+            "default": 0,
+            "title": "Entry Held Chapter",
+            "type": "integer"
+          },
+          "entry_passed": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Entry Passed",
+            "type": "array"
+          },
+          "entry_played_turn": {
+            "default": -1,
+            "title": "Entry Played Turn",
+            "type": "integer"
+          },
           "last_spoke_turn": {
             "default": -1,
             "title": "Last Spoke Turn",
@@ -7952,7 +7988,10 @@
           "seen_turns",
           "promotion_failed_turn",
           "added_turn",
-          "whereabouts"
+          "whereabouts",
+          "entry_held_chapter",
+          "entry_played_turn",
+          "entry_passed"
         ],
         "title": "NPCRuntime",
         "type": "object"
@@ -8528,6 +8567,50 @@
           "how"
         ],
         "title": "PlaceLink",
+        "type": "object"
+      },
+      "PlannedEntry": {
+        "description": "TASK-120.1: how a person the player added, not in the story yet, comes into the new chapter.",
+        "properties": {
+          "character_id": {
+            "default": "",
+            "description": "The waiting person's id, as WAITING TO COME IN lists it",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "held": {
+            "default": "",
+            "description": "Only when they cannot come in this chapter: why, in a line (a person is held at one close at most). Else empty",
+            "title": "Held",
+            "type": "string"
+          },
+          "milestone_id": {
+            "default": "",
+            "description": "The id of the new arc's milestone the entry comes with or before. Empty when held",
+            "title": "Milestone Id",
+            "type": "string"
+          },
+          "way_in": {
+            "default": "",
+            "description": "How they come in, in a line: an arrival, a message from them, a trace of what they have been doing, or someone tied to them bringing them up; light, and fitting where their record has them. Empty when held",
+            "title": "Way In",
+            "type": "string"
+          },
+          "why_now": {
+            "default": "",
+            "description": "Why now, in a line. Empty when held",
+            "title": "Why Now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "character_id",
+          "way_in",
+          "milestone_id",
+          "why_now",
+          "held"
+        ],
+        "title": "PlannedEntry",
         "type": "object"
       },
       "PlayLayer": {

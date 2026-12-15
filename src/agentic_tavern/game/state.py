@@ -48,7 +48,14 @@ from .enums import (
     ThreadStatus,
     UnshownKind,
 )
-from .llm_schemas import BeatCandidate, CarriedItem, FinaleRead, PendingAct, StoryDirection
+from .llm_schemas import (
+    BeatCandidate,
+    CarriedItem,
+    FinaleRead,
+    PendingAct,
+    PlannedEntry,
+    StoryDirection,
+)
 
 # The version a game was last played with; ``migrations`` upgrades saves of older ones when they are read.
 VERSION = "0.6.22"
@@ -255,6 +262,14 @@ class NPCRuntime(BaseModel):
     # --- TASK-116.3: a person the player added (``/add-character``) ---
     added_turn: int = -1  # the turn after which they were added; -1: not added by the player
     whereabouts: str = ""  # where they were when added, out of the story's sight
+    # --- TASK-120: their way in (``handoff``) ---
+    entry_held_chapter: int = 0  # the chapter whose plan held them (0: never held)
+    entry_played_turn: int = (
+        -1
+    )  # the turn the director's chosen beat played their way in (-1: not yet)
+    entry_passed: list[
+        int
+    ] = []  # the turns of the director's calls that passed them over while they were due
 
 
 class AskItem(BaseModel):
@@ -505,6 +520,9 @@ class GameWorld(BaseModel):
     kept_choices: list[KeptChoice] = []
     # TASK-092: the card's secrets now out and goals now over, marked at each close (``PlayLayer``). Planner state
     play_layer: PlayLayer = Field(default_factory=PlayLayer)
+    # TASK-120.1: the ways in the chapter's plan gave the people the player added who were waiting at its close
+    # (``handoff``). Planner state
+    planned_entries: list[PlannedEntry] = []
     current_beat: BeatCandidate | None = None
     actor_directions: dict[str, str] = {}
     ledger: list[EventRecord] = []

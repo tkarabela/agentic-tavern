@@ -24,6 +24,7 @@ from .llm_schemas import (
     ContinuityIssue,
     MilestoneUpdate,
     NarrationPlan,
+    PlannedEntry,
     PlayerAction,
     UnshownEvent,
 )
@@ -56,6 +57,7 @@ class NarrationStep(NarrationPlan):
 
 class ArcPlannerStep(ChapterPlan):
     kind: Literal[StepKind.ARC_PLANNER] = StepKind.ARC_PLANNER
+    entries: list[PlannedEntry] = []  # pyrefly: ignore[bad-override-mutable-attribute] - TASK-120.1: shown in the step
 
 
 class OutcomeStep(BaseModel):
