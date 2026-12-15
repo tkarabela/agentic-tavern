@@ -475,6 +475,42 @@ _LATER_DAY = re.compile(
 )
 
 
+# TASK-113: a skip that goes somewhere: the words after a plain "skip" name a way on ('to', 'back to', 'ahead',
+# 'along', 'past', 'until', 'through', 'across', 'skip ahead: ...') or the way itself ('skip the walk to the marsh
+# edge', 'skip the drive'). "skip the small talk" goes nowhere and is a wish about the telling
+_SKIP_GOES = re.compile(
+    r"^\s*(?:[:\-–—]"  # noqa: RUF001 - the dashes a remark may use
+    r"|(?:(?:straight|right|ahead|forward|on|back|down|over|up|out)\s+)?(?:to|till|until|unto)\b"
+    r"|(?:ahead|forward|onward|along|past|through|across|back)\b"
+    r"|the\s+(?:\w+\s+)?(?:walk|drive|ride|trip|journey|climb|crossing|flight|wait|travel|voyage|march|hike|way)\b)",
+    re.IGNORECASE,
+)
+
+
+def names_time(note: str) -> bool:
+    """TASK-113: an out-of-character remark names a time anywhere in it: a time the clock's readers take, a span, a
+    weekday, or a day, hours, weeks, months or a date ('before the 8pm ward call', 'skip to the release day')."""
+    return bool(note) and (
+        read_time(note) is not None
+        or duration(note) is not None
+        or weekday(note) >= 0
+        or bool(_LATER_DAY.search(note))
+    )
+
+
+def asks_skip_to(note: str) -> bool:
+    """TASK-113: an out-of-character remark asks to skip on to somewhere or some moment, whether or not it names a
+    time: 'skip to the loading stone', 'skip back to the inn', 'skip along the trail until we find where it ends',
+    'skip ahead to the end of rehearsal', 'skip until I find a house', 'skip the walk to the marsh edge', 'jump to
+    the ruling'. Not a skip that goes nowhere ('skip the small talk'), and not one the remark asks not to take."""
+    for m in _SKIP_ASK.finditer(note or ""):
+        if _SKIP_DENIED.search(note[: m.start()]):
+            continue
+        if not m[0].lower().startswith("skip") or _SKIP_GOES.match(m["to"]):
+            return True
+    return False
+
+
 def asks_skip(note: str) -> bool:
     """TASK-110: an out-of-character remark asks to skip ahead to a later time: a word of skipping ('skip', 'jump
     ahead', 'fast-forward') with a time after it in its clause, one the clock's readers take or a day, a weekday, a

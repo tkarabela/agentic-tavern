@@ -31,8 +31,15 @@ def refile_skip(action: PlayerAction) -> str:
     the scene as the skip's own note says. Filed as end_scene, the turn was no skip: the clock held its step to an
     hour and the adjudicator was never asked for the skip (12 such remarks in the archive; SOLSTICE T44, T49, T96 and
     both of TASK-109's T45 forks lost it). The chapter's end keeps its own: the chapter's skip is the arc planner's
-    time_skip. What the remark was filed as, else ''."""
-    if action.ooc_request in SKIP_FILED_AS and T.asks_skip(action.ooc_note):
+    time_skip. What the remark was filed as, else ''.
+
+    TASK-113: so is a skip to a place or a moment, which names no time ('skip to the loading stone', 'skip along the
+    trail until we find where it ends'). Filed as a steer it was a 4-minute step in the scene as it stood; filed as
+    the scene's end, the scene closed where it was: 12 of the 23 such remarks in EXP-123's three games were lost so,
+    while the same words filed as the skip landed. A skip that goes nowhere ('skip the small talk') stays a steer."""
+    if action.ooc_request in SKIP_FILED_AS and (
+        T.asks_skip(action.ooc_note) or T.asks_skip_to(action.ooc_note)
+    ):
         filed = str(action.ooc_request)
         action.ooc_request = OOCRequest.SKIP_TIME
         return filed

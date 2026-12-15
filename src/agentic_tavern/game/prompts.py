@@ -1829,6 +1829,31 @@ OOC_ADJUDICATOR = {
         "that contradicts it.\n"
     ),
 }
+# TASK-113: a skip whose words name no time goes to a place or a moment ('skip to the loading stone', 'skip to the
+# doctor giving her verdict'). Told to land it at a time, the adjudicator took a set time three days off (EXP-123's
+# SOLSTICE T70: 'skip to arriving at the Haeundae care home' ran 2 d 23 h to Dr. Lim's recheck). Asked only where the
+# beat plays, it ended on the way ('set out toward the mill') in a third of the lost turns replayed: the beat ends with
+# the player there (rung 1's arms C and D)
+SKIP_TO_ADJUDICATOR = (
+    "\nTHE PLAYER ASKED (out of character) TO SKIP AHEAD TO A PLACE OR A MOMENT, and named no time. The skip happens "
+    "in this beat: pass over the way or the wait in a line, and end the beat with the player there, arrived at that "
+    "place or in that moment, never setting out or still on the way (scene_update location: the place, if it "
+    "changes). If they ask for something first ('after she answers, skip to the care home'), play it in a line or "
+    "two, then the skip: the beat still ends with them there. A moment they asked for is played in the beat (the "
+    "ruling given, the answer heard). Close the scene (scene_closed + scene_summary). The time is what the way or the "
+    "wait takes: scene_update.elapsed until, with the time the skip lands at in until, or a shorter step when the way "
+    "is short. A time in TIMES SET is where the skip lands only if the player's words name it; one that falls due on "
+    "the way has happened by then (show its result), unless the player must meet it: then the skip stops there and "
+    "the beat shows why. Nothing dramatic happens to the player during the skip unless already established.\n"
+)
+
+
+def ooc_adjudicator_note(action: PlayerAction) -> str:
+    """The adjudicator's note for the player's out-of-character request this turn (TASK-113: a skip that names no
+    time gets the note for a skip to a place or a moment)."""
+    if action.ooc_request == OOCRequest.SKIP_TIME and not T.names_time(action.ooc_note):
+        return SKIP_TO_ADJUDICATOR
+    return OOC_ADJUDICATOR.get(action.ooc_request, "")
 
 
 def _read_line(read: FinaleRead) -> str:
@@ -1964,7 +1989,7 @@ def adjudicator_user(
             "of them — a conversation they have yet to have waits. The answer and the outcome were given on the "
             "turn the climax was settled: leave finale_answer none and finale_outcome empty.\n"
         )
-    finale += OOC_ADJUDICATOR.get(action.ooc_request, "")
+    finale += ooc_adjudicator_note(action)
     if wishes := ooc_wishes(game):
         finale += f"{wishes}\n"
     if exits:
