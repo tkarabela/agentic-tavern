@@ -633,6 +633,9 @@ class GameWorld(BaseModel):
     # --- TASK-037: where each character was last in the scene (character id -> place id), so one added elsewhere
     # comes in by an entrance and the planners are shown who was left in a place ---
     last_seen: dict[str, str] = {}
+    # --- TASK-122: the present people who are heard through a call, a hail, a comm or a screen and are not here in
+    # body (character id -> how), until they arrive, go off the line or the scene ends (``on_line``) ---
+    on_line: dict[str, str] = {}
     # --- TASK-036: the card's gauges and their log (``gauges``); None on a card that states none, and in a game
     # started before it, which plays as it did. ``gauge_alerts``: thresholds crossed since the director last ran
     gauges: Gauges | None = None

@@ -3905,6 +3905,14 @@
             "title": "New Threads",
             "type": "array"
           },
+          "on_line": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OnLine"
+            },
+            "title": "On Line",
+            "type": "array"
+          },
           "pacing": {
             "default": "",
             "title": "Pacing",
@@ -3938,6 +3946,7 @@
           "scene_goal",
           "actor_directions",
           "enter_character_ids",
+          "on_line",
           "exit_character_ids",
           "urgent_character_ids",
           "milestone_updates",
@@ -5693,6 +5702,14 @@
             "title": "Npc State",
             "type": "object"
           },
+          "on_line": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "On Line",
+            "type": "object"
+          },
           "ooc_hold": {
             "default": "",
             "title": "Ooc Hold",
@@ -5974,6 +5991,7 @@
           "entities",
           "entity_merges",
           "last_seen",
+          "on_line",
           "gauges",
           "gauge_log",
           "gauge_alerts",
@@ -8405,6 +8423,28 @@
         "title": "OOCRequest",
         "type": "string"
       },
+      "OnLine": {
+        "description": "TASK-122: a person heard in the scene through a call, a hail, a comm, a message or a screen, not here in body.",
+        "properties": {
+          "character_id": {
+            "default": "",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "how": {
+            "default": "",
+            "description": "how they are heard, in a few words, with where they are if the story has said it ('on the claim channel from the Halcyon Dry', 'on Ha-eun's phone, on speaker', 'on the comm from the bridge')",
+            "title": "How",
+            "type": "string"
+          }
+        },
+        "required": [
+          "character_id",
+          "how"
+        ],
+        "title": "OnLine",
+        "type": "object"
+      },
       "OnlineStatus": {
         "enum": [
           "ok",
@@ -9840,6 +9880,14 @@
             "title": "Objects",
             "type": "array"
           },
+          "on_line": {
+            "description": "Only for someone who goes elsewhere in this beat and stays on the line (a call, the comm), or who is heard through one without being here: who, and how they are heard. Empty = unchanged.",
+            "items": {
+              "$ref": "#/components/schemas/OnLine"
+            },
+            "title": "On Line",
+            "type": "array"
+          },
           "place_id": {
             "default": "",
             "description": "Only if the player is now in another place: its id, if it is one of the listed PLACES (also when they are back in it). Empty if they have not moved, or if the place is new (then location)",
@@ -9901,6 +9949,7 @@
           "atmosphere",
           "add_present_ids",
           "remove_present_ids",
+          "on_line",
           "objects",
           "inside",
           "ways",

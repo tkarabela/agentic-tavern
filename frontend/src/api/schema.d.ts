@@ -3385,6 +3385,11 @@ export interface components {
        */
       new_threads: components["schemas"]["Thread-Output"][];
       /**
+       * On Line
+       * @default []
+       */
+      on_line: components["schemas"]["OnLine"][];
+      /**
        * Pacing
        * @default
        */
@@ -4403,6 +4408,13 @@ export interface components {
        */
       npc_state: {
         [key: string]: components["schemas"]["NPCRuntime"];
+      };
+      /**
+       * On Line
+       * @default {}
+       */
+      on_line: {
+        [key: string]: string;
       };
       /**
        * Ooc Hold
@@ -6014,6 +6026,23 @@ export interface components {
      */
     OOCRequest: "none" | "end_chapter" | "end_scene" | "skip_time" | "steer";
     /**
+     * OnLine
+     * @description TASK-122: a person heard in the scene through a call, a hail, a comm, a message or a screen, not here in body.
+     */
+    OnLine: {
+      /**
+       * Character Id
+       * @default
+       */
+      character_id: string;
+      /**
+       * How
+       * @description how they are heard, in a few words, with where they are if the story has said it ('on the claim channel from the Halcyon Dry', 'on Ha-eun's phone, on speaker', 'on the comm from the bridge')
+       * @default
+       */
+      how: string;
+    };
+    /**
      * OnlineStatus
      * @enum {string}
      */
@@ -6950,6 +6979,11 @@ export interface components {
        * @description Only if the notable objects in this place changed: the complete new list of what is here now, each with its state. Keep the id in front of a thing already listed, in its new state ('[i4] the planner, closed'); a new thing has none ('a half-empty bottle on the bar'). Objects only, not people. Leave out what left with someone or was used up. Empty = unchanged.
        */
       objects: string[];
+      /**
+       * On Line
+       * @description Only for someone who goes elsewhere in this beat and stays on the line (a call, the comm), or who is heard through one without being here: who, and how they are heard. Empty = unchanged.
+       */
+      on_line: components["schemas"]["OnLine"][];
       /**
        * Place Id
        * @description Only if the player is now in another place: its id, if it is one of the listed PLACES (also when they are back in it). Empty if they have not moved, or if the place is new (then location)

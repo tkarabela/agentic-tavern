@@ -15,6 +15,7 @@ from agentic_tavern.util import slugify
 from . import card_calendar as cal
 from . import entities as E
 from . import gauges as G
+from . import on_line as OL
 from . import places as PL
 from . import scene_clock as SC
 from . import wording as W
@@ -275,8 +276,10 @@ def _settled_this_turn(game: GameState, res: Adjudication) -> bool:
 
 
 def _present_after(game: GameState, res: Adjudication) -> set[str]:
-    return set(game.scene.present_character_ids) | set(
-        resolve(game, res.scene_update.add_present_ids, allow_player=False)
+    return (
+        set(game.scene.present_character_ids)
+        | set(resolve(game, res.scene_update.add_present_ids, allow_player=False))
+        | set(OL.resolved(game, res.scene_update.on_line))  # TASK-122
     )
 
 
@@ -403,6 +406,10 @@ def unknown_id_problems(game: GameState, res: Adjudication) -> list[str]:
             ("scene_update.add_present_ids", su.add_present_ids),
             ("scene_update.remove_present_ids", su.remove_present_ids),
             *(
+                (f"scene_update.on_line[{i}].character_id", [o.character_id])
+                for i, o in enumerate(su.on_line)
+            ),
+            *(
                 (f"npc_updates[{i}].character_id", [u.character_id])
                 for i, u in enumerate(res.npc_updates)
             ),
@@ -482,7 +489,8 @@ def place_problems(game: GameState, res: Adjudication) -> list[str]:
             f"scene_update.inside is '{inside}', which is no listed place: give the listed place the new one is "
             "part of, or leave it empty"
         )
-    present = set(game.scene.present_character_ids)
+    # TASK-122: one on the line who is added arrives in body, and needs an entrance
+    present = set(OL.in_body(game))
     chars = characters(game)
     for cid in resolve(game, su.add_present_ids, allow_player=False):
         seen = game.last_seen.get(cid, "")
@@ -942,8 +950,10 @@ def fix_witnesses(game: GameState, res: Adjudication) -> list[str]:
 
 def _absent(game: GameState, d: DirectorTurn) -> tuple[set[str], list[str], list[str]]:
     """(who is present or entering, absent ids given directions, absent ids marked urgent)."""
-    here = set(game.scene.present_character_ids) | set(
-        resolve(game, d.enter_character_ids, allow_player=False)
+    here = (
+        set(game.scene.present_character_ids)
+        | set(resolve(game, d.enter_character_ids, allow_player=False))
+        | set(OL.resolved(game, d.on_line))  # TASK-122.1
     )
     directed = [
         cid
@@ -1098,7 +1108,12 @@ def _asker_problems(game: GameState, d: DirectorTurn, chosen: BeatCandidate | No
         return []
     present = [c for c in game.scene.present_character_ids if c != PLAYER_ID]
     entering = [
-        c for c in resolve(game, d.enter_character_ids, allow_player=False) if c not in present
+        c
+        for c in [
+            *resolve(game, d.enter_character_ids, allow_player=False),
+            *OL.resolved(game, d.on_line),  # TASK-122: one on the line may put the question
+        ]
+        if c not in present
     ]
     if not present and not entering:
         return []
@@ -1130,6 +1145,7 @@ def _open_milestones(game: GameState) -> set[str]:
 def _director_ids(d: DirectorTurn) -> list[tuple[str, list[str]]]:
     return [
         ("enter_character_ids", d.enter_character_ids),
+        *((f"on_line[{i}].character_id", [o.character_id]) for i, o in enumerate(d.on_line)),
         ("exit_character_ids", d.exit_character_ids),
         ("urgent_character_ids", d.urgent_character_ids),
         *(

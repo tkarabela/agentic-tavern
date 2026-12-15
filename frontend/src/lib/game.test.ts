@@ -55,6 +55,7 @@ test("scene update lines", () => {
       atmosphere: "",
       add_present_ids: ["lucy"],
       remove_present_ids: [],
+      on_line: [{ character_id: "kiwi", how: "on the phone" }],
       objects: [],
       ways: [{ to: "p1", state: "blocked", how: "the gate" }],
       player_gains: [
@@ -74,6 +75,7 @@ test("scene update lines", () => {
     "inside → p1",
     "elapsed → until (until dawn)",
     "+ LUCY",
+    "~ on the line: KIWI (on the phone)",
     "way → p1 (blocked, the gate)",
     "+ carried: a shard (hidden)",
     "~ carried: [i2] a phone (in hand)",
@@ -95,6 +97,7 @@ const emptyUpdate = (): Parameters<typeof sceneUpdateLines>[0] => ({
   atmosphere: "",
   add_present_ids: [],
   remove_present_ids: [],
+  on_line: [],
   objects: [],
   ways: [],
   player_gains: [],

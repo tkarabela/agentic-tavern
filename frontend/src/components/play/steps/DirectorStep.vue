@@ -75,6 +75,9 @@ const candidates = computed(() =>
     <PlainList :items="data.actor_directions.map((a) => `${game.nameOf(a.character_id)}: ${a.note}`)" />
     <dl class="kv">
       <KvRow label="Enter"><NameChips :ids="data.enter_character_ids" /></KvRow>
+      <KvRow v-if="data.on_line.length" label="On the line">
+        <PlainList :items="data.on_line.map((o) => `${game.nameOf(o.character_id)}: ${o.how}`)" />
+      </KvRow>
       <KvRow label="Exit"><NameChips :ids="data.exit_character_ids" /></KvRow>
       <KvRow label="Urgent"><NameChips :ids="data.urgent_character_ids" /></KvRow>
       <KvRow label="Milestones">

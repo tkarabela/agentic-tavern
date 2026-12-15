@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agentic_tavern.game import card_calendar as cal
 from agentic_tavern.game import gauges as G
+from agentic_tavern.game import on_line as OL
 from agentic_tavern.game import places as PL
 from agentic_tavern.game import prompts as P
 from agentic_tavern.game import scene_clock as SC
@@ -223,6 +224,7 @@ def commit(
     scene_changes = []
     su = res.scene_update
     present_before = set(game.scene.present_character_ids)
+    on_line_before = dict(game.on_line)
     carried_before = [i.model_dump() for i in game.inventory]
     # TASK-034: the calendar's events this beat played belong to today, before the day can turn
     played = cal.mark_played(game, res.calendar_played)
@@ -297,22 +299,40 @@ def commit(
         calendar = ([f"played: {', '.join(kept)}"] if kept else []) + [turned]
         if skipped := [eid for eid in played if eid not in kept]:
             calendar.append(f"passed over by the skip, still due: {', '.join(skipped)}")
+    # TASK-122: one on the line whom the update adds arrives in body; one in its on_line is on the line (and wins)
+    lines = OL.resolved(game, su.on_line)
     for cid in known(su.add_present_ids):
-        if cid not in game.scene.present_character_ids:
+        if cid in lines:
+            continue
+        if OL.arrive(game, [cid]):
+            scene_changes.append(f"+ {P.name_of(game, cid)} (arrives; was on the line)")
+        elif cid not in game.scene.present_character_ids:
             game.scene.present_character_ids.append(cid)
             scene_changes.append(f"+ {P.name_of(game, cid)}")
     for cid in known(su.remove_present_ids, allow_player=False):
         if cid in game.scene.present_character_ids:
             game.scene.present_character_ids.remove(cid)
             scene_changes.append(f"− {P.name_of(game, cid)}")  # noqa: RUF001 - deliberate minus sign in UI text
+    OL.prune(game)  # TASK-122.3: one who left the scene is off the line
+    gone_apart = [  # present in body before, now on the line: they stayed behind or went elsewhere
+        c for c in lines if c in present_before and c not in on_line_before
+    ]
+    brought = OL.mark(game, su.on_line)
+    scene_changes += [
+        f"+ {P.name_of(game, c)} (on the line: {game.on_line[c]})" for c in brought
+    ] + [f"~ {P.name_of(game, c)} on the line: {game.on_line[c]}" for c in gone_apart]
     # TASK-037.7: where each character was last in the scene. One left behind on a move stays where the scene was;
-    # one who leaves while the scene stays is gone to somewhere unknown
-    for cid in present_before - set(game.scene.present_character_ids):
+    # one who leaves while the scene stays is gone to somewhere unknown. TASK-122: the line moves nobody, so one who was
+    # only on the line keeps where they were last seen, and one who goes apart onto it is gone as one who leaves
+    for cid in [
+        *(present_before - set(game.scene.present_character_ids) - set(on_line_before)),
+        *gone_apart,
+    ]:
         if moved and came_from:
             game.last_seen[cid] = came_from
         else:
             game.last_seen.pop(cid, None)
-    for cid in game.scene.present_character_ids:
+    for cid in OL.in_body(game):
         if cid != PLAYER_ID and game.scene.place_id:
             game.last_seen[cid] = game.scene.place_id
     # notable things belong to the place (TASK-037): a new complete list is what is here now, each thing by its id;

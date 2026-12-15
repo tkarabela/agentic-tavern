@@ -41,6 +41,8 @@ export function sceneUpdateLines(su: SceneUpdate, nameOf: (id: string) => string
     su.atmosphere && `atmosphere → ${su.atmosphere}`,
     ...su.add_present_ids.map((i) => `+ ${nameOf(i)}`),
     ...su.remove_present_ids.map((i) => `− ${nameOf(i)}`),
+    // TASK-122: heard through a call or the comm, not here in body
+    ...su.on_line.map((o) => `~ on the line: ${nameOf(o.character_id)} (${o.how})`),
     su.objects.length ? `things here → ${su.objects.join("; ")}` : "",
     ...su.ways.map((w) => `way → ${w.to} (${w.state}${w.how ? `, ${w.how}` : ""})`),
     ...su.player_gains.map((o) => (o.id ? `~ carried: [${o.id}] ` : "+ carried: ") + itemLabel(o)),
